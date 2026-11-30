@@ -19,6 +19,22 @@ Continue the standalone HES Android app in this repository: `wearecyberrock/hes-
 - Requested Android notification permission on initialization and fixed the quest title whitespace normalization regex.
 - Added this README and handoff. These changes have been pushed as a single commit to `main`; confirm the commit SHA in GitHub before proceeding.
 
+## Update 2026-11-30, later (Claude): current state
+
+- **Done:** the repo is public, so CI runs. The first real run failed only on two unused `http` imports, which are
+  now removed.
+- **Done:** sync was moved to V2's real routes, as in the table below: `POST /v1/hes/ops` (`log_event`),
+  `GET /v1/hes/profile`, `GET /v1/hes/alerts` and `POST /v1/hes/alarms/ack {key}`. Quest claims and ability unlocks
+  stay on the phone; the server awards its own.
+- **Done:** each green `main` build is published as release `build-N` with `hes-mobile-N-arm64.apk`. The agentsar
+  site's "HES Mobile" card serves the newest one, behind the passkey.
+- **Still open:**
+  - background alerts: they arrive only while the app is open;
+  - unit tests;
+  - idempotent retries: a retried `log_event` whose first reply was lost can log twice, because the server has no
+    client event id;
+  - on-device test against a live V2 server.
+
 ## Update 2026-11-30 (Claude): read this first
 
 1. **The APK build cannot run yet, and the code is not at fault.** Run `46478326572` and the earlier one never started.
