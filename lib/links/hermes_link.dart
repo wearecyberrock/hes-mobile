@@ -61,18 +61,39 @@ class HermesLink {
     if (r.statusCode >= 400) throw Exception('Hermes login failed (${r.statusCode}).');
   }
 
-  Future<http.Response> _post(String path, Map<String, dynamic> body) async {
+  /// Authenticated GET for HES state and ping APIs. Refreshes the Hermes session once
+  /// if the server says the saved session has expired.
+  Future<http.Response> getAuthenticated(String path, {Duration timeout = const Duration(seconds: 15)}) async {
     final base = await url;
+    if (base.isEmpty) throw Exception('Add your Hermes address in Models & Links.');
     if (_cookies.isEmpty) await _login();
-    var r = await _c.post(Uri.parse('$base$path'), headers: _headers(base), body: jsonEncode(body)).timeout(const Duration(seconds: 60));
+    var r = await _c.get(Uri.parse('$base$path'), headers: _headers(base, json: false)).timeout(timeout);
     if (r.statusCode == 401 || r.statusCode == 403) {
       _cookies.clear();
       await _login();
-      r = await _c.post(Uri.parse('$base$path'), headers: _headers(base), body: jsonEncode(body)).timeout(const Duration(seconds: 60));
+      r = await _c.get(Uri.parse('$base$path'), headers: _headers(base, json: false)).timeout(timeout);
     }
     _take(r);
     return r;
   }
+
+  /// Authenticated JSON POST for HES events and acknowledgements.
+  Future<http.Response> postAuthenticated(String path, Map<String, dynamic> body,
+      {Duration timeout = const Duration(seconds: 60)}) async {
+    final base = await url;
+    if (base.isEmpty) throw Exception('Add your Hermes address in Models & Links.');
+    if (_cookies.isEmpty) await _login();
+    var r = await _c.post(Uri.parse('$base$path'), headers: _headers(base), body: jsonEncode(body)).timeout(timeout);
+    if (r.statusCode == 401 || r.statusCode == 403) {
+      _cookies.clear();
+      await _login();
+      r = await _c.post(Uri.parse('$base$path'), headers: _headers(base), body: jsonEncode(body)).timeout(timeout);
+    }
+    _take(r);
+    return r;
+  }
+
+  Future<http.Response> _post(String path, Map<String, dynamic> body) => postAuthenticated(path, body);
 
   /// Quick check for the Links screen.
   Future<String> test() async {

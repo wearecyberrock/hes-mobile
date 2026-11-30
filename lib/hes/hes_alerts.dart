@@ -34,16 +34,13 @@ class HesAlerts {
     await _n.initialize(
       const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')),
     );
+    await _n.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+        ?.requestNotificationsPermission();
     _ready = true;
   }
 
   /// Fire an immediate Manhwa-style Android notification (with fullScreenIntent for alarms).
-  Future<void> notify({
-    required String title,
-    required String body,
-    bool alarm = false,
-    int id = 9001,
-  }) async {
+  Future<void> notify({required String title, required String body, bool alarm = false, int id = 9001}) async {
     await init();
     await _n.show(
       id,
@@ -69,15 +66,10 @@ class HesAlerts {
     final hermes = HermesLink.instance;
     if (!await hermes.configured) return const [];
     try {
-      final base = await hermes.url;
-      final r = await http
-          .get(Uri.parse('$base/v1/hes/pings'), headers: const {'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 8));
-      if (r.statusCode >= 400) return const [];
-      final d = jsonDecode(r.body);
-      final list = List<Map<String, dynamic>>.from(
-        (d is Map ? d['pings'] : d) ?? const [],
-      );
+      final response = await hermes.getAuthenticated('/v1/hes/pings', timeout: const Duration(seconds: 8));
+      if (response.statusCode >= 400) return const [];
+      final d = jsonDecode(response.body);
+      final list = List<Map<String, dynamic>>.from((d is Map ? d['pings'] : d) ?? const []);
       for (final p in list) {
         final pid = '${p['id'] ?? p['at'] ?? p['text']}';
         if (!_seenIds.add(pid)) continue;
@@ -111,14 +103,7 @@ class HesAlerts {
     final hermes = HermesLink.instance;
     if (!await hermes.configured) return;
     try {
-      final base = await hermes.url;
-      await http
-          .post(
-            Uri.parse('$base/v1/hes/ack'),
-            headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({'id': pingId}),
-          )
-          .timeout(const Duration(seconds: 8));
+      await hermes.postAuthenticated('/v1/hes/ack', {'id': pingId}, timeout: const Duration(seconds: 8));
     } catch (_) {}
   }
 }
@@ -131,33 +116,14 @@ class HesSystemPopup extends StatelessWidget {
   final bool alarm;
   final String? pingId;
 
-  const HesSystemPopup({
-    super.key,
-    required this.tag,
-    required this.title,
-    required this.body,
-    this.alarm = false,
-    this.pingId,
-  });
+  const HesSystemPopup({super.key, required this.tag, required this.title, required this.body, this.alarm = false, this.pingId});
 
-  static Future<void> show(
-    BuildContext context, {
-    required String tag,
-    required String title,
-    required String body,
-    bool alarm = false,
-    String? pingId,
-  }) {
+  static Future<void> show(BuildContext context,
+      {required String tag, required String title, required String body, bool alarm = false, String? pingId}) {
     return showDialog<void>(
       context: context,
       barrierDismissible: !alarm,
-      builder: (_) => HesSystemPopup(
-        tag: tag,
-        title: title,
-        body: body,
-        alarm: alarm,
-        pingId: pingId,
-      ),
+      builder: (_) => HesSystemPopup(tag: tag, title: title, body: body, alarm: alarm, pingId: pingId),
     );
   }
 
@@ -172,27 +138,20 @@ class HesSystemPopup extends StatelessWidget {
         decoration: BoxDecoration(
           color: const Color(0xF00B0E18),
           border: Border.all(color: accent, width: 1.5),
-          boxShadow: [
-            BoxShadow(color: accent.withValues(alpha: 0.45), blurRadius: 28, spreadRadius: 2),
-          ],
+          boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.45), blurRadius: 28, spreadRadius: 2)],
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Icon(alarm ? Icons.warning_amber_rounded : Icons.bolt_rounded, color: accent, size: 18),
-                const SizedBox(width: 8),
-                Text('[ $tag ]', style: AssimilisBrand.label(11, color: accent)),
-              ],
-            ),
+            Row(children: [
+              Icon(alarm ? Icons.warning_amber_rounded : Icons.bolt_rounded, color: accent, size: 18),
+              const SizedBox(width: 8),
+              Text('[ $tag ]', style: AssimilisBrand.label(11, color: accent)),
+            ]),
             const SizedBox(height: 10),
-            Text(
-              title.toUpperCase(),
-              style: AssimilisBrand.display(18, color: AssimilisBrand.text, w: FontWeight.w800)
-                  .copyWith(letterSpacing: 1.5),
-            ),
+            Text(title.toUpperCase(),
+                style: AssimilisBrand.display(18, color: AssimilisBrand.text, w: FontWeight.w800).copyWith(letterSpacing: 1.5)),
             const SizedBox(height: 10),
             Container(height: 1, color: accent.withValues(alpha: 0.35)),
             const SizedBox(height: 12),

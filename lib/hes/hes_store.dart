@@ -12,7 +12,7 @@ import 'hes_engine.dart';
 /// HES on the phone: local file store that syncs to the VPS/Desktop over HermesLink.
 ///
 /// Every event logged on the phone is queued and pushed to `GET/POST /v1/hes/` on
-/// the Hermes server.  When offline the queue is persisted in `hes_queue.json`
+/// the Hermes server. When offline the queue is persisted in `hes_queue.json`
 /// and flushed the next time the network is available.
 ///
 /// Reading state prefers the server when reachable so the phone always shows the
@@ -21,33 +21,31 @@ class HesStore {
   HesStore._();
   static final HesStore instance = HesStore._();
 
-  // ── VPS sync ───────────────────────────────────────────────────────────────
+  // ── VPS sync ──────────────────────────────────────────────────────────
   /// Events logged while offline, flushed next time we have a Hermes connection.
   final _queue = <Map<String, dynamic>>[];
   File? _queueFile;
   bool _syncing = false;
 
-  /// Try to push any queued events to the VPS.  Safe to call repeatedly.
+  /// Try to push any queued events to the VPS. Safe to call repeatedly.
   Future<void> _flushQueue() async {
     if (_syncing || _queue.isEmpty) return;
     final hermes = HermesLink.instance;
     if (!await hermes.configured) return;
     _syncing = true;
     try {
-      final base = await hermes.url;
-      final pw   = await (hermes as dynamic).password ?? '';      // internal; fine
-      // POST each queued event to /v1/hes/event
       final toRemove = <Map<String, dynamic>>[];
       for (final ev in List.of(_queue)) {
         try {
-          final r = await http.post(
-            Uri.parse('$base/v1/hes/event'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode(ev),
-          ).timeout(const Duration(seconds: 10));
-          if (r.statusCode < 400) toRemove.add(ev);
+          final response = await hermes.postAuthenticated('/v1/hes/event', ev,
+              timeout: const Duration(seconds: 10));
+          if (response.statusCode < 400) {
+            toRemove.add(ev);
+          } else {
+            break; // Keep events queued if the server rejects the request.
+          }
         } catch (_) {
-          break; // offline – stop, leave rest in queue
+          break; // Offline or authentication failure – leave the remaining queue intact.
         }
       }
       _queue.removeWhere(toRemove.contains);
@@ -74,20 +72,15 @@ class HesStore {
   }
 
   /// Pull the latest state snapshot from the VPS and merge it into the local
-  /// file, then return the VPS-side HesState.  Falls back to local replay on
-  /// any error.
+  /// file, then return the VPS-side HesState. Falls back to local replay on error.
   Future<HesState?> _pullVpsState() async {
     final hermes = HermesLink.instance;
     if (!await hermes.configured) return null;
     try {
-      final base = await hermes.url;
-      final r = await http.get(
-        Uri.parse('$base/v1/hes/state'),
-        headers: const {'Accept': 'application/json'},
-      ).timeout(const Duration(seconds: 8));
-      if (r.statusCode >= 400) return null;
-      final d = jsonDecode(r.body) as Map<String, dynamic>;
-      // Merge VPS events into local doc so we stay in sync.
+      final response = await hermes.getAuthenticated('/v1/hes/state',
+          timeout: const Duration(seconds: 8));
+      if (response.statusCode >= 400) return null;
+      final d = jsonDecode(response.body) as Map<String, dynamic>;
       if (d['events'] is List) {
         final vpsEvIds = {for (final e in (d['events'] as List)) '${(e as Map)['id']}'};
         final local = events.where((e) => !vpsEvIds.contains('${e['id']}')).toList();
@@ -101,7 +94,7 @@ class HesStore {
     return null;
   }
 
-  // ── end VPS sync ──────────────────────────────────────────────────────────
+  // ── end VPS sync ──────────────────────────────────────────────────────
 
   static const moduleFiles = [
     'abstain', 'ai_dependency', 'art', 'assignment', 'class_attendance', 'coding', 'combat_training', 'devotion',
@@ -146,7 +139,7 @@ class HesStore {
     if (await _file!.exists()) {
       _doc = Map<String, dynamic>.from(jsonDecode(await _file!.readAsString()));
     }
-    await _loadQueue(); // VPS offline queue
+    await _loadQueue();
     return data!;
   }
 
@@ -179,7 +172,6 @@ class HesStore {
   Future<HesState> state() async {
     final d = await load();
     if (!onboarded) await onboard();
-    // Prefer VPS state when reachable (and flush any queued events first).
     unawaited(_flushQueue());
     final vps = await _pullVpsState();
     if (vps != null) return vps;
@@ -197,7 +189,6 @@ class HesStore {
     final list = events..add(event);
     _doc['events'] = list;
     await _save();
-    // Queue for VPS sync and try immediately
     _queue.add(event);
     await _saveQueue();
     unawaited(_flushQueue());
@@ -254,7 +245,6 @@ class HesStore {
       if (m == null) continue;
       var missions = (m['missions'] as List? ?? const []).where((ms) => ms['type'] == 'daily').toList();
       if (missions.isEmpty && m['goal'] != null) {
-        // Modules without a daily mission get one from their goal.
         final unit = '${m['unit'] ?? ''}';
         missions = [
           {'type': 'daily', 'key': id, 'title': '${m['name']}: {target}${unit.isEmpty ? '' : ' $unit'}', 'unit': unit}
@@ -267,9 +257,7 @@ class HesStore {
       for (final ms in missions) {
         final target = ((ms['overload']?['default'] ?? m['goal'] ?? 1) as num).toDouble();
         final done = events
-            .where((e) =>
-                e['status'] == 'applied' &&
-                e['module'] == id &&
+            .where((e) => e['status'] == 'applied' && e['module'] == id &&
                 dayOf(DateTime.fromMillisecondsSinceEpoch(((e['at'] as num) * 1000).toInt())) == today)
             .fold<double>(0, (a, e) => a + ((e['quantity'] ?? 0) as num).toDouble());
         final key = '${ms['key']}@${today.toIso8601String()}';
@@ -326,7 +314,7 @@ class HesStore {
       .replaceAll('{target}', _num(target))
       .replaceAll('{time}', '${settings['wake_time'] ?? '06:30'}')
       .replaceAll(RegExp(r'{[a-z_]+}'), '')
-      .replaceAll(RegExp(r's+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 
   Future<void> setSetting(String key, Object value) async {
