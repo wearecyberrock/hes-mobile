@@ -140,7 +140,7 @@ class HesState {
   HesState(this.stats, this.caps, this.assessed, this.level, this.xp, this.xpNext, this.xpTotal, this.ap, this.coins,
       this.powerValue, this.rankName, this.className, this.unlocked, this.xpLog);
 
-  /// Reconstruct from the JSON snapshot the VPS /v1/hes/state endpoint returns.
+  /// Build from a state map (the app maps Assimilis V2's `GET /v1/hes/profile` into this shape).
   factory HesState.fromJson(Map<String, dynamic> d) => HesState(
     Map<String, double>.from((d['stats'] as Map? ?? {}).map((k, v) => MapEntry('$k', (v as num).toDouble()))),
     Map<String, double>.from((d['caps']  as Map? ?? {}).map((k, v) => MapEntry('$k', (v as num).toDouble()))),

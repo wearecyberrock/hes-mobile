@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../links/hermes_link.dart';
@@ -11,12 +10,13 @@ import 'hes_engine.dart';
 
 /// HES on the phone: local file store that syncs to the VPS/Desktop over HermesLink.
 ///
-/// Every event logged on the phone is queued and pushed to `GET/POST /v1/hes/` on
-/// the Hermes server. When offline the queue is persisted in `hes_queue.json`
-/// and flushed the next time the network is available.
+/// Activity logs made on the phone are queued and sent to Assimilis V2 as
+/// `POST /v1/hes/ops` `log_event` ops. When offline the queue is persisted in
+/// `hes_queue.json` and flushed the next time the network is available.
+/// Quest claims and ability unlocks stay on the phone: the server awards its own.
 ///
-/// Reading state prefers the server when reachable so the phone always shows the
-/// same XP / rank / quests as the desktop.
+/// Reading state prefers the server (`GET /v1/hes/profile`) when reachable, so the
+/// phone shows the same XP / rank / class as the desktop; otherwise it replays locally.
 class HesStore {
   HesStore._();
   static final HesStore instance = HesStore._();
@@ -36,8 +36,18 @@ class HesStore {
     try {
       final toRemove = <Map<String, dynamic>>[];
       for (final ev in List.of(_queue)) {
+        if (ev['kind'] != 'log' || ev['module'] == null) {
+          toRemove.add(ev); // Only activity logs are server facts; claims/unlocks are local.
+          continue;
+        }
         try {
-          final response = await hermes.postAuthenticated('/v1/hes/event', ev,
+          final op = {
+            'op': 'log_event',
+            'module': ev['module'],
+            'quantity': ev['quantity'],
+            'at': ev['at'],
+          };
+          final response = await hermes.postAuthenticated('/v1/hes/ops', {'ops': [op]},
               timeout: const Duration(seconds: 10));
           if (response.statusCode < 400) {
             toRemove.add(ev);
@@ -71,25 +81,48 @@ class HesStore {
     }
   }
 
-  /// Pull the latest state snapshot from the VPS and merge it into the local
-  /// file, then return the VPS-side HesState. Falls back to local replay on error.
+  /// Pull the person's profile from Assimilis V2 (`GET /v1/hes/profile`) and turn it
+  /// into a HesState. Null when offline, not onboarded on the server (409) or on error,
+  /// in which case the caller replays the local log.
   Future<HesState?> _pullVpsState() async {
     final hermes = HermesLink.instance;
     if (!await hermes.configured) return null;
     try {
-      final response = await hermes.getAuthenticated('/v1/hes/state',
+      final response = await hermes.getAuthenticated('/v1/hes/profile',
           timeout: const Duration(seconds: 8));
       if (response.statusCode >= 400) return null;
-      final d = jsonDecode(response.body) as Map<String, dynamic>;
-      if (d['events'] is List) {
-        final vpsEvIds = {for (final e in (d['events'] as List)) '${(e as Map)['id']}'};
-        final local = events.where((e) => !vpsEvIds.contains('${e['id']}')).toList();
-        _doc['events'] = [...(d['events'] as List).map((e) => Map<String, dynamic>.from(e)), ...local];
-        await _save();
+      final p = (jsonDecode(response.body) as Map<String, dynamic>)['profile'];
+      if (p is! Map) return null;
+      final stats = <String, double>{}, caps = <String, double>{};
+      final assessed = <String>[];
+      for (final b in (p['branches'] as List? ?? const [])) {
+        for (final st in ((b as Map)['stats'] as List? ?? const [])) {
+          final m = st as Map;
+          final id = '${m['id']}';
+          stats[id] = ((m['value'] ?? 0) as num).toDouble();
+          caps[id] = ((m['cap'] ?? 20) as num).toDouble();
+          if (m['assessed'] == true) assessed.add(id);
+        }
       }
-      if (d['state'] is Map) {
-        return HesState.fromJson(Map<String, dynamic>.from(d['state']));
-      }
+      return HesState.fromJson({
+        'stats': stats,
+        'caps': caps,
+        'assessed': assessed,
+        'level': p['level'],
+        'xp': p['xp'],
+        'xp_next': p['xp_next'],
+        'xp_total': p['xp_total'],
+        'ap': p['ap'],
+        'coins': p['coins'],
+        'power_value': p['power'],
+        'rank_name': p['rank'],
+        'class_name': (p['user'] as Map?)?['class'],
+        'unlocked': [
+          for (final a in (p['abilities'] as List? ?? const []))
+            if ((a as Map)['unlocked'] == true) '${a['id']}'
+        ],
+        'xp_log': p['xp_log'] ?? const [],
+      });
     } catch (_) {}
     return null;
   }

@@ -5,7 +5,7 @@ Standalone Android app for the Human Efficiency System, maintained separately fr
 - Android application ID: `com.assimilis.hes`
 - Flutter entry point: `lib/main.dart`
 - App flavor / HES screen: status, quests, trackers, abilities, activity log, and evolution
-- Hermes / Assimilis V2 sync: `/v1/hes/state`, `/v1/hes/event`, `/v1/hes/pings`, and `/v1/hes/ack`
+- Assimilis V2 sync: `POST /v1/hes/ops` (log_event), `GET /v1/hes/profile`, `GET /v1/hes/alerts`, `POST /v1/hes/alarms/ack`
 - Android notifications include high-priority quest pings and full-screen alarm intent support (Android controls whether a full-screen notification is allowed).
 - Offline activity events are persisted locally and queued for upload when a Hermes connection is available.
 

@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:http/http.dart' as http;
 
 import '../hub/brand.dart';
 import '../links/hermes_link.dart';
@@ -60,18 +59,23 @@ class HesAlerts {
     );
   }
 
-  /// Poll `/v1/hes/pings` from the connected Hermes VPS/Desktop and trigger
-  /// native alerts + optional in-app Manhwa System popup for unacknowledged items.
+  /// Poll `GET /v1/hes/alerts` on Assimilis V2 and raise native alerts (plus the in-app
+  /// System popup) for unacknowledged alarms and for notifications from the last 15 minutes.
   Future<List<Map<String, dynamic>>> syncPings({BuildContext? context}) async {
     final hermes = HermesLink.instance;
     if (!await hermes.configured) return const [];
     try {
-      final response = await hermes.getAuthenticated('/v1/hes/pings', timeout: const Duration(seconds: 8));
+      final response = await hermes.getAuthenticated('/v1/hes/alerts', timeout: const Duration(seconds: 8));
       if (response.statusCode >= 400) return const [];
-      final d = jsonDecode(response.body);
-      final list = List<Map<String, dynamic>>.from((d is Map ? d['pings'] : d) ?? const []);
+      final a = (jsonDecode(response.body) as Map)['alerts'] as Map? ?? const {};
+      final now = ((a['server_time'] ?? 0) as num).toDouble();
+      final list = <Map<String, dynamic>>[
+        for (final x in (a['alarms'] as List? ?? const [])) {...Map<String, dynamic>.from(x as Map), 'alarm': true},
+        for (final x in (a['notifications'] as List? ?? const []))
+          if ((((x as Map)['at'] ?? 0) as num) >= now - 15 * 60) {...Map<String, dynamic>.from(x), 'alarm': false},
+      ];
       for (final p in list) {
-        final pid = '${p['id'] ?? p['at'] ?? p['text']}';
+        final pid = '${p['key'] ?? p['at'] ?? p['text']}';
         if (!_seenIds.add(pid)) continue;
         final isAlarm = p['alarm'] == true || p['kind'] == 'penalty';
         final text = '${p['text'] ?? 'You have an active HES directive.'}';
@@ -88,7 +92,7 @@ class HesAlerts {
             title: isAlarm ? 'URGENT DIRECTIVE' : 'QUEST UPDATE',
             body: text,
             alarm: isAlarm,
-            pingId: p['id']?.toString(),
+            pingId: isAlarm ? p['key']?.toString() : null,
           );
         }
       }
@@ -98,12 +102,12 @@ class HesAlerts {
     }
   }
 
-  /// Acknowledge an alarm/ping back to the VPS so it stops escalating to email.
-  Future<void> ack(String pingId) async {
+  /// Acknowledge an alarm on Assimilis V2 (`POST /v1/hes/alarms/ack {key}`) so it stops escalating to email.
+  Future<void> ack(String alarmKey) async {
     final hermes = HermesLink.instance;
     if (!await hermes.configured) return;
     try {
-      await hermes.postAuthenticated('/v1/hes/ack', {'id': pingId}, timeout: const Duration(seconds: 8));
+      await hermes.postAuthenticated('/v1/hes/alarms/ack', {'key': alarmKey}, timeout: const Duration(seconds: 8));
     } catch (_) {}
   }
 }
