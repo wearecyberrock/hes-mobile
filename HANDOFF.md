@@ -19,7 +19,43 @@ Continue the standalone HES Android app in this repository: `wearecyberrock/hes-
 - Requested Android notification permission on initialization and fixed the quest title whitespace normalization regex.
 - Added this README and handoff. These changes have been pushed as a single commit to `main`; confirm the commit SHA in GitHub before proceeding.
 
-## Immediate next actions
+## Update 2026-11-30 (Claude): read this first
+
+1. **The APK build cannot run yet, and the code is not at fault.** Run `46478326572` and the earlier one never started.
+   GitHub reports: "The job was not started because recent account payments have failed or your spending limit needs
+   to be increased." This repo is private, so it uses paid Actions minutes. The public `Assimilis-mobile` repo builds
+   fine. **Waiting on Shakir:** fix GitHub billing or the spending limit, or make this repo public. Then re-run with
+   `gh workflow run build-apk.yml -R wearecyberrock/hes-mobile`. Nobody has compiled this app since it was split out,
+   so expect a few analyzer errors on the first real run.
+2. **The app calls server endpoints that do not exist in Assimilis V2.** On `Elevedenbot` `main`
+   (`controlplane/hes_api.py`), V2 serves **no** `/v1/hes/state`, `/v1/hes/event`, `/v1/hes/pings` or `/v1/hes/ack`.
+   It does serve the following (cookie session; the actor is always the logged-in user):
+
+   | App needs | V2 route | Body / reply |
+   |---|---|---|
+   | Current stats/profile | `GET /v1/hes/status` and `GET /v1/hes/profile` | `{subject}`, `{profile}` (409 `onboarding_required` before onboarding) |
+   | Event history | `GET /v1/hes/events?after=<epoch>` | `{events:[...]}` |
+   | Log an activity | `POST /v1/hes/log` | body `{text, at?}`; replies 201 `{result}` when parsed, or 202 `{pending}` then poll `GET /v1/hes/log/<id>` |
+   | Structured ops | `POST /v1/hes/ops` | body `{ops:[...]}` |
+   | Pings / alarms | `GET /v1/hes/alerts` | `{alerts:{notifications, reminders, alarms:[{key,kind,text,at,escalated}], channels, quiet_now, server_time}}` |
+   | Acknowledge an alarm | `POST /v1/hes/alarms/ack` | body `{key}` (`key`, not `id`) |
+   | Push | `GET /v1/hes/push/key`, `POST /v1/hes/push/subscribe` | Web Push (VAPID), built for browsers; an Android app needs FCM or polling |
+   | Missions/quests | `GET /v1/hes/missions` | `{missions}` |
+
+   Fix: change `lib/hes/hes_store.dart` and `lib/hes/hes_alerts.dart` to use these routes. Do not add new server
+   endpoints unless the owner asks. The server already replays events, so the phone should send text or ops and then
+   reload `status`/`events`, instead of keeping its own copy as the truth. Remove `lib/hes/hes_engine.dart`'s
+   "snapshot from /v1/hes/state" path or point it at `/v1/hes/profile`.
+3. **Assimilis Mobile cleanup is done**, in `wearecyberrock/Assimilis-mobile` branch `chore/remove-hes`: HES code,
+   data, AI tools and the Core graph ring were removed. Merge it once its APK build is green.
+4. **Server fixes (V2):** Antigravity's HES and Wha Gwan fix was on a V1-history branch (`feat/assimilis-notes-v2`).
+   It was ported to V2 in `Elevedenbot` branch `fix/hes-wahgwan-v2` with these corrections:
+   - wealth XP counts only entries the person made;
+   - WhatsApp alerts retry once and still fall back to email;
+   - the new health check is `GET /v1/wahgwan/alert-health`. It is per user, and the old `/v1/wahgwan/status` is
+     left alone.
+
+## Immediate next actions (original list)
 
 1. Inspect the latest GitHub Actions run and logs for `hes-mobile`; fix the actual failure, not a guessed one. Run `flutter pub get`, `flutter analyze --no-fatal-infos`, and `flutter build apk --release --target-platform android-arm64` in CI. Confirm the artifact is downloadable.
 2. Add focused tests for the HES replay rules and safe queue/auth behavior where practical. In particular check idempotent event retries, authentication expiry, HTTP error retention in the offline queue, and local/VPS event reconciliation.
