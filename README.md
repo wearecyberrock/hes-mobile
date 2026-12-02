@@ -1,20 +1,21 @@
-# HES Mobile
+# HES Mobile (V2)
 
-Standalone Android app for the Human Efficiency System, maintained separately from Assimilis Mobile.
+Native Kotlin Android sensor, alarm, and live-coded System popup companion for **HES (Human Efficiency System)** in Assimilis V2/V3.
 
-- Android application ID: `com.assimilis.hes`
-- Flutter entry point: `lib/main.dart`
-- App flavor / HES screen: status, quests, trackers, abilities, activity log, and evolution
-- Assimilis V2 sync: `POST /v1/hes/ops` (log_event), `GET /v1/hes/profile`, `GET /v1/hes/alerts`, `POST /v1/hes/alarms/ack`
-- Android notifications include high-priority quest pings and full-screen alarm intent support (Android controls whether a full-screen notification is allowed).
-- Offline activity events are persisted locally and queued for upload when a Hermes connection is available.
+## Highlights
+
+- **100% Local-First (No VPS Required):** Pairs directly to Assimilis Desktop over Wi-Fi / LAN / Tailscale (`http://<lan-ip>:<port>`) OR to an optional Assimilis VPS (`https://...`) with automatic primary -> fallback failover.
+- **Bold `HES` Launcher Icon:** Clean dark-hologram `HES` monogram (zero eye, zero mascot).
+- **Lean 3-Tab Shell (Zero Duplicated Dashboard):**
+  1. **HES Live:** Authenticated server-driven `/hes` dashboard WebView (Dynamic Class, Auto-Evolution, Gym/Domain workouts, Living Journal, Self-Mirror, Telemetry, Money).
+  2. **Journal & Rules (Offline-Capable):** Instant offline quick journal queue + synced `<1s` local reflex rules + Soft/Hard popup testers.
+  3. **Sensors & Link:** Guided Android permissions wizard + 1-paste Pairing Bundle JSON from `/hes#connect`.
+- **Native Android Sensors & Hard/Soft Live Popups:**
+  - `HesForegroundService`: persistent low-power daemon syncing UsageStats, Accessibility URLs, bank notifications, offline journals, and polling HMAC-SHA256 signed live-coded popups.
+  - `HesAccessibilityService`: `<1s` offline URL/app reflex guard with `GLOBAL_ACTION_HOME` hard exit and built-in password-manager / bank-login exclusion.
+  - `HesNotificationListener`: automatic bank transaction alert capture (skips OTP/2FA codes) directly into HES Money.
+  - `HesOverlayService`: transparent `SYSTEM_ALERT_WINDOW` WebView rendering live-coded Assimilis HTML/CSS/JS with native `window.HES` bridge.
 
 ## Build
 
-GitHub Actions runs `.github/workflows/build-apk.yml` on pushes to `main` and on manual dispatch. The workflow runs `flutter pub get`, `flutter analyze`, and builds an arm64 release APK artifact named `hes-mobile-apk`. If the Android signing secrets are absent, it currently uses a debug signing key; configure the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` repository secrets for stable signed updates.
-
-## Configuration and security
-
-Connect the app to the user's own HTTPS Hermes/Assimilis V2 server from the VPS Link button. The base URL and password are stored using app preferences and Android secure storage respectively. Do not commit credentials, keystores, or generated APKs.
-
-The client expects the server to expose the HES endpoints above and authenticate them through the Hermes web session. Notification delivery while the app is terminated still needs a supported push/background delivery mechanism; periodically polling only while the UI is open is not equivalent to push delivery.
+GitHub Actions (`.github/workflows/build-apk.yml`) runs unit tests, signs with the repository keystore, builds the ARM64 release APK (`hes-mobile-<build>-arm64.apk`), and publishes it to GitHub Releases (automatically served by Agentsar).
