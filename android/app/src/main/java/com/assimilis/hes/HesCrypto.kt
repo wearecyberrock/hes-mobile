@@ -162,17 +162,24 @@ body{min-height:100vh;display:flex;align-items:center;justify-content:center;pad
 .card{width:100%;max-width:440px;border-radius:18px;padding:22px;background:linear-gradient(180deg,#0d1b36,#050a16);border:1.5px solid #38d6ff;box-shadow:0 0 36px rgba(56,214,255,.32)}
 .badge{font-size:11px;letter-spacing:.18em;color:#38d6ff;font-weight:700;margin-bottom:10px}
 h1{font-size:22px;margin-bottom:10px}
-p{font-size:15px;line-height:1.5;color:#cfe2f5;margin-bottom:16px}
-.timer{font-family:monospace;color:#ffc857;font-size:13px;margin-bottom:14px}
-.btn{width:100%;padding:13px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.07);color:#eef8ff;font-size:15px;font-weight:700;margin-top:8px}
+p{font-size:15px;line-height:1.5;color:#cfe2f5;margin-bottom:14px}
+.jbox{display:none;padding:10px;border-radius:10px;background:rgba(56,214,255,.10);border:1px solid rgba(56,214,255,.35);margin-bottom:12px;font-size:13.5px}
+.trow{display:flex;gap:6px;margin-bottom:8px}
+.trow input{flex:1;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.35);color:#eef8ff}
+.timer{font-family:monospace;color:#ffc857;font-size:13px;margin-bottom:12px}
+.btn{width:100%;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.07);color:#eef8ff;font-size:14px;font-weight:700;margin-top:8px}
 .btn.primary{background:#38d6ff;color:#03060d;border-color:#38d6ff}
+.btn.jarvis{border-color:#38d6ff;color:#38d6ff;background:rgba(56,214,255,.10)}
 .btn.danger{border-color:#ff5d73;color:#ff9fb0}
 .btn:disabled{opacity:.45}
 </style></head><body><div class="card">
 <div class="badge" id="badge">HES // INSTANT REFLEX GUARD</div>
-<h1>$title</h1>
-<p>$msg</p>
+<h1 id="ptitle">$title</h1>
+<p id="pmsg">$msg</p>
+<div id="jbox" class="jbox"></div>
 <div id="timer" class="timer"></div>
+<div class="trow"><input id="tin" placeholder="Reply to JARVIS..."><button class="btn jarvis" style="width:auto;margin-top:0" onclick="sendTxt()">Send</button></div>
+<button class="btn jarvis" onclick="HES.startVoiceReply()">Talk to JARVIS (Mic)</button>
 ${if (quest.isNotBlank()) """<button class="btn primary" onclick="HES.sendAction('accept_quest', JSON.stringify({title:'$quest'}))">Accept: $quest</button>""" else ""}
 <button class="btn" onclick="HES.sendAction('journal', JSON.stringify({note:'Reflex caught: $title'}))">Log Trigger to Journal</button>
 <button id="dismiss" class="btn danger" onclick="HES.dismiss()">Acknowledge &amp; Close</button>
@@ -182,11 +189,25 @@ let left = $lock;
 const isHard = $isHard;
 const btn = document.getElementById('dismiss');
 const t = document.getElementById('timer');
+const jbox = document.getElementById('jbox');
 let escapeTaps = 0;
 document.getElementById('badge').addEventListener('click', () => {
   escapeTaps++;
   if (escapeTaps >= 5) { left = 0; tick(); }
 });
+window.__hesJarvisReply = function(reply, heard) {
+  jbox.style.display = 'block';
+  jbox.textContent = (heard ? ('You: "' + heard + '" · ') : '') + 'JARVIS: ' + String(reply || '');
+};
+function sendTxt() {
+  const inp = document.getElementById('tin');
+  const v = (inp.value || '').trim();
+  if (!v) return;
+  inp.value = '';
+  jbox.style.display = 'block';
+  jbox.textContent = 'You: "' + v + '" · JARVIS thinking...';
+  HES.sendVoiceReply(v);
+}
 function tick() {
   if (isHard && left > 0) {
     btn.disabled = true;
@@ -200,6 +221,7 @@ function tick() {
   }
 }
 tick();
+setTimeout(() => { try { HES.speak(document.getElementById('ptitle').textContent + '. ' + document.getElementById('pmsg').textContent); } catch(e) {} }, 250);
 </script></body></html>"""
     }
 }

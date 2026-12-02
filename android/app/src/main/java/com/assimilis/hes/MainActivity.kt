@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -46,7 +47,12 @@ import java.util.concurrent.Executors
 class MainActivity : AppCompatActivity() {
     private lateinit var prefs: HesPrefs
     private lateinit var api: HesApiClient
+    private lateinit var voicePlayer: HesVoicePlayer
     private val io = Executors.newSingleThreadExecutor()
+
+    private var voicePopupId = ""
+    private var voicePopupTitle = ""
+    private var voicePopupMode = "soft"
 
     private lateinit var tabLiveBtn: Button
     private lateinit var tabJournalBtn: Button
@@ -58,11 +64,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var journalScroll: ScrollView
     private lateinit var linkScroll: ScrollView
 
+    private lateinit var jarvisReplyText: TextView
     private lateinit var rulesListText: TextView
     private lateinit var permStatusText: TextView
     private lateinit var syncStatusText: TextView
 
     companion object {
+        const val EXTRA_VOICE_REPLY_POPUP_ID = "hes_voice_popup_id"
+        const val EXTRA_VOICE_REPLY_TITLE = "hes_voice_popup_title"
+        const val EXTRA_VOICE_REPLY_MODE = "hes_voice_popup_mode"
+        private const val REQ_VOICE_INPUT = 9102
         private const val BG = 0xFF03060D.toInt()
         private const val PANEL = 0xFF0A1730.toInt()
         private const val ACCENT = 0xFF38D6FF.toInt()
@@ -75,6 +86,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         prefs = HesPrefs(applicationContext)
         api = HesApiClient(prefs)
+        voicePlayer = HesVoicePlayer(applicationContext)
 
         setContentView(buildRootUi())
         HesForegroundService.start(applicationContext)
@@ -85,12 +97,81 @@ class MainActivity : AppCompatActivity() {
         } else {
             selectTab(2)
         }
+        handleVoiceIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleVoiceIntent(intent)
+    }
+
+    private fun handleVoiceIntent(i: Intent?) {
+        val pid = i?.getStringExtra(EXTRA_VOICE_REPLY_POPUP_ID) ?: return
+        voicePopupId = pid
+        voicePopupTitle = i.getStringExtra(EXTRA_VOICE_REPLY_TITLE) ?: "HES System"
+        voicePopupMode = i.getStringExtra(EXTRA_VOICE_REPLY_MODE) ?: "soft"
+        selectTab(1)
+        launchVoiceCapture("Talk back to JARVIS ($voicePopupTitle)")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun launchVoiceCapture(prompt: String) {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+        }
+        try {
+            startActivityForResult(intent, REQ_VOICE_INPUT)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Voice recognizer not available — type your reply to JARVIS below.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VOICE_INPUT && resultCode == RESULT_OK) {
+            val matches = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val heard = matches?.firstOrNull()?.trim() ?: ""
+            if (heard.isNotBlank()) {
+                submitJarvisVoiceText(heard, voicePopupId, voicePopupTitle, voicePopupMode)
+                voicePopupId = ""; voicePopupTitle = ""
+            }
+        }
+    }
+
+    private fun submitJarvisVoiceText(text: String, popupId: String = "", popupTitle: String = "", mode: String = "soft") {
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        jarvisReplyText.text = "You: \"$clean\"\nJARVIS is thinking…"
+        io.execute {
+            val res = if (prefs.isPaired) api.voiceReply(clean, popupId, popupTitle, mode) else null
+            runOnUiThread {
+                if (res != null) {
+                    val reply = res.optString("reply", "Noted, sir.")
+                    val voiceObj = res.optJSONObject("voice")
+                    val eng = voiceObj?.optString("engine", "") ?: ""
+                    jarvisReplyText.text = "You: \"$clean\"\nJARVIS ($eng): $reply"
+                    voicePlayer.playVoiceResponse(voiceObj, reply)
+                } else {
+                    prefs.enqueueOfflineJournal(clean, null)
+                    val offline = "Offline right now, sir. I saved that to your HES journal queue to sync once connected."
+                    jarvisReplyText.text = "You: \"$clean\"\nJARVIS (offline): $offline"
+                    voicePlayer.speakOffline(offline)
+                }
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
         refreshPermissionsAndStatus()
         refreshRulesDisplay()
+    }
+
+    override fun onDestroy() {
+        voicePlayer.shutdown()
+        super.onDestroy()
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -254,6 +335,35 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(14), dp(14), dp(14), dp(24))
         }
 
+        val vCard = makeCard()
+        vCard.addView(makeHeader("TALK TO JARVIS (FISH AUDIO)"))
+        vCard.addView(TextView(this).apply {
+            text = "Speak or type to JARVIS anytime. Popups also speak in Fish Audio JARVIS voice and let you talk back directly."
+            setTextColor(MUTED); textSize = 13f; setPadding(0, 0, 0, dp(10))
+        })
+        val vInput = makeInput("Example: Snooze 15m, I am starting push day now")
+        jarvisReplyText = TextView(this).apply {
+            text = "JARVIS ready (Fish Audio primary · offline TTS fallback)."
+            setTextColor(OK); textSize = 13f; setPadding(0, dp(6), 0, dp(10))
+        }
+        val vRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val micBtn = makeButton("Talk (Mic)", true) { launchVoiceCapture("Talk to JARVIS") }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) }
+        }
+        val sendBtn = makeButton("Send", false) {
+            val txt = vInput.text.toString().trim()
+            if (txt.isBlank()) return@makeButton
+            vInput.setText("")
+            submitJarvisVoiceText(txt)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6) }
+        }
+        vRow.addView(micBtn); vRow.addView(sendBtn)
+        vCard.addView(vInput)
+        vCard.addView(jarvisReplyText)
+        vCard.addView(vRow)
+        col.addView(vCard)
+
         val jCard = makeCard()
         jCard.addView(makeHeader("QUICK JOURNAL (OFFLINE-CAPABLE)"))
         jCard.addView(TextView(this).apply {
@@ -394,8 +504,12 @@ class MainActivity : AppCompatActivity() {
                     startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 }
             },
-            "6. Notifications, Steps & Location" to {
-                val req = mutableListOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+            "6. Microphone, Notifications, Steps & Location" to {
+                val req = mutableListOf(
+                    Manifest.permission.RECORD_AUDIO,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                )
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) req.add(Manifest.permission.ACTIVITY_RECOGNITION)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) req.add(Manifest.permission.POST_NOTIFICATIONS)
                 ActivityCompat.requestPermissions(this, req.toTypedArray(), 901)
@@ -526,7 +640,9 @@ class MainActivity : AppCompatActivity() {
             append("${mark(hasNotificationListener())} Notification Access (Bank Alerts)\n")
             append("${mark(hasUnrestrictedBattery())} Unrestricted Battery\n")
             val loc = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            append("${mark(loc)} Location (Gym / Home Places)")
+            val mic = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            append("${mark(loc)} Location (Gym / Home Places)\n")
+            append("${mark(mic)} Microphone (Talk to JARVIS)")
         }
         val pairedStr = if (prefs.isPaired) "PAIRED -> ${prefs.serverUrl}" else "NOT PAIRED"
         syncStatusText.text = "$pairedStr · ${prefs.lastSyncStatus} · Queued journals: ${prefs.getOfflineJournalQueue().length()}"

@@ -15,6 +15,7 @@ Native Kotlin Android sensor, alarm, and live-coded System popup companion for *
   - `HesAccessibilityService`: `<1s` offline URL/app reflex guard with `GLOBAL_ACTION_HOME` hard exit and built-in password-manager / bank-login exclusion.
   - `HesNotificationListener`: automatic bank transaction alert capture (skips OTP/2FA codes) directly into HES Money.
   - `HesOverlayService`: transparent `SYSTEM_ALERT_WINDOW` WebView rendering live-coded Assimilis HTML/CSS/JS with native `window.HES` bridge.
+  - `HesVoicePlayer` + Popup Talk-Back: popups speak aloud in Fish Audio **JARVIS** voice (offline Android UK TTS fallback), and you can tap **Talk to JARVIS** inside any popup or Tab 2 to speak back to your connected Desktop or VPS Assimilis AI model.
 
 ## Build
 

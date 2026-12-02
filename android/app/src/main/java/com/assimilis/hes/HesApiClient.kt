@@ -115,4 +115,26 @@ class HesApiClient(private val prefs: HesPrefs) {
         val r = request("POST", "devices/session", JSONObject())
         return if (r.ok) Pair(r.usedBase, r.setCookie) else null
     }
+
+    fun speak(text: String, persona: String = "jarvis"): JSONObject? {
+        val body = JSONObject().apply {
+            put("text", text.take(700))
+            put("persona", persona)
+        }
+        val r = request("POST", "voice/speak", body)
+        return if (r.ok) r.body else null
+    }
+
+    fun voiceReply(text: String, popupId: String = "", popupTitle: String = "", mode: String = "soft"): JSONObject? {
+        val body = JSONObject().apply {
+            put("text", text.take(1500))
+            put("popup_id", popupId)
+            put("popup_title", popupTitle)
+            put("mode", mode)
+            put("speak", true)
+            put("persona", "jarvis")
+        }
+        val r = request("POST", "voice/reply", body)
+        return if (r.ok) r.body else null
+    }
 }
