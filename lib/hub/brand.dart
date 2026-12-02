@@ -12,6 +12,7 @@ class AssimilisBrand {
   static const red = Color(0xFFEF4444);
   static const green = Color(0xFF3D8C6E);
   static const mint = Color(0xFF7FD8B5);
+  static const amber = Color(0xFFF59E0B);
 
   // Graphite surfaces
   static const graphite = Color(0xFF121216); // page background
