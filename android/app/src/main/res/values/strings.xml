@@ -1,7 +1,7 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">HES</string>
-    <string name="accessibility_service_label">HES Focus Guard</string>
-    <string name="accessibility_service_desc">Monitors active apps and browser URLs for local HES distraction/focus rules (excludes password managers and bank login screens) and exits blocked apps in hard mode.</string>
-    <string name="notification_listener_label">HES Bank &amp; Alert Sensor</string>
+    <string name="title_activity_main">HES</string>
+    <string name="package_name">com.assimilis.hes</string>
+    <string name="custom_url_scheme">com.assimilis.hes</string>
 </resources>

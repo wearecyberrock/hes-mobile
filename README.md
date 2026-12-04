@@ -1,22 +1,23 @@
-# HES Mobile (V2)
+# HES (Assimilis Mobile V3)
 
-Native Kotlin Android sensor, alarm, and live-coded System popup companion for **HES (Human Efficiency System)** in Assimilis V2/V3.
+100% standalone, offline-first **Human Efficiency System** Android app built with **React + Vite + Tailwind + Framer Motion + Capacitor + Native Android Accessibility/Overlay Services**, powered by the **VPS Assimilis Core + 1,200-particle murmuration face**.
 
-## Highlights
+- **App Name:** `HES` (`com.assimilis.mobile`)
+- **Zero Webserver Dependency:** Entire React Manhwa HUD and deterministic HES engine run locally inside the APK.
+- **VPS Core & Particle Face:** Bundles `assimilis-core.js`, `assimilis-eye.js`, and `assimilis-logo-live.js` directly from `Elevedenbot`, reacting to listening/thinking/speaking states, quest clears, level-ups, and urgent alerts.
+- **Modular AI-Editable Addons:** Built-in Gym Split, Calorie/Macro Watch, Deep Work Dungeon, and Skincare/Looksmaxing addons — plus an **AI Addon Forge** where the brain creates and mounts new JSON addons live.
+- **Multimodal Camera & Voice:** Snap food plates for instant calorie/macro tracking or receipts, speak hands-free with **Fish Audio Jarvis (`s3-pro` + `reference_id`)** and 3 switchable voice personalities (Solo Leveling, ORV Constellation, Jarvis Tactical Coach).
+- **Full Native Android Phone Control & Restrictions:**
+  - `HesPhoneControlService` (`AccessibilityService`): UI-tree inspection, tap, swipe, click text, input text, app launch, HOME/BACK/RECENTS, and live foreground app monitoring.
+  - `SystemOverlayManager` (`SYSTEM_ALERT_WINDOW`): Native floating Manhwa `[ SYSTEM ]` lock windows rendered over distracting apps (Instagram, TikTok, YouTube) until Daily Quests are cleared.
+  - `UsageStatsManager` passive screen-time tracking + On-Device Privacy Vault (progress photos stay strictly local).
+- **Assimilis Sharing:** Pushes structured JSON + Obsidian Markdown (`HES_STATE.md`) + compressed WebP/JPEG meal images to Assimilis VPS/Desktop on demand, plus exports `.ics`, Anki `.csv`, `.md`, and `.json`.
 
-- **100% Local-First (No VPS Required):** Pairs directly to Assimilis Desktop over Wi-Fi / LAN / Tailscale (`http://<lan-ip>:<port>`) OR to an optional Assimilis VPS (`https://...`) with automatic primary -> fallback failover.
-- **Bold `HES` Launcher Icon:** Clean dark-hologram `HES` monogram (zero eye, zero mascot).
-- **Lean 3-Tab Shell (Zero Duplicated Dashboard):**
-  1. **HES Live:** Authenticated server-driven `/hes` dashboard WebView (Dynamic Class, Auto-Evolution, Gym/Domain workouts, Living Journal, Self-Mirror, Telemetry, Money).
-  2. **Journal & Rules (Offline-Capable):** Instant offline quick journal queue + synced `<1s` local reflex rules + Soft/Hard popup testers.
-  3. **Sensors & Link:** Guided Android permissions wizard + 1-paste Pairing Bundle JSON from `/hes#connect`.
-- **Native Android Sensors & Hard/Soft Live Popups:**
-  - `HesForegroundService`: persistent low-power daemon syncing UsageStats, Accessibility URLs, bank notifications, offline journals, and polling HMAC-SHA256 signed live-coded popups.
-  - `HesAccessibilityService`: `<1s` offline URL/app reflex guard with `GLOBAL_ACTION_HOME` hard exit and built-in password-manager / bank-login exclusion.
-  - `HesNotificationListener`: automatic bank transaction alert capture (skips OTP/2FA codes) directly into HES Money.
-  - `HesOverlayService`: transparent `SYSTEM_ALERT_WINDOW` WebView rendering live-coded Assimilis HTML/CSS/JS with native `window.HES` bridge.
-  - `HesVoicePlayer` + Popup Talk-Back: popups speak aloud in Fish Audio **JARVIS** voice (offline Android UK TTS fallback), and you can tap **Talk to JARVIS** inside any popup or Tab 2 to speak back to your connected Desktop or VPS Assimilis AI model.
+## Build & Test
 
-## Build
-
-GitHub Actions (`.github/workflows/build-apk.yml`) runs unit tests, signs with the repository keystore, builds the ARM64 release APK (`hes-mobile-<build>-arm64.apk`), and publishes it to GitHub Releases (automatically served by Agentsar).
+```bash
+npm install
+npm test
+npm run cap:sync
+cd android && ./gradlew assembleRelease
+```
