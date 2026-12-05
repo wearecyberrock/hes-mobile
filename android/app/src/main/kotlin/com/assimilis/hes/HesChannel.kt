@@ -53,6 +53,7 @@ object HesChannel {
                     "usageAccessOn" -> result.success(usageAccess(ctx))
                     "openAccessibilitySettings" -> { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); result.success(true) }
                     "openUsageAccessSettings" -> { activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)); result.success(true) }
+                    "openWirelessSettings" -> { activity.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)); result.success(true) }
                     "openBatterySettings" -> {
                         val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
                         runCatching { activity.startActivity(i) }.onFailure { activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:installed_apps/app_info.dart';
 
@@ -72,6 +73,8 @@ class _GuardViewState extends State<GuardView> with WidgetsBindingObserver {
             'Pacts lock a rule: loosening it waits ${GuardRule.pactCooldownMin} minutes. Phone, messages, camera and settings can never be shielded.',
             style: AssimilisBrand.label(10, color: AssimilisBrand.faint),
           ),
+          const SizedBox(height: 10),
+          const _WebShield(),
           const SizedBox(height: 10),
           for (final r in rules) _RuleCard(r, _used[r.packageName] ?? 0),
           if (rules.isEmpty) const HudNote('No shields yet. Tap + or tell the Core "limit TikTok to 20 minutes".'),
@@ -273,6 +276,89 @@ class _AppPickerState extends State<_AppPicker> {
               subtitle: Text(list[i].packageName, style: AssimilisBrand.label(9)),
               onTap: () => Get.back(result: list[i]),
             ),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// WEBSITE SHIELD: adult sites (on by default, 24 h to turn off), the player's own sites, and a network filter tip.
+class _WebShield extends StatelessWidget {
+  const _WebShield();
+
+  static const familyDns = 'family.cloudflare-dns.com';
+
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    final w = hes.state.settings;
+    final pendingOff = w.adultOffRequestedAt;
+    final offAt = pendingOff == null ? null : DateTime.fromMillisecondsSinceEpoch(pendingOff).add(const Duration(hours: 24));
+    Future<void> apply(String? msg) async {
+      hes.changed();
+      await hes.pushGuard();
+      if (msg != null) Hes.toast(msg);
+    }
+
+    return SysPanel(
+      accent: w.blockAdultSites ? Hes.red : AssimilisBrand.faint,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(Icons.public_off, size: 18, color: w.blockAdultSites ? Hes.red : AssimilisBrand.faint),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Website Shield', style: AssimilisBrand.display(14))),
+        ]),
+        const SizedBox(height: 4),
+        Text('Works in Samsung Internet, Chrome, Firefox, Edge, Brave, Opera and more: a blocked address is sent back and covered.',
+            style: AssimilisBrand.label(10, color: AssimilisBrand.faint)),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text('Block adult & hentai sites', style: AssimilisBrand.body(13)),
+          subtitle: Text(
+            offAt != null ? 'Turns off ${offAt.month}/${offAt.day} ${offAt.hour.toString().padLeft(2, '0')}:${offAt.minute.toString().padLeft(2, '0')}. Switch on to cancel.' : 'Turning it off waits 24 hours.',
+            style: AssimilisBrand.label(10, color: offAt != null ? Hes.gold : AssimilisBrand.faint),
+          ),
+          value: w.blockAdultSites && offAt == null,
+          onChanged: (v) => apply(hes.e.setAdultFilter(v)),
+        ),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final d in w.blockedSites)
+            InputChip(
+              label: Text(d, style: AssimilisBrand.label(11)),
+              onDeleted: () => apply(hes.e.unblockSite(d)),
+            ),
+          ActionChip(
+            avatar: const Icon(Icons.add, size: 16),
+            label: Text('Block a site', style: AssimilisBrand.label(11)),
+            onPressed: () async {
+              final c = TextEditingController();
+              final site = await Get.dialog<String>(AlertDialog(
+                title: const Text('Block a website'),
+                content: TextField(controller: c, autofocus: true, keyboardType: TextInputType.url, decoration: const InputDecoration(hintText: 'reddit.com')),
+                actions: [
+                  TextButton(onPressed: () => Get.back<String>(), child: const Text('CANCEL')),
+                  FilledButton(onPressed: () => Get.back(result: c.text), child: const Text('BLOCK')),
+                ],
+              ));
+              if (site != null && site.trim().isNotEmpty) await apply(hes.e.blockSite(site));
+            },
+          ),
+        ]),
+        const SizedBox(height: 8),
+        Text('Stronger: also filter at the network level, so apps with their own browsers are covered too. In Settings → Connections → '
+            'More connection settings → Private DNS, choose "Private DNS provider hostname" and paste $familyDns.',
+            style: AssimilisBrand.label(10, color: AssimilisBrand.faint)),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: () async {
+              await Clipboard.setData(const ClipboardData(text: familyDns));
+              Hes.toast('Copied $familyDns. Paste it in Private DNS.');
+              await HesNative.openWirelessSettings();
+            },
+            child: const Text('COPY & OPEN SETTINGS'),
           ),
         ),
       ]),

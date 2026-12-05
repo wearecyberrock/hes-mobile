@@ -27,9 +27,17 @@ class HesNative {
 
   // ── Guard ──
   /// Pushes the Focus Shield rules + whether today's dailies are cleared to the native guard.
-  static Future<void> pushGuard({required List<Map<String, dynamic>> rules, required bool dailiesCleared, required Map<String, int> passesUntil, required String persona, required bool penaltyZone}) =>
+  static Future<void> pushGuard(
+          {required List<Map<String, dynamic>> rules,
+          required bool dailiesCleared,
+          required Map<String, int> passesUntil,
+          required String persona,
+          required bool penaltyZone,
+          bool blockAdultSites = true,
+          List<String> blockedSites = const []}) =>
       _call('pushGuard', {
         'config': jsonEncode({
+          'web': {'adult': blockAdultSites, 'sites': blockedSites},
           'rules': rules,
           'dailiesCleared': dailiesCleared,
           'passesUntil': passesUntil,
@@ -72,6 +80,7 @@ class HesNative {
   static Future<bool> usageAccessOn() async => await _call<bool>('usageAccessOn') ?? false;
   static Future<void> openAccessibilitySettings() => _call('openAccessibilitySettings');
   static Future<void> openUsageAccessSettings() => _call('openUsageAccessSettings');
+  static Future<void> openWirelessSettings() => _call('openWirelessSettings');
   static Future<void> openBatterySettings() => _call('openBatterySettings');
 
   /// Sends the app to the background and kills it (needs the accessibility service).

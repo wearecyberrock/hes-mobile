@@ -14,6 +14,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -107,6 +108,68 @@ class HesGuard(private val service: AccessibilityService) {
         current = pkg
         since = System.currentTimeMillis()
         evaluate(pkg)
+    }
+
+    // ── Website shield ──
+
+    private var lastBar = ""
+    private var lastBarAt = 0L
+    private var lastBlockHost = ""
+    private var lastBlockAt = 0L
+
+    /** The address bar's text in [pkg]'s window: known view ids first, then any field named like an address bar. */
+    private fun addressBar(pkg: String, root: AccessibilityNodeInfo): String? {
+        for (id in WebFilter.URL_BAR_IDS[pkg].orEmpty()) {
+            val t = runCatching { root.findAccessibilityNodeInfosByViewId(id) }.getOrNull().orEmpty().firstNotNullOfOrNull { it.text?.toString() }
+            if (!t.isNullOrBlank()) return t
+        }
+        // Unknown browser (or renamed ids): breadth-first look for an "url"/"location"/"omnibox" field.
+        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        var seen = 0
+        while (queue.isNotEmpty() && seen < 250) {
+            val n = queue.removeFirst()
+            seen++
+            val id = n.viewIdResourceName?.lowercase() ?: ""
+            if ((id.contains("url") || id.contains("location_bar") || id.contains("omnibox") || id.contains("address")) && !n.text.isNullOrBlank()) {
+                return n.text.toString()
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+        }
+        return null
+    }
+
+    /** Called on browser window changes. Blocks adult sites (on unless turned off) and the player's own list. */
+    fun onBrowser(pkg: String, root: AccessibilityNodeInfo?) {
+        if (root == null) return
+        val now = System.currentTimeMillis()
+        if (now - lastBarAt < 350) return
+        lastBarAt = now
+        val web = config().optJSONObject("web")
+        val adult = web?.optBoolean("adult", true) ?: true
+        val sites = web?.optJSONArray("sites")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+        if (!adult && sites.isEmpty()) return
+        val bar = addressBar(pkg, root) ?: return
+        if (bar == lastBar && now - lastBlockAt > 4000) return // nothing new on screen
+        lastBar = bar
+        val v = WebFilter.check(bar, adult, sites) ?: return
+        val host = WebFilter.hostOf(bar) ?: v.match
+        // Back out of the page; if it shows up again right away (a fresh tab), go home instead.
+        val again = host == lastBlockHost && now - lastBlockAt < 4000
+        service.performGlobalAction(if (again) AccessibilityService.GLOBAL_ACTION_HOME else AccessibilityService.GLOBAL_ACTION_BACK)
+        lastBlockHost = host
+        lastBlockAt = now
+        val day = "web:${dayKey()}"
+        prefs.edit().putInt(day, prefs.getInt(day, 0) + 1).apply()
+        val text = if (v.reason == "adult") "Adult content blocked.\nThat road ends where you started. Do 20 push-ups instead." else "$host is on your block list.\nYou chose this. Hold the line."
+        fullScreen("BLOCKED", text, Color.parseColor("#FF3B5C"), "Understood")
+        if (!again) speak(if (v.reason == "adult") "Blocked." else "Blocked. You chose this.")
+        val arr = runCatching { JSONArray(prefs.getString(KEY_REPORTS, "[]")) }.getOrDefault(JSONArray())
+        arr.put(JSONObject().apply {
+            put("step", "site_blocked"); put("package", pkg); put("label", if (v.reason == "adult") "adult site" else host)
+            put("reason", v.reason); put("minutes", 0); put("at", now)
+        })
+        while (arr.length() > 200) arr.remove(0)
+        prefs.edit().putString(KEY_REPORTS, arr.toString()).apply()
     }
 
     // ── Usage bookkeeping ──

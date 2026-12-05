@@ -166,6 +166,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
         passesUntil: Map.of(passes),
         persona: state.settings.persona.name,
         penaltyZone: e.inPenaltyZone,
+        blockAdultSites: state.settings.blockAdultSites,
+        blockedSites: state.settings.blockedSites,
       );
 
   Future<void> scheduleAlarms() async {
@@ -374,6 +376,15 @@ class HesController extends GetxService with WidgetsBindingObserver {
         } catch (err) {
           return 'Search failed: $err';
         }
+      case 'block_site':
+        final msg = eng.blockSite(a.str('site'));
+        await pushGuard();
+        return msg;
+      case 'unblock_site':
+        // The AI may lift the player's own sites, never the adult list (that is the 24-hour switch in Guard).
+        final msg = eng.unblockSite(a.str('site'));
+        await pushGuard();
+        return msg;
       case 'remember':
         final f = a.str('fact').trim();
         if (f.isNotEmpty && !state.facts.contains(f)) state.facts.add(f);

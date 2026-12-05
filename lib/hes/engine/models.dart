@@ -497,6 +497,11 @@ class HesSettings {
   bool launcherClassic; // home screen shows a plain app grid instead of the System view
   int caloriesTarget;
   int proteinTarget;
+  /// Website shield: the built-in adult list (on by default) and the player's own blocked sites.
+  bool blockAdultSites;
+  List<String> blockedSites;
+  /// When the player asked to turn the adult list off; it turns off 24 h later (see [HesEngine.settlePacts]).
+  int? adultOffRequestedAt;
 
   HesSettings({
     this.persona = VoicePersona.jarvis,
@@ -508,7 +513,10 @@ class HesSettings {
     this.launcherClassic = false,
     this.caloriesTarget = 2400,
     this.proteinTarget = 150,
-  });
+    this.blockAdultSites = true,
+    List<String>? blockedSites,
+    this.adultOffRequestedAt,
+  }) : blockedSites = blockedSites ?? [];
 
   Map<String, dynamic> toJson() => {
         'persona': persona.name,
@@ -520,6 +528,9 @@ class HesSettings {
         'launcherClassic': launcherClassic,
         'caloriesTarget': caloriesTarget,
         'proteinTarget': proteinTarget,
+        'blockAdultSites': blockAdultSites,
+        'blockedSites': blockedSites,
+        if (adultOffRequestedAt != null) 'adultOffRequestedAt': adultOffRequestedAt,
       };
 
   factory HesSettings.fromJson(Map<String, dynamic> j) => HesSettings(
@@ -532,6 +543,9 @@ class HesSettings {
         launcherClassic: j['launcherClassic'] == true,
         caloriesTarget: (j['caloriesTarget'] as num?)?.toInt() ?? 2400,
         proteinTarget: (j['proteinTarget'] as num?)?.toInt() ?? 150,
+        blockAdultSites: j['blockAdultSites'] != false,
+        blockedSites: ((j['blockedSites'] as List?) ?? const []).map((x) => '$x').toList(),
+        adultOffRequestedAt: (j['adultOffRequestedAt'] as num?)?.toInt(),
       );
 }
 

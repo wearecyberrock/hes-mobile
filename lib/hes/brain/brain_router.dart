@@ -116,6 +116,7 @@ Action types:
 {"type":"daily","title":"...","stat":"CHA","target":1,"unit":"done"}
 {"type":"guard","app":"tiktok","minutes":20,"mode":"dailyLimit|untilQuestsDone|bedtime|always"}
 {"type":"unguard","app":"tiktok"}
+{"type":"block_site","site":"reddit.com"}  {"type":"unblock_site","site":"reddit.com"}  (adult sites are always blocked; you cannot lift that)
 {"type":"alarm","hour":6,"minute":30,"days":[1,2,3,4,5],"label":"Gym"}
 {"type":"calendar","title":"Study COMP2140","start":"2026-12-06T18:00:00","minutes":90}
 {"type":"open_app","app":"spotify"}  {"type":"close_app","app":"tiktok"}
