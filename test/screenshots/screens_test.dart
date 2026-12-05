@@ -279,7 +279,7 @@ void main() {
     return shot(t, '21-addon-phone-data', AddonView(id: '${a['id']}'));
   });
   testWidgets('22 updates', (t) {
-    PackageInfo.setMockInitialValues(appName: 'HES', packageName: 'com.assimilis.hes', version: '4.1.18', buildNumber: '1018', buildSignature: '');
+    PackageInfo.setMockInitialValues(appName: 'HES', packageName: 'com.assimilis.hes', version: '3.0.18', buildNumber: '1018', buildSignature: '');
     hes.update.value = HesRelease(build: 21, tag: 'build-21', apkName: 'hes-mobile-21-arm64.apk', apkUrl: 'https://github.com/wearecyberrock/hes-mobile/releases/download/build-21/hes-mobile-21-arm64.apk', size: 170000000, at: DateTime.now().subtract(const Duration(hours: 2)));
     hes.updateStatus.value = 'HES build 21 is ready to install.';
     return shot(t, '22-updates', const UpdatesView());
