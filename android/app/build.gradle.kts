@@ -83,6 +83,9 @@ android {
             }
             isMinifyEnabled = false
             isShrinkResources = false
+            // Do not merge native debug symbols into the release: the llama.cpp libraries make that step run CI out of
+            // Java heap, and the APK does not need them.
+            ndk { debugSymbolLevel = "NONE" }
         }
     }
 }

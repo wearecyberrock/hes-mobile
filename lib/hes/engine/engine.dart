@@ -107,7 +107,7 @@ class HesEngine {
   String get today => HesClock.dayKey(clock.now());
   int get daysSinceStart => clock.now().difference(DateTime.fromMillisecondsSinceEpoch(s.createdAt)).inDays;
 
-  bool unlocked(HesFeature f) => !s.settings.fogOfWar || daysSinceStart >= (featureUnlockDay[f] ?? 0) || s.bestStreak >= (featureUnlockDay[f] ?? 0);
+  bool unlocked(HesFeature f) => !s.settings.fogOfWar || (f == HesFeature.addons && s.addons.isNotEmpty) || daysSinceStart >= (featureUnlockDay[f] ?? 0) || s.bestStreak >= (featureUnlockDay[f] ?? 0);
 
   /// Days until a locked feature opens (0 when open).
   int daysUntil(HesFeature f) => unlocked(f) ? 0 : max(0, (featureUnlockDay[f] ?? 0) - daysSinceStart);
@@ -518,10 +518,62 @@ class HesEngine {
     return null;
   }
 
+  // ── Website shield ──
+
+  static const adultOffCooldown = Duration(hours: 24);
+
+  /// Turning the adult list on is instant; turning it off waits 24 hours (a weak moment passes, the choice stays).
+  String? setAdultFilter(bool on) {
+    final w = s.settings;
+    if (on) {
+      final wasPending = w.adultOffRequestedAt != null;
+      w.blockAdultSites = true;
+      w.adultOffRequestedAt = null;
+      if (wasPending) event('guard', 'Held the adult-site shield', stat: StatId.DSC);
+      return null;
+    }
+    if (!w.blockAdultSites) return null;
+    w.adultOffRequestedAt ??= clock.now().millisecondsSinceEpoch;
+    event('guard', 'Asked to turn the adult-site shield off: waits 24 h');
+    return 'The adult-site shield turns off in 24 hours if you still want it. Turn it back on any time to cancel.';
+  }
+
+  /// Normalised domain ("https://www.Reddit.com/r/x" → "reddit.com"); null if it is not one.
+  static String? siteOf(String raw) {
+    var t = raw.trim().toLowerCase();
+    t = t.contains('://') ? t.split('://')[1] : t;
+    t = t.split('/').first.split('?').first.split(':').first;
+    if (t.startsWith('www.')) t = t.substring(4);
+    return RegExp(r'^[a-z0-9-]+(\.[a-z0-9-]+)+$').hasMatch(t) ? t : null;
+  }
+
+  String blockSite(String raw) {
+    final d = siteOf(raw);
+    if (d == null) return '"$raw" is not a website address.';
+    if (s.settings.blockedSites.contains(d)) return '$d is already blocked.';
+    s.settings.blockedSites.add(d);
+    event('guard', 'Website blocked: $d', stat: StatId.DSC);
+    return '$d is blocked in every browser.';
+  }
+
+  String unblockSite(String raw) {
+    final d = siteOf(raw) ?? raw.trim().toLowerCase();
+    if (!s.settings.blockedSites.remove(d)) return '$d was not on your list.';
+    event('guard', 'Website unblocked: $d');
+    return '$d is unblocked.';
+  }
+
   /// Applies Pact changes whose cooldown has passed. Returns the rules that changed.
   List<GuardRule> settlePacts() {
     final now = clock.now().millisecondsSinceEpoch;
     final out = <GuardRule>[];
+    final off = s.settings.adultOffRequestedAt;
+    if (off != null && now - off >= adultOffCooldown.inMilliseconds) {
+      s.settings
+        ..blockAdultSites = false
+        ..adultOffRequestedAt = null;
+      event('guard', 'Adult-site shield turned off (24 h wait passed)');
+    }
     for (final r in s.guardRules) {
       final at = r.loosenRequestedAt;
       if (at == null || r.pendingChange == null) continue;
@@ -557,6 +609,7 @@ class HesEngine {
       'debuff' => '$label: debuff overlay at $mins min',
       'close' => '$label: force-closed at $mins min',
       'lockout' => '$label: locked out at $mins min',
+      'site_blocked' => 'Website shield: blocked $label in a browser',
       _ => '$label: $step',
     }, stat: StatId.DSC, meta: {...r});
     if (at != null) e.at = at;

@@ -27,9 +27,17 @@ class HesNative {
 
   // ── Guard ──
   /// Pushes the Focus Shield rules + whether today's dailies are cleared to the native guard.
-  static Future<void> pushGuard({required List<Map<String, dynamic>> rules, required bool dailiesCleared, required Map<String, int> passesUntil, required String persona, required bool penaltyZone}) =>
+  static Future<void> pushGuard(
+          {required List<Map<String, dynamic>> rules,
+          required bool dailiesCleared,
+          required Map<String, int> passesUntil,
+          required String persona,
+          required bool penaltyZone,
+          bool blockAdultSites = true,
+          List<String> blockedSites = const []}) =>
       _call('pushGuard', {
         'config': jsonEncode({
+          'web': {'adult': blockAdultSites, 'sites': blockedSites},
           'rules': rules,
           'dailiesCleared': dailiesCleared,
           'passesUntil': passesUntil,
@@ -55,10 +63,24 @@ class HesNative {
     return m == null ? const {} : m.map((k, v) => MapEntry('$k', (v as num).toInt()));
   }
 
+  /// Sleep estimate, night use, pickups, unlocks and app/category minutes for the last [days] dates (oldest first).
+  /// Empty without Usage Access.
+  static Future<List<Map<String, dynamic>>> phoneSignals({int days = 7}) async {
+    final l = await _call<List>('phoneSignals', {'days': days});
+    return l == null ? const [] : l.whereType<Map>().map((m) => _plain(m) as Map<String, dynamic>).toList();
+  }
+
+  static Object? _plain(Object? v) => v is Map
+      ? {for (final e in v.entries) '${e.key}': _plain(e.value)}
+      : v is List
+          ? v.map(_plain).toList()
+          : v;
+
   static Future<bool> accessibilityOn() async => await _call<bool>('accessibilityOn') ?? false;
   static Future<bool> usageAccessOn() async => await _call<bool>('usageAccessOn') ?? false;
   static Future<void> openAccessibilitySettings() => _call('openAccessibilitySettings');
   static Future<void> openUsageAccessSettings() => _call('openUsageAccessSettings');
+  static Future<void> openWirelessSettings() => _call('openWirelessSettings');
   static Future<void> openBatterySettings() => _call('openBatterySettings');
 
   /// Sends the app to the background and kills it (needs the accessibility service).

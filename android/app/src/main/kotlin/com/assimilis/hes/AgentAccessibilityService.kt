@@ -51,10 +51,26 @@ class AgentAccessibilityService : AccessibilityService() {
         runCatching { registerReceiver(screenReceiver, f) }
     }
 
+    private val browsers = HashMap<String, Boolean>()
+
+    /** A known browser, or any app that can open a plain https link (checked once per package). */
+    private fun isBrowser(pkg: String): Boolean = browsers.getOrPut(pkg) {
+        if (WebFilter.URL_BAR_IDS.containsKey(pkg)) return@getOrPut true
+        runCatching {
+            val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com"))
+            packageManager.queryIntentActivities(i, 0).any { it.activityInfo.packageName == pkg }
+        }.getOrDefault(false)
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             guard?.onForeground(event.packageName?.toString())
+        }
+        val pkg = event.packageName?.toString()
+        if (pkg != null && guard != null && isBrowser(pkg) && (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED || event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)) {
+            guard?.onBrowser(pkg, rootInActiveWindow)
         }
         val listener = eventListener ?: return
         

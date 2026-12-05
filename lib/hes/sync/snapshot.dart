@@ -3,14 +3,16 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../assimilis/links/hermes_link.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
+import '../signals/phone_signals.dart';
 
 /// One dated folder of everything HES recorded since the last send. Assimilis (or Drive, or anything) reads it:
-///   HES/2026-12-05_2100/
+///   HES/2026-12-05_210012/
 ///     README.md         what is in here
 ///     journal.md        readable summary for agents and Obsidian
 ///     stats.json        level, rank, stats, streaks (+ the Assimilis 5-branch view)
@@ -18,15 +20,17 @@ import '../engine/models.dart';
 ///     quests.json       open and finished quests
 ///     meals.csv         meals since the last snapshot
 ///     screen-time.csv   minutes per app today (Usage Access)
+///     signals.json      the last days from the phone: sleep estimate, night use, pickups, unlocks, app minutes
 ///     state.json        the full HES state (secrets and private photos excluded)
 ///     photos/           meal photos, only if you allow it
+///     MANIFEST.json     sent last: every file's size and sha256. No manifest = the folder is still arriving.
 class HesSnapshot {
-  final String folder; // HES/2026-12-05_2100
+  final String folder; // HES/2026-12-05_210012
   final Map<String, Uint8List> files;
   const HesSnapshot(this.folder, this.files);
 
   static String stamp(DateTime t) =>
-      '${t.year}-${_2(t.month)}-${_2(t.day)}_${_2(t.hour)}${_2(t.minute)}';
+      '${t.year}-${_2(t.month)}-${_2(t.day)}_${_2(t.hour)}${_2(t.minute)}${_2(t.second)}'; // seconds: two sends a minute apart never share a folder
   static String _2(int v) => v.toString().padLeft(2, '0');
 
   static String _csv(Object? v) {
@@ -35,7 +39,8 @@ class HesSnapshot {
   }
 
   /// Pure: builds the files from state. [since] = epoch ms of the previous snapshot.
-  static HesSnapshot build(HesEngine e, {required int since, Map<String, int> screenMinutes = const {}, Map<String, String> appLabels = const {}}) {
+  static HesSnapshot build(HesEngine e,
+      {required int since, Map<String, int> screenMinutes = const {}, Map<String, String> appLabels = const {}, List<DaySignals> signals = const []}) {
     final s = e.s;
     final now = e.clock.now();
     final folder = 'HES/${stamp(now)}';
@@ -96,6 +101,14 @@ class HesSnapshot {
     }
     put('screen-time.csv', screen.toString());
 
+    if (signals.isNotEmpty) {
+      put('signals.json', enc.convert({
+        'note': 'Per date. sleep* = the night ending that date (screen off = phone down, an estimate); the rest = the day from 04:00.',
+        'days': signals.map((d) => d.toJson()).toList(),
+        'facts': SignalDigest.facts(signals),
+      }));
+    }
+
     // Full state minus anything that must stay on the phone.
     final shareable = s.toJson()
       ..['meals'] = s.meals.map((m) => (m.toJson()..remove('photoPath'))).toList();
@@ -124,6 +137,14 @@ class HesSnapshot {
         ..writeln('## Screen time today')
         ..writeln(entries.take(10).map((x) => '- ${appLabels[x.key] ?? x.key}: ${x.value} min').join('\n'));
     }
+    if (signals.isNotEmpty) {
+      md
+        ..writeln()
+        ..writeln('## Phone signals')
+        ..writeln()
+        ..writeln(SignalDigest.table(signals, labels: appLabels))
+        ..writeln(SignalDigest.facts(signals).map((f) => '- $f').join('\n'));
+    }
     if (s.facts.isNotEmpty) {
       md
         ..writeln()
@@ -140,7 +161,10 @@ Sent by the HES (Human Efficiency System) Android app. Plain files for any Assim
 - `journal.md` readable summary · `stats.json` level/rank/stats (+ `assimilisBranches`)
 - `events.jsonl` one JSON event per line since the previous snapshot · `quests.json`
 - `meals.csv` · `screen-time.csv` · `state.json` full HES state (no secrets, no private photos)
+- `signals.json` the last days from the phone: sleep estimate, night use, pickups, unlocks, minutes per app and category
 - `photos/` meal photos (only when the player allows it)
+- `MANIFEST.json` is uploaded last and lists every file with its size and sha256. A folder without it is still
+  arriving (or the send broke and will resume): do not act on it yet.
 ''');
     return HesSnapshot(folder, files);
   }
@@ -173,7 +197,40 @@ Sent by the HES (Human Efficiency System) Android app. Plain files for any Assim
     return Uint8List.fromList(ZipEncoder().encode(a));
   }
 
-  Future<int> sendToAssimilis() => HermesLink.instance.uploadToWorkspace(folder, files);
+  /// Pure: the closing file of a send. [storedAs] maps a file to the path Assimilis saved it under.
+  static Map<String, dynamic> manifest(String folder, Map<String, Uint8List> files, {Map<String, String> storedAs = const {}}) => {
+        'folder': folder,
+        'complete': true,
+        'sentAt': DateTime.now().toIso8601String(),
+        'files': [
+          for (final e in files.entries.where((e) => e.key != 'MANIFEST.json'))
+            {'name': e.key, 'bytes': e.value.length, 'sha256': sha256.convert(e.value).toString(), if (storedAs[e.key] != null) 'storedAs': storedAs[e.key]},
+        ],
+      };
+
+  /// Delivers the folder to the Assimilis workspace and ends with MANIFEST.json. With [localPath] (the copy on the
+  /// phone) progress is kept in `.progress`, so a send that broke half-way resumes without sending a file twice.
+  Future<int> sendToAssimilis({String? localPath}) async {
+    final prog = localPath == null ? null : File('$localPath/.progress');
+    final done = <String, String>{};
+    if (prog != null && await prog.exists()) {
+      try {
+        done.addAll((jsonDecode(await prog.readAsString()) as Map).map((k, v) => MapEntry('$k', '$v')));
+      } catch (_) {}
+    }
+    Future<void> mark(String name, String storedAs) async {
+      done[name] = storedAs;
+      await prog?.writeAsString(jsonEncode(done));
+    }
+
+    final body = Map.of(files)..remove('MANIFEST.json');
+    var n = await HermesLink.instance.uploadToWorkspace(folder, body, skip: done.keys.toSet(), onStored: mark);
+    if (!done.containsKey('MANIFEST.json')) {
+      final m = Uint8List.fromList(utf8.encode(const JsonEncoder.withIndent('  ').convert(manifest(folder, body, storedAs: done))));
+      n += await HermesLink.instance.uploadToWorkspace(folder, {'MANIFEST.json': m}, onStored: mark);
+    }
+    return n;
+  }
 
   /// Folders saved on the phone that were never delivered (sent on the next successful sync).
   static Future<List<Directory>> pending() async {
@@ -187,7 +244,7 @@ Sent by the HES (Human Efficiency System) Android app. Plain files for any Assim
   static Future<HesSnapshot> load(Directory d) async {
     final files = <String, Uint8List>{};
     await for (final f in d.list(recursive: true)) {
-      if (f is! File || f.path.endsWith('/.sent')) continue;
+      if (f is! File || f.uri.pathSegments.last.startsWith('.')) continue;
       files[f.path.substring(d.path.length + 1)] = await f.readAsBytes();
     }
     return HesSnapshot('HES/${d.path.split('/').last}', files);

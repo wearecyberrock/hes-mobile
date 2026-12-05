@@ -36,7 +36,8 @@ class BrainAction {
     'youtube', // {query}
     'web_search', // {query}
     'remember', // {fact}
-    'addon', // {name, domain, description, widgets:[...]}
+    'addon', // {name, domain, description, fields, goal, views, log_words, skill, html?}  creates or evolves a tracker
+    'track', // {addon, values:{field: value}, note?}  logs into an installed addon
   };
 }
 
@@ -44,13 +45,16 @@ class BrainResult {
   final String reply;
   final List<BrainAction> actions;
   final String source; // instant | assimilis | chatgpt | api | local | offline
-  const BrainResult(this.reply, this.actions, this.source);
+  /// Things to draw under the reply: `{"template": "food|workout|panel", "title": ..., "data"/"sections": ...}`.
+  final List<Map<String, dynamic>> cards;
+  const BrainResult(this.reply, this.actions, this.source, {this.cards = const []});
 
   static final _fence = RegExp(r'```(?:json|hes)?\s*([\s\S]*?)```');
 
   /// Pulls `{"reply":..., "actions":[...]}` out of a model answer. Models often wrap JSON in prose or code fences,
   /// or answer in plain text; plain text becomes a reply with no actions.
-  static BrainResult parse(String raw, String source, Map<String, dynamic> Function(String) decode) {
+  /// [types] = the action types to keep (the chat actions by default; the Game Master has its own).
+  static BrainResult parse(String raw, String source, Map<String, dynamic> Function(String) decode, {Set<String> types = BrainAction.types}) {
     final text = raw.trim();
     final candidates = <String>[];
     for (final m in _fence.allMatches(text)) {
@@ -65,14 +69,20 @@ class BrainResult {
         final actions = ((j['actions'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) => BrainAction.fromJson(m.cast<String, dynamic>()))
-            .where((a) => BrainAction.types.contains(a.type))
+            .where((a) => types.contains(a.type))
+            .toList();
+        final cards = ((j['cards'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) => m.cast<String, dynamic>())
+            .where((m) => m['template'] is String)
+            .take(4)
             .toList();
         var reply = '${j['reply'] ?? ''}'.trim();
         if (reply.isEmpty) {
           final outside = text.replaceAll(_fence, '').replaceAll(c, '').trim();
-          reply = outside.isNotEmpty ? outside : (actions.isEmpty ? '' : 'Done.');
+          reply = outside.isNotEmpty ? outside : (actions.isEmpty && cards.isEmpty ? '' : 'Done.');
         }
-        return BrainResult(reply, actions, source);
+        return BrainResult(reply, actions, source, cards: cards);
       } catch (_) {}
     }
     return BrainResult(text, const [], source);

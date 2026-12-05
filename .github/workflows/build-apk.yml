@@ -43,7 +43,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
-            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: building with a throwaway debug key."
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: building with a throwaway debug key. Android will NOT install this APK over an earlier one; add the four ANDROID_* secrets (docs/UPDATES.md)."
             exit 0
           fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
@@ -57,7 +57,11 @@ jobs:
       - name: Build release APK (arm64, with the Vulkan GPU backend)
         env:
           ASSIMILIS_ALLOW_DEBUG_RELEASE_SIGNING: "true"
-        run: flutter build apk --release --target-platform android-arm64
+        # versionCode = 1000 + run number: every build is newer than the last, so Android installs it over the old
+        # one (with the same key) and the in-app updater (lib/hes/sync/hes_update.dart) can compare builds.
+        run: |
+          flutter build apk --release --target-platform android-arm64 \
+            --build-number $((1000 + ${{ github.run_number }})) --build-name "3.0.${{ github.run_number }}"
       - name: Android guard ladder and alarm tests (JVM)
         # Runs after the build because Flutter generates android/gradlew there.
         working-directory: android

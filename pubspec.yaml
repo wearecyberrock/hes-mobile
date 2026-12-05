@@ -1,7 +1,7 @@
 name: hes
 description: HES — Human Efficiency System. Your real-life Manhwa [ SYSTEM ] and Jarvis on Android.
 publish_to: 'none'
-version: 4.0.0+400
+version: 3.0.0+400
 
 environment:
   sdk: ">=3.10.0 <4.0.0"
@@ -109,6 +109,8 @@ flutter:
     - assets/icons/
     - assets/brand/
     - assets/core/
+    - assets/skills/
+    - assets/roles/
     - assets/workstation/icons/
     - assets/phone_agent/
 

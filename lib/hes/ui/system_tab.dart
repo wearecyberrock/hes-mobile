@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -9,6 +13,8 @@ import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
+import '../sync/hes_update.dart';
+import 'addon_view.dart';
 import 'brain_view.dart';
 import 'guard_view.dart';
 import 'hes_ui.dart';
@@ -62,6 +68,8 @@ class SystemTab extends StatelessWidget {
         tile(Icons.history, 'Log', 'Everything the System recorded', () => const LogView(), f: HesFeature.analytics),
         tile(Icons.groups_outlined, 'Shadow Army', 'PrivateLM · PocketStrike · PrivateAgent', () => const HubView(), color: Hes.purple),
         tile(Icons.verified_user_outlined, 'Permissions', 'Phone Control, usage, alarms, calendar, battery', () => const PermissionsView()),
+        tile(Icons.system_update, 'Updates & backup', hes.update.value == null ? 'Install new builds in place · back up your System' : 'HES ${hes.update.value!.label} is ready', () => const UpdatesView(),
+            color: hes.update.value == null ? Hes.sysSoft : Hes.gold),
         tile(Icons.tune, 'Settings', 'Profile, paths, persona, targets, Fog of War', () => const SettingsView()),
       ]);
     });
@@ -410,57 +418,6 @@ class SkillsView extends StatelessWidget {
   }
 }
 
-// ── Addons ──────────────────────────────────────────────────────────────────
-
-class AddonsView extends StatelessWidget {
-  const AddonsView({super.key});
-  @override
-  Widget build(BuildContext context) {
-    final hes = HesController.to;
-    return HesPage(
-      title: 'Addons',
-      subtitle: 'ASK THE CORE: "MAKE ME A SKINCARE TRACKER"',
-      body: Obx(() {
-        hes.rev.value;
-        final list = hes.state.addons;
-        if (list.isEmpty) return const HudNote('No addons yet. Ask the Core to forge one: a skincare routine, a sales pipeline, a reading list…');
-        return ListView(padding: const EdgeInsets.all(14), children: [
-          for (final a in list)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: SysPanel(
-                title: '${a['name']}',
-                accent: Hes.purple,
-                trailing: IconButton(
-                  icon: const Icon(Icons.delete_outline, size: 18, color: AssimilisBrand.faint),
-                  onPressed: () {
-                    list.remove(a);
-                    hes.changed();
-                  },
-                ),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if ('${a['description'] ?? ''}'.isNotEmpty) Text('${a['description']}', style: AssimilisBrand.label(10)),
-                  for (final it in ((a['items'] as List?) ?? const []).whereType<Map>())
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      value: it['done'] == true,
-                      title: Text('${it['label']}', style: AssimilisBrand.body(13)),
-                      onChanged: (v) {
-                        it['done'] = v == true;
-                        if (v == true) hes.announce(hes.e.logActivity('${a['name']}: ${it['label']}', StatId.DSC, xp: 8, coins: 4, statGain: 0.05), speak: false);
-                        hes.changed();
-                      },
-                    ),
-                ]),
-              ),
-            ),
-        ]);
-      }),
-    );
-  }
-}
-
 // ── Log ─────────────────────────────────────────────────────────────────────
 
 class LogView extends StatelessWidget {
@@ -695,4 +652,150 @@ class _Num extends StatelessWidget {
           ));
         },
       );
+}
+
+// ── Updates & backup ────────────────────────────────────────────────────────
+
+/// New builds install over the old one (no uninstall, nothing lost), and a backup file covers the rare case
+/// Android cannot update in place.
+class UpdatesView extends StatefulWidget {
+  const UpdatesView({super.key});
+  @override
+  State<UpdatesView> createState() => _UpdatesViewState();
+}
+
+class _UpdatesViewState extends State<UpdatesView> with WidgetsBindingObserver {
+  String _version = '';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    HesUpdater.installedVersion().then((v) => mounted ? setState(() => _version = v) : null).catchError((_) {});
+    final hes = HesController.to;
+    if (hes.update.value == null) hes.checkUpdate(force: true);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    // Back from "Install unknown apps": carry on with the install.
+    final hes = HesController.to;
+    if (s == AppLifecycleState.resumed && hes.updateStep.value == UpdateStep.needsPermission) {
+      HesUpdater.canInstall().then((ok) => ok ? hes.retryInstall() : null);
+    }
+  }
+
+  Future<void> _restore() async {
+    final hes = HesController.to;
+    final picked = await FilePicker.pickFiles(type: FileType.any);
+    if (picked.isEmpty) return;
+    final f = picked.single;
+    List<int>? bytes;
+    try {
+      bytes = await f.readAsBytes();
+    } catch (_) {
+      bytes = f.path == null ? null : await File(f.path!).readAsBytes();
+    }
+    if (bytes == null) return Hes.toast('Could not read that file.');
+    try {
+      final back = HesController.parseBackup(utf8.decode(bytes, allowMalformed: true));
+      if (!mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Restore this backup?'),
+          content: Text('${back.profile.name} · ${back.addons.length} addons · ${back.quests.length} quests.\nIt replaces everything HES has now (a copy of the current state is kept on the phone).'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('CANCEL')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('RESTORE')),
+          ],
+        ),
+      );
+      if (ok == true) Hes.toast(await hes.restore(utf8.decode(bytes, allowMalformed: true)));
+    } on FormatException catch (err) {
+      Hes.toast(err.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    return HesPage(
+      title: 'Updates',
+      subtitle: 'INSTALL IN PLACE · NOTHING LOST',
+      body: Obx(() {
+        hes.rev.value;
+        final r = hes.update.value;
+        final step = hes.updateStep.value;
+        final busy = step == UpdateStep.checking || step == UpdateStep.downloading || step == UpdateStep.installing;
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          SysPanel(
+            accent: r == null ? Hes.sys : Hes.gold,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(r == null ? 'INSTALLED' : 'UPDATE AVAILABLE', style: AssimilisBrand.label(11, color: r == null ? Hes.sysSoft : Hes.gold)),
+              const SizedBox(height: 4),
+              Text(r == null ? 'HES $_version' : 'HES ${r.label}', style: AssimilisBrand.body(16)),
+              if (r != null) Text('You have $_version${r.at == null ? '' : ' · published ${r.at!.toLocal().toString().substring(0, 16)}'}', style: AssimilisBrand.label(9)),
+              if (step == UpdateStep.downloading) ...[
+                const SizedBox(height: 10),
+                LinearProgressIndicator(value: hes.updateProgress.value > 0 ? hes.updateProgress.value : null),
+              ],
+              if (hes.updateStatus.value.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(hes.updateStatus.value, style: AssimilisBrand.label(10, color: step == UpdateStep.failed || step == UpdateStep.newKey ? Hes.red : Hes.sysSoft)),
+              ],
+              const SizedBox(height: 10),
+              if (r != null)
+                FilledButton.icon(
+                  icon: const Icon(Icons.system_update),
+                  onPressed: busy ? null : (step == UpdateStep.needsPermission ? hes.retryInstall : hes.installUpdate),
+                  label: Text(switch (step) {
+                    UpdateStep.downloading => 'DOWNLOADING ${(hes.updateProgress.value * 100).round()}%',
+                    UpdateStep.installing => 'OPENING INSTALLER…',
+                    UpdateStep.needsPermission => 'INSTALL',
+                    _ => 'UPDATE NOW',
+                  }),
+                ),
+              OutlinedButton(
+                onPressed: busy ? null : () => hes.checkUpdate(force: true),
+                child: Text(step == UpdateStep.checking ? 'CHECKING…' : 'CHECK NOW'),
+              ),
+            ]),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Check every day'),
+            subtitle: Text('A [SYSTEM] notice when a new build is out', style: AssimilisBrand.label(9)),
+            value: hes.state.settings.autoUpdate,
+            onChanged: (v) {
+              hes.state.settings.autoUpdate = v;
+              hes.changed();
+            },
+          ),
+          const SysHeader('Backup'),
+          Text(
+            'Everything HES knows about you (level, stats, quests, addons, settings) in one file. Before every update a copy goes to '
+            'Downloads automatically. Use RESTORE after a reinstall or on a new phone.',
+            style: AssimilisBrand.label(10),
+          ),
+          const SizedBox(height: 8),
+          FilledButton.tonal(onPressed: () async => Hes.toast(await hes.backupToDownloads()), child: const Text('BACKUP TO DOWNLOADS')),
+          OutlinedButton(
+            onPressed: () async {
+              final f = await hes.backupFile();
+              await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'HES backup'));
+            },
+            child: const Text('SHARE BACKUP (DRIVE, EMAIL…)'),
+          ),
+          OutlinedButton(onPressed: _restore, child: const Text('RESTORE FROM FILE')),
+        ]);
+      }),
+    );
+  }
 }

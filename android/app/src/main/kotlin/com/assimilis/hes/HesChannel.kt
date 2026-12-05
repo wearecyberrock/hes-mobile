@@ -39,10 +39,21 @@ object HesChannel {
                     }
                     "drainGuardReports" -> result.success(HesGuard.drainReports(ctx))
                     "usageToday" -> result.success(usageToday(ctx))
+                    "phoneSignals" -> {
+                        // A week of usage events is a few thousand rows: read them off the UI thread.
+                        val days = (call.argument<Int>("days") ?: 7).coerceIn(1, 10)
+                        Thread {
+                            val r = runCatching { phoneSignals(ctx, days) }
+                            activity.runOnUiThread {
+                                r.fold({ result.success(it) }, { result.error("signals", it.message, null) })
+                            }
+                        }.start()
+                    }
                     "accessibilityOn" -> result.success(AgentAccessibilityService.isRunning())
                     "usageAccessOn" -> result.success(usageAccess(ctx))
                     "openAccessibilitySettings" -> { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); result.success(true) }
                     "openUsageAccessSettings" -> { activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)); result.success(true) }
+                    "openWirelessSettings" -> { activity.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)); result.success(true) }
                     "openBatterySettings" -> {
                         val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
                         runCatching { activity.startActivity(i) }.onFailure { activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
@@ -129,6 +140,42 @@ object HesChannel {
      * Minutes in the foreground per package since 04:00 (HES day). Shielded apps report the guard's own count,
      * which is what the Focus Shield enforces, so the drawer's locks and the "12 / 30 min" lines match the shield.
      */
+    /** Sleep, night use, pickups, unlocks and app minutes per date (see [PhoneSignals]); empty without Usage Access. */
+    private fun phoneSignals(c: Context, days: Int): List<Map<String, Any?>> {
+        if (!usageAccess(c)) return emptyList()
+        val now = System.currentTimeMillis()
+        val from = Calendar.getInstance().apply {
+            timeInMillis = now
+            add(Calendar.DAY_OF_MONTH, -days)
+            set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val usm = c.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val raw = usm.queryEvents(from, now)
+        val evs = ArrayList<UsageTime.Ev>()
+        val e = android.app.usage.UsageEvents.Event()
+        val keep = setOf(UsageTime.RESUMED, UsageTime.PAUSED, PhoneSignals.SCREEN_ON, PhoneSignals.SCREEN_OFF, PhoneSignals.UNLOCKED)
+        var first = Long.MAX_VALUE
+        while (raw.hasNextEvent()) {
+            raw.getNextEvent(e)
+            if (e.timeStamp < first) first = e.timeStamp
+            if (e.eventType in keep && e.packageName != c.packageName) evs.add(UsageTime.Ev(e.packageName, e.className ?: "", e.eventType, e.timeStamp))
+        }
+        // Phones keep only a few days of events: the log starts where it starts, not at [from].
+        val logFrom = if (first == Long.MAX_VALUE) now else maxOf(from, first)
+        val pm = c.packageManager
+        val cats = HashMap<String, String>()
+        fun cat(pkg: String) = cats.getOrPut(pkg) {
+            val declared = if (Build.VERSION.SDK_INT >= 26) runCatching { pm.getApplicationInfo(pkg, 0).category }.getOrDefault(-1) else -1
+            PhoneSignals.category(pkg, declared)
+        }
+        return PhoneSignals.days(evs, logFrom, now, days).map { d ->
+            val byCat = HashMap<String, Int>()
+            for ((pkg, m) in d.apps) byCat[cat(pkg)] = (byCat[cat(pkg)] ?: 0) + m
+            val top = d.apps.entries.sortedByDescending { it.value }.take(12).associate { it.key to it.value }
+            d.copy(apps = top).toMap(byCat)
+        }
+    }
+
     private fun usageToday(c: Context): Map<String, Int> {
         val out = HashMap<String, Int>()
         val now = System.currentTimeMillis()

@@ -12,9 +12,12 @@ import '../../assimilis/links/hermes_link.dart';
 import '../../assimilis/links/shared_providers.dart';
 import '../../services/download_service.dart';
 import '../../services/inference_service.dart';
+import '../engine/addons.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import 'actions.dart';
+import 'game_master.dart';
+import 'skills.dart';
 
 /// Where HES thinks. Auto tries them in this order and falls through on failure:
 /// 1. your connected Assimilis (any model it has, incl. your GPT / Claude / Antigravity logins there)
@@ -84,7 +87,7 @@ class HesBrain {
 
   // ── System prompt ──────────────────────────────────────────────
 
-  static String systemPrompt(HesEngine e) {
+  static String systemPrompt(HesEngine e, {String extra = ''}) {
     final s = e.s;
     final open = e.openQuests.take(8).map((q) => '- [${q.kind.name}] ${q.title} (${q.stat.name}) ${q.progress.toStringAsFixed(0)}/${q.target.toStringAsFixed(0)} ${q.unit}').join('\n');
     final meals = e.mealsToday();
@@ -106,7 +109,7 @@ ${open.isEmpty ? '- none' : open}
 Guarded apps: ${s.guardRules.where((r) => r.enabled).map((r) => '${r.label} (${r.mode.name}${r.mode == GuardMode.dailyLimit ? ' ${r.dailyLimitMin}m' : ''})').join(', ')}
 
 ANSWER FORMAT: one JSON object, nothing else:
-{"reply": "what you say out loud", "actions": [ ... ]}
+{"reply": "what you say out loud", "actions": [ ... ], "cards": [ ... ]}
 Use actions only when the player asks for something to happen or reports something done. Never log XP for small talk.
 Action types:
 {"type":"log","summary":"did 50 push-ups","stat":"STR|VIT|INT|WIS|CHA|DSC","xp":20,"coins":10,"amount":50}
@@ -116,20 +119,24 @@ Action types:
 {"type":"daily","title":"...","stat":"CHA","target":1,"unit":"done"}
 {"type":"guard","app":"tiktok","minutes":20,"mode":"dailyLimit|untilQuestsDone|bedtime|always"}
 {"type":"unguard","app":"tiktok"}
+{"type":"block_site","site":"reddit.com"}  {"type":"unblock_site","site":"reddit.com"}  (adult sites are always blocked; you cannot lift that)
 {"type":"alarm","hour":6,"minute":30,"days":[1,2,3,4,5],"label":"Gym"}
 {"type":"calendar","title":"Study COMP2140","start":"2026-12-06T18:00:00","minutes":90}
 {"type":"open_app","app":"spotify"}  {"type":"close_app","app":"tiktok"}
 {"type":"phone_task","goal":"multi-step job to do on the phone screen"}
 {"type":"youtube","query":"..."}  {"type":"web_search","query":"..."}
 {"type":"remember","fact":"..."}
-{"type":"addon","name":"...","domain":"gym|nutrition|study|sleep|looksmax|money|social|custom","description":"...","items":["checklist item", "..."]}
-Now (local time): ${DateTime.now().toIso8601String()}''';
+{"type":"addon","name":"Sugar Tracker","domain":"nutrition","description":"...","fields":[{"key":"sugar","label":"Sugar","kind":"number","unit":"g"}],"goal":{"field":"sugar","op":"max","value":25,"per":"day"},"views":[{"kind":"today"},{"kind":"bars","field":"sugar","days":7},{"kind":"list"}],"log_words":["sugar","soda"],"skill":"how to estimate it"}  (see SKILL forge_addon)
+{"type":"track","addon":"Sugar Tracker","values":{"sugar":35},"note":"can of coke"}
+Addons can be any tool, not only trackers: fields the phone fills ("auto":"sleep_hours|screen_minutes|pickups|app:TikTok"), daily automations ("rules"), and an "html" screen with its own storage, quests, notices and AI questions (planners, timers, flashcards, budgets). Build what the player asks for.
+${Addons(e).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra''';
   }
 
   // ── Routing ────────────────────────────────────────────────────
 
   /// Understand one message. Instant commands never wait for a model.
-  Future<BrainResult> think(String input, HesEngine e, {List<Map<String, String>> history = const [], String? imagePath}) async {
+  /// [extra] is appended to the PLAYER brief (e.g. the PHONE SIGNALS digest).
+  Future<BrainResult> think(String input, HesEngine e, {List<Map<String, String>> history = const [], String? imagePath, String extra = ''}) async {
     if (imagePath == null) {
       final instant = InstantParser.parse(input);
       if (instant != null) {
@@ -142,7 +149,10 @@ Now (local time): ${DateTime.now().toIso8601String()}''';
       final chosen = await source;
       final order = chosen == BrainSource.auto ? [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey, BrainSource.local] : [chosen];
       final errors = <String>[];
-      final sys = systemPrompt(e);
+      final skills = [...await BrainSkill.load(), ...BrainSkill.fromAddons(e.s.addons)];
+      final playbooks = BrainSkill.pick(skills, input, photo: imagePath != null);
+      final sys = systemPrompt(e, extra: extra) + BrainSkill.section(skills, playbooks);
+      if (playbooks.isNotEmpty) debugPrint('[HES brain] skills: ${playbooks.map((k) => k.name).join(', ')}');
       for (final src in order) {
         if (!await available(src)) continue;
         try {
@@ -168,6 +178,25 @@ Now (local time): ${DateTime.now().toIso8601String()}''';
     }
   }
 
+  /// A Game Master review: the same brain chain, its own role and moves. The on-phone Core is used only when it is
+  /// already loaded (loading it in the background would stall a 4 GB phone). Null when no brain answered.
+  Future<BrainResult?> review(String role, String brief) async {
+    final chosen = await source;
+    final order = chosen == BrainSource.auto ? [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey, BrainSource.local] : [chosen];
+    for (final src in order) {
+      if (!await available(src)) continue;
+      if (src == BrainSource.local && !Get.find<InferenceService>().isModelLoaded.value) continue;
+      try {
+        final raw = await _ask(src, role, brief, const [], null, lead: 'REVIEW DATA');
+        if (raw.trim().isEmpty) continue;
+        return BrainResult.parse(raw, src.name, (s) => jsonDecode(s) as Map<String, dynamic>, types: GameMaster.moves);
+      } catch (err) {
+        debugPrint('[HES game master] ${src.label} failed: $err');
+      }
+    }
+    return null;
+  }
+
   static String _short(Object e) {
     final s = '$e'.replaceFirst('Exception: ', '');
     return s.length > 90 ? '${s.substring(0, 90)}…' : s;
@@ -191,14 +220,16 @@ Now (local time): ${DateTime.now().toIso8601String()}''';
     }
   }
 
-  Future<String> _ask(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath) async {
+  Future<String> _ask(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath, {String lead = 'PLAYER SAYS'}) async {
     switch (src) {
       case BrainSource.assimilis:
         // Hermes has its own persona; prepend the HES brief to this turn only.
         HermesLink.instance.newConversation();
-        return HermesLink.instance.chat('[HES MOBILE — answer as described]\n$sys\n\nPLAYER SAYS: $input');
+        return HermesLink.instance.chat('[HES MOBILE — answer as described]\n$sys\n\n$lead: ${input.isEmpty && imagePath != null ? '(sent a photo)' : input}',
+            images: imagePath == null ? const {} : {'hes-photo-${DateTime.now().millisecondsSinceEpoch}.jpg': await File(imagePath).readAsBytes()});
       case BrainSource.chatgpt:
-        return ChatGptAuth.instance.chat([...history, {'role': 'user', 'content': input}], system: sys);
+        return ChatGptAuth.instance.chat([...history, {'role': 'user', 'content': input.isEmpty && imagePath != null ? 'Look at this photo.' : input}],
+            system: sys, image: imagePath == null ? null : await File(imagePath).readAsBytes());
       case BrainSource.apiKey:
         return _openAiCompatible(sys, input, history, imagePath);
       case BrainSource.local:

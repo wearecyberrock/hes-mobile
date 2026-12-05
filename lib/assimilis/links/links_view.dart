@@ -8,6 +8,7 @@ import '../../hub/brand.dart';
 import '../../hub/hud.dart';
 import '../settings.dart';
 import 'chatgpt_auth.dart';
+import 'chatgpt_sign_in.dart';
 import 'hermes_link.dart';
 import 'shared_providers.dart';
 
@@ -130,7 +131,7 @@ class _LinksViewState extends State<LinksView> {
                       _hMsg = await HermesLink.instance.test();
                       _hModels = await HermesLink.instance.models();
                     } catch (e) {
-                      _hMsg = '$e';
+                      _hMsg = '$e'.replaceFirst('Exception: ', '');
                     }
                     setState(() {});
                   },
@@ -165,11 +166,7 @@ class _LinksViewState extends State<LinksView> {
               Expanded(
                 child: FilledButton(
                   onPressed: () async {
-                    try {
-                      _gptMsg = await ChatGptAuth.instance.signIn();
-                    } catch (e) {
-                      _gptMsg = '$e';
-                    }
+                    _gptMsg = await signInWithChatGpt();
                     await _load();
                   },
                   child: Text(_gptIn ? 'Sign in again' : 'Sign in with ChatGPT'),
