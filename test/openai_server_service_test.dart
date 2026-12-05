@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:hes/hes/sync/hes_api.dart';
 import 'package:hes/services/inference_service.dart';
 import 'package:hes/services/openai_server_service_io.dart';
 
@@ -182,6 +183,93 @@ void main() {
           headers: json, body: chatBody());
       expect(next.statusCode, 200, reason: 'server must not stay busy');
     });
+  });
+
+  // The Assimilis Link: an Assimilis borrows the on-phone Core at the Link path with the lend code's token.
+  group('Assimilis Link path', () {
+    const token = 'hes_lend_token_for_tests_000000000000';
+    const auth = {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'};
+
+    setUp(() async {
+      Get.put<InferenceService>(FakeInference());
+      await server.start(port: port, apiKey: token);
+    });
+
+    tearDown(Get.reset);
+
+    Future<(int, Map)> call(String method, String path, {Map<String, String> headers = auth, Object? body}) async {
+      final req = await client.openUrl(method, Uri.parse('http://127.0.0.1:$port$path'));
+      req.persistentConnection = false;
+      headers.forEach(req.headers.set);
+      if (body != null) req.write(jsonEncode(body));
+      final res = await req.close();
+      final text = await res.transform(utf8.decoder).join();
+      return (res.statusCode, text.isEmpty ? {} : jsonDecode(text) as Map);
+    }
+
+    test('models and chat answer at /assimilis-api/v1/link/v1 behind the token', () async {
+      final (st, models) = await call('GET', '/assimilis-api/v1/link/v1/models');
+      expect(st, 200);
+      expect((models['data'] as List).single['id'], 'fake-model');
+      final (st2, chat) = await call('POST', '/assimilis-api/v1/link/v1/chat/completions', body: {
+        'model': 'fake-model',
+        'messages': [
+          {'role': 'user', 'content': 'hi'}
+        ],
+      });
+      expect(st2, 200);
+      expect('${(chat['choices'] as List).first['message']['content']}', contains('t0'));
+      expect((await call('GET', '/assimilis-api/v1/link/v1/models', headers: const {})).$1, 401);
+      expect((await call('GET', '/assimilis-api/v1/link/models')).$1, 404, reason: 'only the v1 API is aliased');
+    });
+
+    // Live: an Assimilis instance borrows this phone's Core, lends it on, and a linked device chats with it.
+    // HES_LEND_INFO = {"owner_url": "http://127.0.0.1:18821", "token": "<a hes_ device token paired on that instance>"}.
+    final info = Platform.environment['HES_LEND_INFO'];
+    test('a live Assimilis borrows the on-phone Core', () async {
+      final j = jsonDecode(File(info!).readAsStringSync()) as Map;
+      final owner = '${j['owner_url']}';
+      Future<Map> ownerApi(Map body) async {
+        final req = await client.postUrl(Uri.parse('$owner/api/assimilis-link'));
+        req.persistentConnection = false;
+        req.headers.set('Content-Type', 'application/json');
+        req.headers.set('Origin', owner);
+        final bytes = utf8.encode(jsonEncode(body));
+        req.contentLength = bytes.length; // the engine reads Content-Length bodies, not chunked ones
+        req.add(bytes);
+        final res = await req.close();
+        final out = jsonDecode(await res.transform(utf8.decoder).join()) as Map;
+        expect(res.statusCode, 200, reason: '$out');
+        return out;
+      }
+
+      final code = HesApi.lendCode(url: 'http://127.0.0.1:$port', token: token, deviceId: 'hes-phone');
+      final b = await ownerApi({'op': 'borrow', 'name': 'Phone', 'code': code});
+      expect(b['borrowed']['models'], ['fake-model']);
+      const model = '@custom:assimilis-link-phone:fake-model';
+      await ownerApi({'op': 'lend', 'models': [model]});
+      try {
+        final req = await client.postUrl(Uri.parse('$owner/assimilis-api/v1/link/v1/chat/completions'));
+        req.persistentConnection = false;
+        req.headers.set('Authorization', 'Bearer ${j['token']}');
+        req.headers.set('Content-Type', 'application/json');
+        final bytes = utf8.encode(jsonEncode({
+          'model': model,
+          'messages': [
+            {'role': 'user', 'content': 'think with the phone'}
+          ],
+        }));
+        req.contentLength = bytes.length;
+        req.add(bytes);
+        final res = await req.close();
+        final out = jsonDecode(await res.transform(utf8.decoder).join()) as Map;
+        expect(res.statusCode, 200, reason: '$out');
+        expect('${(out['choices'] as List).first['message']['content']}', contains('t0'));
+      } finally {
+        await ownerApi({'op': 'lend', 'models': []});
+        await ownerApi({'op': 'unborrow', 'name': 'Phone'});
+      }
+    }, skip: info == null ? 'set HES_LEND_INFO (see the comment above)' : false, timeout: const Timeout(Duration(minutes: 2)));
   });
 }
 

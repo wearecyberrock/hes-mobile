@@ -1,12 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:get/get.dart';
 
 import '../../assimilis/links/chatgpt_auth.dart';
 import '../../assimilis/links/chatgpt_sign_in.dart';
 import '../../assimilis/links/hermes_link.dart';
 import '../../assimilis/links/links_view.dart';
+import '../../controllers/server_controller.dart';
 import '../../services/device_info_service.dart';
 import '../../services/download_service.dart';
 import '../brain/brain_router.dart';
@@ -116,8 +121,10 @@ class _BrainViewState extends State<BrainView> {
             if (_test.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_test, style: AssimilisBrand.label(10, color: Hes.sysSoft))),
           ]),
         ),
-        const SysHeader('Assimilis HES data link'),
+        const SysHeader('Assimilis Link (data and shared brain)'),
         const _HesApiPanel(),
+        const SysHeader('Lend this phone\'s Core'),
+        const _LendPanel(),
         const SysHeader('ChatGPT account'),
         SysPanel(
           child: Row(children: [
@@ -377,7 +384,8 @@ class _HesApiPanelState extends State<_HesApiPanel> {
         Text(p == null ? 'Not paired.' : 'Paired: ${p.serverUrl.isEmpty ? p.fallbackUrl : p.serverUrl} (${p.deviceId})', style: AssimilisBrand.body(13)),
         const SizedBox(height: 4),
         Text('Sends each finished day (app time, unlocks, blocked sites) and each night\'s phone-down sleep to your Assimilis HES, '
-            'and shows the popups Assimilis sends this phone (signed; unsigned ones are dropped). Password managers and authenticator apps are never sent.',
+            'and shows the popups Assimilis sends this phone (signed; unsigned ones are dropped). Password managers and authenticator apps are never sent. '
+            'The brain ("My Assimilis") also thinks on that Assimilis\'s own models through this pairing, Desktop or VPS alike.',
             style: AssimilisBrand.label(9)),
         const SizedBox(height: 8),
         Row(children: [
@@ -408,6 +416,109 @@ class _HesApiPanelState extends State<_HesApiPanel> {
         ]),
         Obx(() => hes.apiStatus.value.isEmpty ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(top: 6), child: Text(hes.apiStatus.value, style: AssimilisBrand.label(9, color: Hes.sysSoft)))),
       ]),
+    );
+  }
+}
+
+/// Lend the on-phone Core to your Assimilis: the phone serves its loaded model on the Wi-Fi/Tailscale network at the
+/// Assimilis Link path, behind a token only the code carries. In Assimilis: Settings → Assimilis Link → paste the code.
+class _LendPanel extends StatefulWidget {
+  const _LendPanel();
+  @override
+  State<_LendPanel> createState() => _LendPanelState();
+}
+
+class _LendPanelState extends State<_LendPanel> {
+  static const _secure = FlutterSecureStorage();
+  static const _kToken = 'hes_lend_token';
+  bool _busy = false;
+
+  ServerController get _server => Get.find<ServerController>();
+
+  Future<String> _token({bool fresh = false}) async {
+    var t = fresh ? null : await _secure.read(key: _kToken);
+    if (t == null || !t.startsWith('hes_')) {
+      final r = Random.secure();
+      t = 'hes_${base64Url.encode(List<int>.generate(32, (_) => r.nextInt(256))).replaceAll('=', '')}';
+      await _secure.write(key: _kToken, value: t);
+    }
+    return t;
+  }
+
+  Future<void> _toggle(bool on) async {
+    setState(() => _busy = true);
+    try {
+      final s = _server;
+      if (!on) {
+        await s.stopServer();
+        return;
+      }
+      s.allowNetwork.value = true;
+      s.useApiKey.value = true;
+      s.apiKey.value = await _token();
+      s.apiKeyCtrl.text = s.apiKey.value;
+      await s.startServer();
+      if (s.isRunning.value) await _showCode();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _showCode() async {
+    final s = _server;
+    final url = s.localUrl.value;
+    if (url == null) return;
+    final code = HesApi.lendCode(url: url, token: await _token(), deviceId: 'hes-phone');
+    await Get.dialog(Theme(
+      data: Hes.theme(),
+      child: AlertDialog(
+        title: const Text('Lend code'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('In Assimilis open Settings → Assimilis Link → "Use another Assimilis\'s models", name it (e.g. Phone) and paste this. '
+              'Keep it private: it lets that Assimilis use this phone\'s Core.', style: AssimilisBrand.label(10)),
+          const SizedBox(height: 8),
+          SelectableText(code, style: AssimilisBrand.label(10)),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: code));
+                Hes.toast('Lend code copied');
+              },
+              child: const Text('COPY')),
+          FilledButton(onPressed: () => Get.back(), child: const Text('DONE')),
+        ],
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _server;
+    return SysPanel(
+      child: Obx(() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: s.isRunning.value,
+              onChanged: _busy || s.isStarting.value ? null : _toggle,
+              title: Text(s.isRunning.value ? 'Lending: ${s.modelName}' : 'Lend the on-phone Core to my Assimilis', style: AssimilisBrand.body(13)),
+              subtitle: Text('Your Desktop or VPS Assimilis can then think with this phone\'s model over Wi-Fi or Tailscale. '
+                  'Load the Core first. The phone stays awake while lending.', style: AssimilisBrand.label(9)),
+            ),
+            if (s.lastError.value != null) Text(s.lastError.value!, style: AssimilisBrand.label(9, color: Hes.sysSoft)),
+            if (s.isRunning.value)
+              Row(children: [
+                Expanded(child: OutlinedButton(onPressed: _showCode, child: const Text('SHOW LEND CODE'))),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                    onPressed: () async {
+                      await _token(fresh: true);
+                      await s.stopServer();
+                      Hes.toast('New lend code made: the old one no longer works. Switch lending on again.');
+                    },
+                    child: const Text('NEW CODE')),
+              ]),
+          ])),
     );
   }
 }

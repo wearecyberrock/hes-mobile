@@ -83,7 +83,11 @@ class OpenAiServerService {
         return;
       }
 
-      final path = request.uri.path;
+      // The Assimilis Link path (/assimilis-api/v1/link/v1/...) is the same API, so an Assimilis can borrow this
+      // phone's model with the code HES shows (System → Brain → Lend this phone's Core).
+      const linkPrefix = '/assimilis-api/v1/link';
+      var path = request.uri.path;
+      if (path.startsWith('$linkPrefix/v1/')) path = path.substring(linkPrefix.length);
       if (request.method == 'GET' && path == '/health') {
         await _json(request, {'status': 'ok'});
         return;

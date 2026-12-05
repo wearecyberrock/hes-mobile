@@ -15,6 +15,7 @@ import '../../services/inference_service.dart';
 import '../engine/addons.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
+import '../sync/hes_api.dart';
 import 'actions.dart';
 import 'game_master.dart';
 import 'skills.dart';
@@ -207,7 +208,7 @@ ${Addons(e).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra'
       case BrainSource.auto:
         return true;
       case BrainSource.assimilis:
-        return HermesLink.instance.configured;
+        return await HermesLink.instance.configured || await HesApi.instance.paired;
       case BrainSource.chatgpt:
         return ChatGptAuth.instance.signedIn;
       case BrainSource.apiKey:
@@ -223,6 +224,21 @@ ${Addons(e).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra'
   Future<String> _ask(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath, {String lead = 'PLAYER SAYS'}) async {
     switch (src) {
       case BrainSource.assimilis:
+        // The Assimilis Link first: the paired Assimilis (Desktop or VPS) runs the turn on its own models, with the
+        // HES brief as the system message and the chat history. A photo goes through the chat login, which takes images.
+        final chatLogin = await HermesLink.instance.configured;
+        if (await HesApi.instance.paired && (imagePath == null || !chatLogin)) {
+          try {
+            return await HesApi.instance.linkChat([
+              {'role': 'system', 'content': sys},
+              ...history,
+              {'role': 'user', 'content': input.isEmpty && imagePath != null ? 'I sent a photo (it could not be passed on).' : input},
+            ]);
+          } catch (e) {
+            if (!chatLogin) rethrow;
+            debugPrint('[HES brain] Assimilis Link failed, trying the chat login: $e');
+          }
+        }
         // Hermes has its own persona; prepend the HES brief to this turn only.
         HermesLink.instance.newConversation();
         return HermesLink.instance.chat('[HES MOBILE — answer as described]\n$sys\n\n$lead: ${input.isEmpty && imagePath != null ? '(sent a photo)' : input}',
