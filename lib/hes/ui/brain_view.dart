@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../assimilis/links/chatgpt_auth.dart';
+import '../../assimilis/links/chatgpt_sign_in.dart';
 import '../../assimilis/links/hermes_link.dart';
 import '../../assimilis/links/links_view.dart';
 import '../../services/device_info_service.dart';
@@ -116,7 +117,7 @@ class _BrainViewState extends State<BrainView> {
             if (_chatgpt == null)
               FilledButton(
                 onPressed: () async {
-                  final r = await ChatGptAuth.instance.signIn();
+                  final r = await signInWithChatGpt();
                   Hes.toast(r);
                   _load();
                 },
