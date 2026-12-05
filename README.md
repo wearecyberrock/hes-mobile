@@ -20,6 +20,18 @@ HES is a manhwa-style `[ SYSTEM ]` for real life, running as a standalone Androi
 | **Shadow Army** | The three open-source agents HES is built on, still available in full: PrivateLM (local models), PocketStrike (workstation tools), PrivateAgent (phone automation). |
 | **Fog of War** | The Shop and Skills unlock on day 7, Addons on day 14, and the Log on day 30, sooner if your streak gets there first. It can be turned off. |
 
+## Screenshots
+
+Rendered from the app's own widgets with sample data (`flutter test test/screenshots --update-goldens`, see the file for setup). App icons in the drawer are placeholders.
+
+| Home screen | Status | Quests | Core |
+|---|---|---|---|
+| ![Home](docs/screenshots/01-home.png) | ![Status](docs/screenshots/02-status.png) | ![Quests](docs/screenshots/03-quests.png) | ![Core](docs/screenshots/04-core.png) |
+| **System** | **Focus Shield** | **App drawer** | **Brain** |
+| ![System](docs/screenshots/05-system.png) | ![Focus Shield](docs/screenshots/06-focus-shield.png) | ![Apps](docs/screenshots/07-app-drawer.png) | ![Brain](docs/screenshots/08-brain.png) |
+| **Alarms** | **Wake quest** | **System notice** | **Onboarding** |
+| ![Alarms](docs/screenshots/09-alarms.png) | ![Wake quest](docs/screenshots/10-alarm-ringing.png) | ![Notice](docs/screenshots/11-notice.png) | ![Onboarding](docs/screenshots/12-onboarding.png) |
+
 ## Build
 
 ```bash

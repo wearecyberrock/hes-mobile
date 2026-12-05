@@ -59,7 +59,7 @@ class _BrainViewState extends State<BrainView> {
       };
 
   static String _desc(BrainSource s) => switch (s) {
-        BrainSource.auto => 'Assimilis → ChatGPT → API key → System Core. Falls back by itself when one is offline.',
+        BrainSource.auto => 'Assimilis, then ChatGPT, then API key, then System Core. Falls back by itself when one is offline.',
         BrainSource.assimilis => 'Uses whatever models your Assimilis has (Claude, GPT, Antigravity, local). Easiest: pair once.',
         BrainSource.chatgpt => 'Sign in with your ChatGPT account. No key needed.',
         BrainSource.apiKey => 'Optional. Any OpenAI-compatible provider key.',
