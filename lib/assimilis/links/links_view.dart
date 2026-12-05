@@ -130,7 +130,7 @@ class _LinksViewState extends State<LinksView> {
                       _hMsg = await HermesLink.instance.test();
                       _hModels = await HermesLink.instance.models();
                     } catch (e) {
-                      _hMsg = '$e';
+                      _hMsg = '$e'.replaceFirst('Exception: ', '');
                     }
                     setState(() {});
                   },

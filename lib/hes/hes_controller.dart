@@ -473,6 +473,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   /// Builds today's folder, keeps a copy on the phone, then delivers every undelivered folder to Assimilis.
   Future<String> syncNow({bool quiet = false}) async {
+    if (_syncing) return syncStatus.value = 'A send is already running.';
+    _syncing = true;
     try {
       final usage = await HesNative.usageToday();
       final labels = {for (final a in await apps()) a.packageName: a.name};
@@ -488,7 +490,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
       var sent = 0;
       for (final d in await HesSnapshot.pending()) {
         final s = await HesSnapshot.load(d);
-        await s.sendToAssimilis();
+        await s.sendToAssimilis(localPath: d.path);
         await HesSnapshot.markSent(d.path);
         sent++;
       }
@@ -497,8 +499,12 @@ class HesController extends GetxService with WidgetsBindingObserver {
       final msg = 'Kept on the phone; will retry: ${'$err'.replaceFirst('Exception: ', '')}';
       if (!quiet) debugPrint('[HES sync] $err');
       return syncStatus.value = msg;
+    } finally {
+      _syncing = false;
     }
   }
+
+  bool _syncing = false;
 
   Future<File> exportZip() async {
     final snap = HesSnapshot.build(e, since: 0, screenMinutes: await HesNative.usageToday());

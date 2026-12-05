@@ -215,10 +215,12 @@ class _BrainViewState extends State<BrainView> {
   Future<void> _testAssimilis() async {
     setState(() => _test = 'Testing…');
     try {
-      final r = await HermesLink.instance.chat('Reply with exactly: HES link online.');
-      setState(() => _test = r.trim().isEmpty ? 'Connected.' : r.trim());
+      final link = await HermesLink.instance.test();
+      if (mounted) setState(() => _test = '$link Asking the brain…');
+      final r = await HermesLink.instance.chat('Reply with exactly: HES link online.', fresh: true);
+      if (mounted) setState(() => _test = '$link Reply: ${r.trim()}');
     } catch (e) {
-      setState(() => _test = 'Failed: ${'$e'.replaceFirst('Exception: ', '')}');
+      if (mounted) setState(() => _test = 'Failed: ${'$e'.replaceFirst('Exception: ', '')}');
     }
   }
 
