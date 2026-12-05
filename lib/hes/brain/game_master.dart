@@ -180,6 +180,17 @@ class GameMaster {
             refuse = 'an addon needs a name';
           } else if (_ledger('addon', within: addonEvery).isNotEmpty) {
             refuse = 'an addon was already forged in the last ${addonEvery.inDays} days';
+          } else if (!s.settings.addonAutoInstall) {
+            // The player decides: the design waits in System → Addons with INSTALL / NO THANKS.
+            final x = Addons(e).suggest(a.args, why: why, from: 'game master');
+            if (x == null) {
+              refuse = 'the player already declined "$name" or it is installed';
+            } else {
+              e.event('gm', 'Addon suggested: $name${why.isEmpty ? '' : ' — $why'}', meta: {'move': 'addon', 'suggested': x['id']});
+              out.notices.add(SystemNotice('SYSTEM // EVOLUTION', x['evolves'] == null ? 'ADDON SUGGESTED' : 'ADDON UPGRADE SUGGESTED',
+                  '$name${why.isEmpty ? '' : '. $why'} Open System → Addons to install it.', NoticeLevel.gold));
+              out.done.add('Suggested addon: $name');
+            }
           } else {
             try {
               final f = Addons(e).forge(a.args);

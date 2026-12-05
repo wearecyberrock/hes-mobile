@@ -8,6 +8,7 @@ import 'package:hes/hes/brain/skills.dart';
 import 'package:hes/hes/engine/addons.dart';
 import 'package:hes/hes/engine/engine.dart';
 import 'package:hes/hes/engine/models.dart';
+import 'package:hes/hes/signals/phone_signals.dart';
 import 'package:hes/hes/ui/addon_view.dart';
 
 /// What the forge_addon skill tells the AI to answer for "I need to watch my sugar, I just had a coke".
@@ -127,6 +128,7 @@ void main() {
   });
 
   test('the Game Master can forge one addon every 3 days', () {
+    s.settings.addonAutoInstall = true;
     final gm = GameMaster(e());
     final out = gm.apply([
       const BrainAction('addon', {'name': 'Caffeine Tracker', 'fields': [{'key': 'mg', 'kind': 'number', 'unit': 'mg'}], 'why': 'Energy drinks before 3 bad nights'}),
@@ -143,5 +145,136 @@ void main() {
     final back = HesState.fromJson(jsonDecode(jsonEncode(s.toJson())) as Map<String, dynamic>);
     expect(Addons(HesEngine(back, clock: clock)).find('skincare')!['items'], isNotEmpty);
     expect(addonPanel(HesEngine(back, clock: clock), back.addons.single)['sections'], isEmpty);
+  });
+
+  // ── Addons 2.0 ──
+
+  DaySignals day(String date, {int? sleep, int screen = 0, Map<String, int> apps = const {}, int pickups = 0, bool complete = true}) =>
+      DaySignals(date: date, sleepMin: sleep, sleepStart: sleep == null ? null : DateTime.parse('${date}T00:30:00'), screenMin: screen, apps: apps, pickups: pickups, complete: complete);
+
+  test('auto fields fill from the phone, a week back, and update in place', () {
+    final a = Addons(e()).forge({
+      'name': 'Night Owl',
+      'fields': [
+        {'key': 'sleep', 'kind': 'rating', 'auto': 'sleep_hours'}, // a rating cannot hold hours: becomes a number
+        {'key': 'tiktok', 'kind': 'count', 'unit': 'min', 'auto': 'app:TikTok'},
+        {'key': 'mood', 'kind': 'rating', 'auto': 'rm -rf'}, // not a source: plain field
+      ],
+    }).addon;
+    final fs = (a['fields'] as List).cast<Map>();
+    expect(fs.map((f) => [f['kind'], f['auto']]), [['number', 'sleep_hours'], ['count', 'app:TikTok'], ['rating', null]]);
+    final labels = {'com.zhiliaoapp.musically': 'TikTok'};
+    final days = [
+      day('2026-11-20', sleep: 300), // too old: before the week back-fill
+      day('2026-12-01', sleep: 290, apps: {'com.zhiliaoapp.musically': 80, 'x': 5}),
+      day('2026-12-04', sleep: 410, apps: {'com.zhiliaoapp.musically': 30}),
+      day('2026-12-05', apps: {'com.zhiliaoapp.musically': 12}, complete: false),
+    ];
+    expect(Addons(e()).autofill(days, labels: labels), 3);
+    expect(Addons(e()).dayTotal(a, 'sleep', '2026-12-04'), 6.83);
+    expect(Addons(e()).dayTotal(a, 'tiktok', '2026-12-01'), 80);
+    expect(Addons(e()).autofill(days, labels: labels), 0); // nothing new
+    final later = [day('2026-12-05', apps: {'com.zhiliaoapp.musically': 47}, complete: false)];
+    expect(Addons(e()).autofill(later, labels: labels), 1);
+    expect(Addons(e()).dayTotal(a, 'tiktok', '2026-12-05'), 47); // replaced, not added
+    expect((a['entries'] as List).length, 3);
+    final at = (a['entries'] as List).map((en) => (en as Map)['at'] as int).toList();
+    expect(at, [...at]..sort()); // kept in time order
+  });
+
+  test('automations: daily at a time, on a condition, once a day; after-log ones; quests are capped', () {
+    final a = Addons(e()).forge({
+      'name': 'Sugar',
+      'fields': [{'key': 'g', 'kind': 'number', 'unit': 'g'}],
+      'goal': {'field': 'g', 'op': 'max', 'value': 25},
+      'rules': [
+        {'when': 'daily', 'at': '21:00', 'if': {'field': 'g', 'op': '>', 'value': 25}, 'do': 'notice', 'level': 'urgent', 'title': 'Sugar over', 'body': '{value} g of {target}'},
+        {'when': 'log', 'if': {'goal': 'missed'}, 'do': 'quest', 'title': 'Walk 15 min', 'hours': 99},
+        {'when': 'daily', 'if': {'field': 'nope', 'op': '>', 'value': 1}, 'title': 'bad field'},
+        {'when': 'daily', 'title': ''},
+      ],
+    }).addon;
+    final rules = (a['rules'] as List).cast<Map>();
+    expect(rules.length, 2);
+    expect(rules[1]['hours'], 48);
+    Addons(e()).log(a, {'g': 40});
+    expect(Addons(e()).runRules('daily'), isEmpty); // 13:00: not yet
+    final q = Addons(e()).runRules('log', only: a);
+    expect(q.single.title, 'NEW QUEST');
+    expect(s.quests.where((x) => x.title == 'Walk 15 min'), hasLength(1));
+    expect(Addons(e()).runRules('log', only: a), isEmpty); // once a day
+    clock.t = DateTime(2026, 12, 5, 21, 5);
+    final n = Addons(e()).runRules('daily');
+    expect(n.single.title, 'SUGAR OVER');
+    expect(n.single.body, '40 g of 25');
+    expect(n.single.level, NoticeLevel.urgent);
+    expect(Addons(e()).runRules('daily'), isEmpty);
+    clock.t = DateTime(2026, 12, 6, 21, 5); // next day, under the limit: the condition holds it back
+    expect(Addons(e()).runRules('daily'), isEmpty);
+  });
+
+  test('suggestions: the System proposes, the player installs or declines (and is not asked again)', () {
+    expect(s.settings.addonAutoInstall, isFalse);
+    final out = GameMaster(e()).apply([
+      const BrainAction('addon', {'name': 'Caffeine', 'fields': [{'key': 'mg', 'kind': 'number'}], 'why': 'Energy drinks before 3 bad nights'}),
+    ]);
+    expect(out.done, ['Suggested addon: Caffeine']);
+    expect(out.notices.single.title, 'ADDON SUGGESTED');
+    expect(s.addons, isEmpty);
+    final x = Addons(e()).pending.single;
+    expect(x['why'], 'Energy drinks before 3 bad nights');
+    expect(Addons(e()).brief(), contains('Suggested, waiting for the player: Caffeine'));
+    final f = Addons(e()).install('${x['id']}');
+    expect(f.created, isTrue);
+    expect(Addons(e()).pending, isEmpty);
+
+    Addons(e()).suggest({'name': 'Gaming Hours', 'fields': [{'key': 'h', 'kind': 'number'}]});
+    final g = Addons(e()).pending.single;
+    Addons(e()).decline('${g['id']}');
+    expect(Addons(e()).pending, isEmpty);
+    expect(Addons(e()).suggest({'name': 'gaming hours'}), isNull);
+    expect(Addons(e()).brief(), contains('Player declined (do not suggest again): Gaming Hours'));
+  });
+
+  test('suggestions from the phone\'s own numbers when no AI is reachable', () {
+    final labels = {'com.instagram.android': 'Instagram'};
+    final days = [
+      for (var d = 1; d <= 4; d++) day('2026-12-0$d', sleep: 320, screen: 330, pickups: 120, apps: {'com.instagram.android': 95}),
+    ];
+    final ideas = Addons(e()).fromData(days, labels: labels);
+    expect(ideas.map((x) => x.design['name']), ['Sleep Log', 'Screen Time', 'Instagram Minutes']);
+    expect(ideas.first.why, contains('5h20'));
+    final screen = Addons.spec(ideas[1].design, now: 0);
+    expect(screen['goal'], {'field': 'minutes', 'op': 'max', 'value': 270.0, 'per': 'day'});
+    expect((screen['rules'] as List).single['if'], {'goal': 'missed'});
+    Addons(e()).forge(ideas.first.design);
+    expect(Addons(e()).fromData(days, labels: labels).map((x) => x.design['name']), ['Screen Time', 'Instagram Minutes']);
+  });
+
+  test('a custom screen keeps its own data and its powers are limited', () {
+    final a = Addons(e()).forge({'name': 'Planner', 'html': '<div></div>'}).addon;
+    Addons(e()).save(a, {'todo': ['gym', 'read']});
+    expect(Addons(e()).bridgeData(a)['store'], {'todo': ['gym', 'read']});
+    expect(() => Addons(e()).save(a, 'x' * (Addons.maxStoreBytes + 1)), throwsArgumentError);
+    expect(Addons(e()).screenQuest(a, 'Read 20 pages'), 'Quest added: Read 20 pages');
+    Addons(e()).screenQuest(a, 'Gym');
+    expect(() => Addons(e()).screenQuest(a, 'One more'), throwsArgumentError);
+    expect(Addons(e()).bridgeData(a)['limits'], {'quest': 0, 'notify': 3, 'ask': 20});
+    clock.t = clock.t.add(const Duration(days: 1));
+    expect(Addons(e()).bridgeData(a)['limits'], {'quest': 2, 'notify': 3, 'ask': 20}); // a new day
+    final page = AddonScreen.page(Addons(e()).bridgeData(a, phone: [day('2026-12-05', sleep: 400)]), '');
+    for (final fn in ['hesSave', 'hesQuest', 'hesNotify', 'hesAsk', 'hesLog']) {
+      expect(page, contains('function $fn('));
+    }
+    expect(page, contains('"sleepHours":6.7'));
+    expect((Addons(e()).bridgeData(a)['addon'] as Map).containsKey('store'), isFalse);
+  });
+
+  test('evolving keeps automations that already fired today quiet', () {
+    final a = Addons(e()).forge({'name': 'Water', 'fields': [{'key': 'ml', 'kind': 'number'}], 'rules': [{'when': 'log', 'do': 'notice', 'title': 'Sip logged'}]}).addon;
+    Addons(e()).log(a, {'ml': 200});
+    expect(Addons(e()).runRules('log', only: a), hasLength(1));
+    final b = Addons(e()).forge({'name': 'Water', 'rules': [{'when': 'log', 'do': 'notice', 'title': 'Sip logged'}, {'when': 'log', 'do': 'notice', 'title': 'New one'}]}).addon;
+    expect(Addons(e()).runRules('log', only: b).map((n) => n.title), ['NEW ONE']);
   });
 }

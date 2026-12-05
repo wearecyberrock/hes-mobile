@@ -728,7 +728,7 @@ class _UpdatesViewState extends State<UpdatesView> with WidgetsBindingObserver {
     final hes = HesController.to;
     return HesPage(
       title: 'Updates',
-      subtitle: 'NEW BUILDS INSTALL OVER THE OLD ONE · NOTHING IS LOST',
+      subtitle: 'INSTALL IN PLACE · NOTHING LOST',
       body: Obx(() {
         hes.rev.value;
         final r = hes.update.value;

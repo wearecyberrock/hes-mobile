@@ -171,6 +171,12 @@ class HesController extends GetxService with WidgetsBindingObserver {
     }
     final h = DateTime.now().hour;
     if (DateTime.now().minute == 0 && h == state.settings.nightlyBriefHour) briefing(evening: true);
+    final fired = Addons(e).runRules('daily');
+    if (fired.isNotEmpty) {
+      announce(fired, speak: h >= 7 && h < 23);
+      changed();
+    }
+    if (DateTime.now().minute % 15 == 0) unawaited(autofillAddons());
     if (state.settings.gameMaster) unawaited(review());
     unawaited(apiSync());
     if (state.settings.autoUpdate) unawaited(checkUpdate());
@@ -252,8 +258,10 @@ class HesController extends GetxService with WidgetsBindingObserver {
         days = await phoneSignals(fresh: true);
       } catch (_) {}
       final labels = {for (final a in await apps()) a.packageName: a.name};
+      Addons(e).autofill(days, labels: labels);
       final r = await HesBrain.instance.review(await GameMaster.role(), gm.brief(days, morning: morning, appLabels: labels));
-      final out = gm.apply(r?.actions ?? GameMaster.rules(days));
+      final idea = r == null ? Addons(e).fromData(days, labels: labels).firstOrNull : null; // no brain: the phone's own numbers still suggest
+      final out = gm.apply(r?.actions ?? [...GameMaster.rules(days), if (idea != null) BrainAction('addon', {...idea.design, 'why': idea.why})]);
       if (out.refused.isNotEmpty) debugPrint('[HES game master] refused: ${out.refused.join(' · ')}');
       final h = DateTime.now().hour;
       if (out.notices.isNotEmpty) announce(out.notices, speak: h >= 7 && h < 23);
@@ -505,6 +513,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
         try {
           final f = Addons(eng).forge(a.args);
           announce([SystemNotice('SYSTEM // EVOLUTION', f.created ? 'NEW ADDON INSTALLED' : 'ADDON EVOLVED', '${f.addon['name']}${f.created ? '' : ' (v${f.addon['version']})'}', NoticeLevel.gold)]);
+          unawaited(autofillAddons(fresh: true));
           return f.created ? '${f.addon['name']} is installed: System → Addons.' : '${f.addon['name']} updated.';
         } catch (err) {
           return '$err'.replaceFirst('Bad state: ', '');
@@ -513,7 +522,9 @@ class HesController extends GetxService with WidgetsBindingObserver {
         final addon = Addons(eng).find(a.str('addon'));
         if (addon == null) return 'No addon called "${a.str('addon')}". Ask me to make one.';
         try {
-          return Addons(eng).log(addon, ((a.args['values'] as Map?) ?? const {}).cast<String, dynamic>(), note: a.str('note'));
+          final line = Addons(eng).log(addon, ((a.args['values'] as Map?) ?? const {}).cast<String, dynamic>(), note: a.str('note'));
+          announce(Addons(eng).runRules('log', only: addon), speak: false);
+          return line;
         } catch (err) {
           return '$err'.replaceFirst('Invalid argument(s): ', '');
         }
@@ -804,5 +815,104 @@ class HesController extends GetxService with WidgetsBindingObserver {
     unawaited(reconcile());
     final n = state.addons.length;
     return 'Restored ${state.profile.name}: level ${e.level.level}, ${state.quests.where((q) => !q.completed).length} open quests, $n addon${n == 1 ? '' : 's'}.';
+  }
+
+  // ── Addons: phone data, suggestions, screen powers ──
+
+  /// Fills every addon's `auto` fields from the phone (sleep, screen time, an app's minutes...).
+  Future<int> autofillAddons({bool fresh = false}) async {
+    if (!state.addons.any((a) => ((a['fields'] as List?) ?? const []).any((f) => f is Map && f['auto'] != null))) return 0;
+    try {
+      final days = await phoneSignals(fresh: fresh);
+      final labels = {for (final a in await apps()) a.packageName: a.name};
+      final n = Addons(e).autofill(days, labels: labels);
+      if (n > 0) changed();
+      return n;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  final suggesting = false.obs;
+
+  /// "What should I add?": the AI designs up to 3 addons from the player's data; the phone's own numbers fill in
+  /// when no AI is reachable. They wait in System → Addons for INSTALL / NO THANKS.
+  Future<String> suggestAddons() async {
+    if (suggesting.value) return 'Already thinking…';
+    suggesting.value = true;
+    try {
+      var days = const <DaySignals>[];
+      try {
+        days = await phoneSignals(fresh: true);
+      } catch (_) {}
+      final labels = {for (final a in await apps()) a.packageName: a.name};
+      var n = 0;
+      final brief = '${GameMaster(e).brief(days, appLabels: labels)}\n'
+          'TASK: the player opened Addons and asked what would help. Design up to 3 NEW addons (only "addon" moves) from their data, goals, '
+          'quests and what they log, that they do not have and did not decline. Anything useful counts: trackers, planners, timers, '
+          'checklists, calculators, flashcards (an "html" screen with hesSave for its data). Fill fields from the phone with "auto" where it can, '
+          'add a goal and an automation ("rules") when a reminder helps, and put the numbers that justify it in "why". Reply with one line.';
+      final r = await HesBrain.instance.review(await GameMaster.role(), brief);
+      for (final a in (r?.actions ?? const <BrainAction>[]).where((a) => a.type == 'addon').take(3)) {
+        if (Addons(e).suggest(a.args, why: a.str('why'), from: 'ai') != null) n++;
+      }
+      for (final d in Addons(e).fromData(days, labels: labels)) {
+        if (n >= 3) break;
+        if (Addons(e).suggest(d.design, why: d.why, from: 'phone data') != null) n++;
+      }
+      changed();
+      if (n == 0) return r == null ? 'No AI reachable and nothing in your phone data stands out yet. Tell the Core what you want.' : 'Nothing new to suggest right now. Tell the Core what you want to track or build.';
+      return '$n suggestion${n == 1 ? '' : 's'} ready.';
+    } finally {
+      suggesting.value = false;
+    }
+  }
+
+  String installSuggestion(String id) {
+    final f = Addons(e).install(id);
+    announce([SystemNotice('SYSTEM // EVOLUTION', f.created ? 'NEW ADDON INSTALLED' : 'ADDON EVOLVED', '${f.addon['name']}', NoticeLevel.gold)], speak: false);
+    changed();
+    unawaited(autofillAddons(fresh: true));
+    return f.created ? '${f.addon['name']} installed.' : '${f.addon['name']} upgraded.';
+  }
+
+  void declineSuggestion(String id) {
+    Addons(e).decline(id);
+    changed();
+  }
+
+  /// Logs from a form or a custom screen, then runs that addon's "after a log" automations.
+  String addonLog(Map<String, dynamic> addon, Map<String, dynamic> values, {String note = ''}) {
+    final line = Addons(e).log(addon, values, note: note);
+    announce(Addons(e).runRules('log', only: addon), speak: false);
+    changed();
+    return line;
+  }
+
+  /// A custom screen asking the AI something (a meal idea, a plan for today...). 20 a day per addon.
+  Future<String> addonAsk(Map<String, dynamic> addon, String question) async {
+    final q = question.trim();
+    if (q.isEmpty) return '';
+    if (!Addons(e).spend(addon, 'ask')) return 'This addon asked ${Addons.screenLimits['ask']} questions today. Try again tomorrow.';
+    changed();
+    final data = Addons(e).bridgeData(addon, phone: _signals ?? const [], labels: {for (final a in _apps) a.packageName: a.name});
+    var json = jsonEncode(data);
+    if (json.length > 8000) json = json.substring(0, 8000);
+    final role = 'You answer a question from the "${addon['name']}" addon screen inside HES, the player\'s Life OS. '
+        'Use the data given. Answer with one JSON object: {"reply":"plain text the screen shows, at most 1200 characters","actions":[]}.';
+    final r = await HesBrain.instance.review(role, 'ADDON: ${addon['name']} — ${addon['description'] ?? ''}\nDATA: $json\nQUESTION: ${q.length > 600 ? q.substring(0, 600) : q}');
+    final reply = r?.reply.trim() ?? '';
+    if (reply.isEmpty) return 'No AI reachable right now. Pair Assimilis or sign in to ChatGPT in Brain & Voice.';
+    return reply.length > 1200 ? reply.substring(0, 1200) : reply;
+  }
+
+  /// What a custom screen gets: its addon's data, its storage, the player and the last week of phone data.
+  Future<Map<String, dynamic>> addonBridge(Map<String, dynamic> addon) async {
+    var days = const <DaySignals>[];
+    try {
+      days = await phoneSignals();
+    } catch (_) {}
+    final labels = {for (final a in await apps()) a.packageName: a.name};
+    return Addons(e).bridgeData(addon, phone: days, labels: labels);
   }
 }

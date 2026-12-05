@@ -128,6 +128,7 @@ Action types:
 {"type":"remember","fact":"..."}
 {"type":"addon","name":"Sugar Tracker","domain":"nutrition","description":"...","fields":[{"key":"sugar","label":"Sugar","kind":"number","unit":"g"}],"goal":{"field":"sugar","op":"max","value":25,"per":"day"},"views":[{"kind":"today"},{"kind":"bars","field":"sugar","days":7},{"kind":"list"}],"log_words":["sugar","soda"],"skill":"how to estimate it"}  (see SKILL forge_addon)
 {"type":"track","addon":"Sugar Tracker","values":{"sugar":35},"note":"can of coke"}
+Addons can be any tool, not only trackers: fields the phone fills ("auto":"sleep_hours|screen_minutes|pickups|app:TikTok"), daily automations ("rules"), and an "html" screen with its own storage, quests, notices and AI questions (planners, timers, flashcards, budgets). Build what the player asks for.
 ${Addons(e).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra''';
   }
 

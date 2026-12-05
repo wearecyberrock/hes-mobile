@@ -1,11 +1,15 @@
+import 'dart:convert';
 import 'dart:math';
 
+import '../signals/phone_signals.dart';
 import 'engine.dart';
 import 'models.dart';
 
-/// Auto-evolution: trackers the AI designs for the player ("I need to track my sugar"). An addon is data, not code:
-/// fields, a goal, views made from the app's templates, words that route chat logs to it, a playbook for the brain,
-/// and optionally a small HTML screen the AI writes, run sealed off from the network (see `AddonView`).
+/// Auto-evolution: tools the AI designs for the player ("I need to track my sugar"). An addon is data, not native code:
+/// fields (some filled by the phone itself: sleep, screen time, an app's minutes), a goal, views made from the app's
+/// templates, automations (daily checks that raise a notice or a quest), words that route chat logs to it, a playbook
+/// for the brain, and optionally an HTML screen the AI writes (anything: planners, timers, flashcards), run sealed off
+/// from the network with a small bridge (log, its own storage, quests, notices, asking the AI). See `AddonView`.
 /// Stored as plain maps in `HesState.addons` (older addons were checklists: `items`, still supported).
 class Addons {
   static const kinds = {'number', 'count', 'duration', 'rating', 'check', 'choice', 'text'};
@@ -15,6 +19,24 @@ class Addons {
   static const maxAddons = 30;
   static const maxEntries = 3000;
   static const maxHtmlBytes = 48 * 1024;
+  static const maxStoreBytes = 32 * 1024;
+  static const maxRules = 5;
+  static const maxSuggestions = 6;
+  static const numericKinds = {'number', 'count', 'duration', 'rating', 'check'};
+
+  /// What the phone can fill in by itself, per HES day (see [DaySignals]).
+  static const autoSources = {'sleep_hours', 'sleep_minutes', 'bed_hour', 'wake_hour', 'night_minutes', 'screen_minutes', 'pickups', 'unlocks'};
+  static final _autoRe = RegExp(r'^(app|category):[A-Za-z0-9 ._+&-]{1,60}$');
+
+  /// Per addon per day, what its custom screen may do on its own.
+  static const screenLimits = {'quest': 2, 'notify': 3, 'ask': 20};
+  static const ruleQuestsPerDay = 3;
+
+  static String? autoSource(Object? v) {
+    final t = '${v ?? ''}'.trim();
+    if (autoSources.contains(t.toLowerCase())) return t.toLowerCase();
+    return _autoRe.hasMatch(t) ? t : null;
+  }
 
   final HesEngine e;
   Addons(this.e);
@@ -44,8 +66,10 @@ class Addons {
       if (key.isEmpty) continue;
       if (key.length > 24) key = key.substring(0, 24);
       if (out.any((o) => o['key'] == key)) continue;
-      final kind = kinds.contains('${f['kind']}') ? '${f['kind']}' : 'number';
-      final m = <String, dynamic>{'key': key, 'label': _cut(f['label'] ?? key.replaceAll('_', ' '), 30), 'kind': kind};
+      final auto = autoSource(f['auto']);
+      var kind = kinds.contains('${f['kind']}') ? '${f['kind']}' : 'number';
+      if (auto != null && !const {'number', 'count', 'duration'}.contains(kind)) kind = 'number';
+      final m = <String, dynamic>{'key': key, 'label': _cut(f['label'] ?? key.replaceAll('_', ' '), 30), 'kind': kind, if (auto != null) 'auto': auto};
       final unit = _cut(f['unit'], 12);
       if (unit.isNotEmpty) m['unit'] = unit;
       if (kind == 'choice') {
@@ -101,6 +125,13 @@ class Addons {
     out['log_words'] = words;
     final skill = '${(a.containsKey('skill') ? a['skill'] : old?['skill']) ?? ''}'.trim();
     if (skill.isNotEmpty) out['skill'] = skill.length > 1500 ? skill.substring(0, 1500) : skill;
+    final rs = rules(a.containsKey('rules') ? a['rules'] : old?['rules'], fs, hasGoal: out['goal'] != null);
+    for (final r in rs) {
+      final was = ((old?['rules'] as List?) ?? const []).whereType<Map>().where((o) => o['title'] == r['title']).firstOrNull;
+      if (was?['last'] != null) r['last'] = was!['last']; // an evolved rule that already fired today stays quiet
+    }
+    if (rs.isNotEmpty) out['rules'] = rs;
+    if (old?['store'] != null) out['store'] = old!['store'];
     var html = '${(a.containsKey('html') ? a['html'] : old?['html']) ?? ''}'.trim();
     if (html.length > maxHtmlBytes) html = '${old?['html'] ?? ''}'; // too big: keep the screen it had
     if (html.isNotEmpty) {
@@ -240,30 +271,367 @@ class Addons {
       .whereType<Map>()
       .any((en) => HesClock.dayKey(DateTime.fromMillisecondsSinceEpoch((en['at'] as num).toInt())) == day);
 
+  // ── Automations ──
+
+  static String? _hhmm(Object? v) {
+    final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch('${v ?? ''}'.trim());
+    if (m == null) return null;
+    final h = int.parse(m.group(1)!), mi = int.parse(m.group(2)!);
+    return h < 24 && mi < 60 ? '${h.toString().padLeft(2, '0')}:${mi.toString().padLeft(2, '0')}' : null;
+  }
+
+  /// Checks the AI's automations: when (daily at HH:MM, weekly, after a log), an optional condition, and one
+  /// bounded effect (a notice, or a quest).
+  static List<Map<String, dynamic>> rules(Object? raw, List<Map<String, dynamic>> fs, {bool hasGoal = false}) {
+    final out = <Map<String, dynamic>>[];
+    for (final r in ((raw is List ? raw : const []).whereType<Map>())) {
+      if (out.length >= maxRules) break;
+      final when = const {'daily', 'weekly', 'log'}.contains('${r['when']}') ? '${r['when']}' : 'daily';
+      final title = _cut(r['title'], 60);
+      final act = '${r['do']}' == 'quest' ? 'quest' : 'notice';
+      if (title.isEmpty) continue;
+      final m = <String, dynamic>{'when': when, 'do': act, 'title': title};
+      if (when != 'log') m['at'] = _hhmm(r['at']) ?? '21:00';
+      if (when == 'weekly') m['weekday'] = ((r['weekday'] as num?)?.toInt() ?? 7).clamp(1, 7);
+      final body = _cut(r['body'], 200);
+      if (body.isNotEmpty) m['body'] = body;
+      if (act == 'quest') m['hours'] = ((r['hours'] as num?)?.toInt() ?? 12).clamp(1, 48);
+      if (act == 'notice') m['level'] = const {'info', 'gold', 'urgent'}.contains('${r['level']}') ? '${r['level']}' : 'info';
+      final c = r['if'];
+      if (c is Map) {
+        if (c['goal'] == 'met' || c['goal'] == 'missed') {
+          if (!hasGoal) continue;
+          m['if'] = {'goal': c['goal']};
+        } else {
+          final field = _key(c['field']);
+          final op = '${c['op']}';
+          final v = (c['value'] as num?)?.toDouble();
+          if (!fs.any((f) => f['key'] == field && numericKinds.contains(f['kind'])) || !const {'>', '>=', '<', '<=', '=='}.contains(op) || v == null) continue;
+          m['if'] = {'field': field, 'op': op, 'value': v, 'over': c['over'] == 'week' ? 'week' : 'today'};
+        }
+      }
+      out.add(m);
+    }
+    return out;
+  }
+
+  ({bool ok, double value, double target})? _cond(Map<String, dynamic> addon, Object? c) {
+    if (c is! Map) return (ok: true, value: 0, target: 0);
+    if (c['goal'] != null) {
+      final g = goalStatus(addon);
+      if (g == null) return null;
+      return (ok: c['goal'] == 'met' ? g.ok : !g.ok, value: g.value, target: g.target);
+    }
+    final field = '${c['field']}';
+    final target = (c['value'] as num).toDouble();
+    final v = c['over'] == 'week' ? series(addon, field).fold(0.0, (t, d) => t + d.value) : dayTotal(addon, field, e.today);
+    final ok = switch ('${c['op']}') { '>' => v > target, '>=' => v >= target, '<' => v < target, '<=' => v <= target, _ => v == target };
+    return (ok: ok, value: v, target: target);
+  }
+
+  int _todayCount(String what) => s.events.where((ev) => ev.kind == 'addon' && ev.meta?['do'] == what && HesClock.dayKey(DateTime.fromMillisecondsSinceEpoch(ev.at)) == e.today).length;
+
+  /// Runs the automations due for [trigger] ('daily' covers daily and weekly ones; 'log' runs after a log).
+  /// Each fires at most once per HES day. Returns the notices to show.
+  List<SystemNotice> runRules(String trigger, {Map<String, dynamic>? only}) {
+    final now = e.clock.now();
+    final today = e.today;
+    final out = <SystemNotice>[];
+    for (final a in only != null ? [only] : List.of(s.addons)) {
+      for (final r in ((a['rules'] as List?) ?? const []).whereType<Map>()) {
+        final when = '${r['when']}';
+        if (r['last'] == today) continue;
+        if (trigger == 'log' ? when != 'log' : when == 'log') continue;
+        if (when != 'log') {
+          final p = '${r['at'] ?? '21:00'}'.split(':').map(int.parse).toList();
+          var at = DateTime(now.year, now.month, now.day, p[0], p[1]);
+          if (HesClock.dayKey(at) != today) at = at.add(const Duration(days: 1)); // 00:00–03:59 belongs to the end of this HES day
+          if (now.isBefore(at)) continue;
+          if (when == 'weekly' && HesClock.dayStart(today).weekday != r['weekday']) continue;
+        }
+        final c = _cond(a, r['if']);
+        if (c == null || !c.ok) continue;
+        r['last'] = today;
+        String fill(String t) => t.replaceAll('{value}', fmt(c.value)).replaceAll('{target}', fmt(c.target)).replaceAll('{name}', '${a['name']}');
+        final title = fill('${r['title']}');
+        final body = fill('${r['body'] ?? ''}');
+        if (r['do'] == 'quest') {
+          if (_todayCount('quest') >= ruleQuestsPerDay) continue;
+          e.addQuest(title: title, source: 'addon', note: body.isEmpty ? null : body, expiresIn: Duration(hours: (r['hours'] as num?)?.toInt() ?? 12));
+          e.event('addon', 'Automation (${a['name']}): quest "$title"', meta: {'addon': a['id'], 'do': 'quest'});
+          out.add(SystemNotice('ADDON // ${'${a['name']}'.toUpperCase()}', 'NEW QUEST', '$title${body.isEmpty ? '' : '. $body'}', NoticeLevel.gold));
+        } else {
+          e.event('addon', 'Automation (${a['name']}): $title', meta: {'addon': a['id'], 'do': 'notice'});
+          out.add(SystemNotice('ADDON // ${'${a['name']}'.toUpperCase()}', title.toUpperCase(), body, switch ('${r['level']}') { 'gold' => NoticeLevel.gold, 'urgent' => NoticeLevel.urgent, _ => NoticeLevel.info }));
+        }
+      }
+    }
+    return out;
+  }
+
+  // ── Phone data in, per day ──
+
+  static double? _autoValue(String src, DaySignals d, Map<String, String> labels) {
+    double? dec(DateTime? t) => t == null ? null : ((t.hour + t.minute / 60) * 100).round() / 100;
+    switch (src) {
+      case 'sleep_hours':
+        return d.sleepMin == null ? null : (d.sleepMin! / 60 * 100).round() / 100;
+      case 'sleep_minutes':
+        return d.sleepMin?.toDouble();
+      case 'bed_hour':
+        return dec(d.sleepStart);
+      case 'wake_hour':
+        return dec(d.sleepEnd);
+      case 'night_minutes':
+        return d.nightMin.toDouble();
+      case 'screen_minutes':
+        return d.screenMin.toDouble();
+      case 'pickups':
+        return d.pickups.toDouble();
+      case 'unlocks':
+        return d.unlocks.toDouble();
+    }
+    final i = src.indexOf(':');
+    final kind = src.substring(0, i), want = src.substring(i + 1).toLowerCase();
+    if (kind == 'category') return (d.categories[want] ?? 0).toDouble();
+    var t = 0;
+    d.apps.forEach((pkg, min) {
+      if (pkg.toLowerCase() == want || (labels[pkg] ?? '').toLowerCase() == want) t += min;
+    });
+    return t.toDouble();
+  }
+
+  /// Writes what the phone measured into every addon with `auto` fields: one entry per HES day, updated while the
+  /// day runs, back-filled for the week before the addon existed. Returns how many entries changed.
+  int autofill(List<DaySignals> days, {Map<String, String> labels = const {}}) {
+    var changed = 0;
+    for (final a in s.addons) {
+      final autos = ((a['fields'] as List?) ?? const []).whereType<Map>().where((f) => f['auto'] != null).toList();
+      if (autos.isEmpty) continue;
+      final created = DateTime.fromMillisecondsSinceEpoch((a['createdAt'] as num?)?.toInt() ?? 0);
+      final from = HesClock.dayKey(created.subtract(const Duration(days: 7)));
+      final entries = (a['entries'] as List?) ?? (a['entries'] = <Map<String, dynamic>>[]);
+      for (final d in days) {
+        if (d.date.compareTo(from) < 0 || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(d.date)) continue;
+        final vals = <String, dynamic>{};
+        for (final f in autos) {
+          final v = _autoValue('${f['auto']}', d, labels);
+          if (v == null) continue;
+          vals['${f['key']}'] = f['kind'] == 'count' ? v.round() : v;
+        }
+        if (vals.isEmpty) continue;
+        final at = HesClock.dayStart(d.date).add(const Duration(hours: 8));
+        final old = entries.whereType<Map>().where((en) => en['auto'] == true && HesClock.dayKey(DateTime.fromMillisecondsSinceEpoch((en['at'] as num).toInt())) == d.date).firstOrNull;
+        if (old != null) {
+          if (jsonEncode(old['v']) == jsonEncode(vals)) continue;
+          old['v'] = vals;
+        } else {
+          final i = entries.whereType<Map>().where((en) => (en['at'] as num).toInt() <= at.millisecondsSinceEpoch).length;
+          entries.insert(i, <String, dynamic>{'at': at.millisecondsSinceEpoch, 'v': vals, 'auto': true});
+        }
+        changed++;
+      }
+    }
+    return changed;
+  }
+
+  // ── What a custom screen may do ──
+
+  /// Keeps the screen's own data (a to-do list, a deck of cards, settings...). At most 32 KB of JSON.
+  void save(Map<String, dynamic> addon, Object? data) {
+    final size = utf8.encode(jsonEncode(data)).length;
+    if (size > maxStoreBytes) throw ArgumentError('${addon['name']} can keep ${maxStoreBytes ~/ 1024} KB; this is ${(size / 1024).ceil()} KB.');
+    addon['store'] = data;
+    addon['storeAt'] = e.clock.now().millisecondsSinceEpoch;
+  }
+
+  /// Counts one use of a screen power ('quest', 'notify', 'ask') against its daily limit. False when used up.
+  bool spend(Map<String, dynamic> addon, String what) {
+    final use = (addon['use'] is Map && (addon['use'] as Map)['day'] == e.today) ? (addon['use'] as Map).cast<String, dynamic>() : <String, dynamic>{'day': e.today};
+    final n = (use[what] as num?)?.toInt() ?? 0;
+    if (n >= (screenLimits[what] ?? 0)) return false;
+    use[what] = n + 1;
+    addon['use'] = use;
+    return true;
+  }
+
+  /// A quest a custom screen asked for ("Study 25 min" from a planner screen).
+  String screenQuest(Map<String, dynamic> addon, String title, {int hours = 12}) {
+    final t = _cut(title, 60);
+    if (t.isEmpty) throw ArgumentError('A quest needs a title.');
+    if (!spend(addon, 'quest')) throw ArgumentError('${addon['name']} already added ${screenLimits['quest']} quests today.');
+    e.addQuest(title: t, source: 'addon', expiresIn: Duration(hours: hours.clamp(1, 48)));
+    e.event('addon', '${addon['name']}: quest "$t"', meta: {'addon': addon['id'], 'do': 'quest'});
+    return 'Quest added: $t';
+  }
+
+  SystemNotice screenNotice(Map<String, dynamic> addon, String title, String body) {
+    final t = _cut(title, 60);
+    if (t.isEmpty) throw ArgumentError('A notice needs a title.');
+    if (!spend(addon, 'notify')) throw ArgumentError('${addon['name']} already sent ${screenLimits['notify']} notices today.');
+    e.event('addon', '${addon['name']}: notice "$t"', meta: {'addon': addon['id'], 'do': 'notice'});
+    return SystemNotice('ADDON // ${'${addon['name']}'.toUpperCase()}', t.toUpperCase(), _cut(body, 200));
+  }
+
+  // ── Suggestions: the System designs, the player decides ──
+
+  List<Map<String, dynamic>> get pending => s.addonSuggestions.where((x) => x['declined'] != true).toList();
+
+  /// Files a design as a suggestion (checked like any addon). Null when the player already turned it down
+  /// in the last 30 days, or when it is already installed with nothing new.
+  Map<String, dynamic>? suggest(Map<String, dynamic> design, {String why = '', String from = 'system'}) {
+    final now = e.clock.now().millisecondsSinceEpoch;
+    final name = _cut(design['name'], 40);
+    if (name.isEmpty) return null;
+    final k = slug(name);
+    final prior = s.addonSuggestions.where((x) => slug('${(x['design'] as Map?)?['name']}') == k).firstOrNull;
+    if (prior?['declined'] == true && now - ((prior!['at'] as num?)?.toInt() ?? 0) < const Duration(days: 30).inMilliseconds) return null;
+    final old = find(name);
+    final spec_ = spec(design, old: old, now: now);
+    final clean = {for (final key in spec_.keys) if (!const {'id', 'entries', 'createdAt', 'updatedAt', 'version', 'store', 'use'}.contains(key)) key: spec_[key]};
+    if (old != null && !design.keys.any((key) => key != 'name' && key != 'why')) return null;
+    final x = <String, dynamic>{'id': 'sug-$now-${s.addonSuggestions.length}', 'design': clean, 'why': _cut(why, 200), 'from': from, 'at': now, if (old != null) 'evolves': old['id']};
+    if (prior != null) s.addonSuggestions.remove(prior);
+    s.addonSuggestions.insert(0, x);
+    final live = pending;
+    if (live.length > maxSuggestions) s.addonSuggestions.remove(live.last);
+    if (s.addonSuggestions.length > 30) s.addonSuggestions.removeRange(30, s.addonSuggestions.length);
+    return x;
+  }
+
+  ({Map<String, dynamic> addon, bool created}) install(String suggestionId) {
+    final x = s.addonSuggestions.firstWhere((x) => x['id'] == suggestionId, orElse: () => throw StateError('That suggestion is gone.'));
+    final f = forge((x['design'] as Map).cast<String, dynamic>());
+    s.addonSuggestions.remove(x);
+    return f;
+  }
+
+  void decline(String suggestionId) {
+    final x = s.addonSuggestions.where((x) => x['id'] == suggestionId).firstOrNull;
+    if (x == null) return;
+    x['declined'] = true;
+    x['at'] = e.clock.now().millisecondsSinceEpoch;
+  }
+
+  /// Built-in suggestions from the phone's own numbers, for when no AI is reachable.
+  List<({Map<String, dynamic> design, String why})> fromData(List<DaySignals> days, {Map<String, String> labels = const {}}) {
+    final full = days.where((d) => d.complete).toList();
+    if (full.length < 3) return const [];
+    final have = {
+      for (final a in s.addons)
+        for (final f in ((a['fields'] as List?) ?? const []).whereType<Map>())
+          if (f['auto'] != null) '${f['auto']}',
+    };
+    final out = <({Map<String, dynamic> design, String why})>[];
+    final nights = full.where((d) => d.sleepMin != null).toList();
+    if (nights.length >= 3 && !have.contains('sleep_hours')) {
+      final avg = nights.map((d) => d.sleepMin!).reduce((a, b) => a + b) / nights.length;
+      if (avg < 7 * 60) {
+        out.add((
+          design: {
+            'name': 'Sleep Log', 'domain': 'sleep', 'accent': 'blue', 'description': 'Phone-down sleep, filled in every morning by the phone',
+            'fields': [{'key': 'hours', 'label': 'Sleep', 'kind': 'number', 'unit': 'h', 'auto': 'sleep_hours'}, {'key': 'bed', 'label': 'Phone down', 'kind': 'number', 'unit': 'h', 'auto': 'bed_hour'}, {'key': 'rested', 'label': 'Rested', 'kind': 'rating', 'max': 5}],
+            'goal': {'field': 'hours', 'op': 'min', 'value': 7, 'per': 'day'},
+            'views': [{'kind': 'today'}, {'kind': 'bars', 'field': 'hours', 'days': 7}, {'kind': 'list'}],
+            'rules': [{'when': 'daily', 'at': '22:30', 'do': 'notice', 'title': 'Wind down', 'body': 'Phone down in 30 minutes: last night was {value} h.', 'if': {'goal': 'missed'}}],
+            'log_words': ['slept', 'tired', 'rested'],
+          },
+          why: 'You averaged ${SignalDigest.hm(avg.round())} of phone-down sleep over ${nights.length} nights.',
+        ));
+      }
+    }
+    final avgScreen = full.map((d) => d.screenMin).reduce((a, b) => a + b) / full.length;
+    if (avgScreen >= 240 && !have.contains('screen_minutes')) {
+      final cap = max(60, ((avgScreen * 0.8) / 15).round() * 15);
+      out.add((
+        design: {
+          'name': 'Screen Time', 'domain': 'mind', 'accent': 'red', 'description': 'Minutes on the phone each day, counted by the phone',
+          'fields': [{'key': 'minutes', 'label': 'Screen', 'kind': 'count', 'unit': 'min', 'auto': 'screen_minutes'}, {'key': 'pickups', 'label': 'Pickups', 'kind': 'count', 'auto': 'pickups'}],
+          'goal': {'field': 'minutes', 'op': 'max', 'value': cap, 'per': 'day'},
+          'views': [{'kind': 'today'}, {'kind': 'bars', 'field': 'minutes', 'days': 7}],
+          'rules': [{'when': 'daily', 'at': '20:00', 'do': 'notice', 'level': 'urgent', 'title': 'Screen limit passed', 'body': '{value} of {target} min today.', 'if': {'goal': 'missed'}}],
+        },
+        why: 'Your screen time averages ${SignalDigest.hm(avgScreen.round())} a day; this caps it 20% lower.',
+      ));
+    }
+    final totals = <String, int>{};
+    for (final d in full) {
+      d.apps.forEach((pkg, m) => totals[pkg] = (totals[pkg] ?? 0) + m);
+    }
+    final top = (totals.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).where((x) => x.value / full.length >= 60).firstOrNull;
+    if (top != null && !have.contains('app:${top.key}')) {
+      final label = labels[top.key] ?? top.key.split('.').last;
+      final avg = (top.value / full.length).round();
+      out.add((
+        design: {
+          'name': '$label Minutes', 'domain': 'mind', 'accent': 'purple', 'description': 'Time in $label each day, from the phone',
+          'fields': [{'key': 'minutes', 'label': label, 'kind': 'count', 'unit': 'min', 'auto': 'app:${top.key}'}],
+          'goal': {'field': 'minutes', 'op': 'max', 'value': max(15, ((avg * 0.6) / 5).round() * 5), 'per': 'day'},
+          'views': [{'kind': 'today'}, {'kind': 'bars', 'field': 'minutes', 'days': 7}],
+        },
+        why: '$label takes about ${SignalDigest.hm(avg)} of your day.',
+      ));
+    }
+    final ok = out.where((x) {
+      final k = slug('${x.design['name']}');
+      return find('${x.design['name']}') == null && !s.addonSuggestions.any((y) => slug('${(y['design'] as Map?)?['name']}') == k);
+    }).toList();
+    return ok;
+  }
+
   /// One line per addon for the brain: what it records and where it stands today.
   String brief() {
-    if (s.addons.isEmpty) return '';
+    if (s.addons.isEmpty && s.addonSuggestions.isEmpty) return '';
     final b = StringBuffer('\nINSTALLED ADDONS (log with {"type":"track","addon":"<name>","values":{...}}; change one with "addon" and the same name):\n');
     for (final a in s.addons.take(15)) {
-      final fs = ((a['fields'] as List?) ?? const []).whereType<Map>().map((f) => '${f['key']}:${f['kind']}${f['unit'] == null ? '' : '(${f['unit']})'}${f['options'] == null ? '' : '[${(f['options'] as List).join('|')}]'}').join(', ');
+      final fs = ((a['fields'] as List?) ?? const []).whereType<Map>().map((f) => '${f['key']}:${f['kind']}${f['unit'] == null ? '' : '(${f['unit']})'}${f['options'] == null ? '' : '[${(f['options'] as List).join('|')}]'}${f['auto'] == null ? '' : ' auto=${f['auto']}'}').join(', ');
       final g = goalStatus(a);
-      b.writeln('- ${a['name']} [${a['domain']}]: ${fs.isEmpty ? 'checklist' : fs}${g == null ? '' : ' · ${g.line}'}');
+      final rs = ((a['rules'] as List?) ?? const []).length;
+      b.writeln('- ${a['name']} [${a['domain']}]: ${fs.isEmpty ? 'checklist' : fs}${g == null ? '' : ' · ${g.line}'}${rs == 0 ? '' : ' · $rs automation${rs == 1 ? '' : 's'}'}${'${a['html'] ?? ''}'.isEmpty ? '' : ' · custom screen'}');
     }
+    final sug = pending.map((x) => (x['design'] as Map)['name']).join(', ');
+    final no = s.addonSuggestions.where((x) => x['declined'] == true).map((x) => (x['design'] as Map)['name']).join(', ');
+    if (sug.isNotEmpty) b.writeln('Suggested, waiting for the player: $sug');
+    if (no.isNotEmpty) b.writeln('Player declined (do not suggest again): $no');
     return b.toString();
   }
 
   /// What a custom screen may read: the spec without its code, and recent entries.
-  Map<String, dynamic> bridgeData(Map<String, dynamic> addon) {
+  Map<String, dynamic> bridgeData(Map<String, dynamic> addon, {List<DaySignals> phone = const [], Map<String, String> labels = const {}}) {
     final g = goalStatus(addon);
     final fs = ((addon['fields'] as List?) ?? const []).whereType<Map>();
     return {
-      'addon': {for (final k in addon.keys) if (k != 'html' && k != 'entries' && k != 'skill') k: addon[k]},
+      'addon': {for (final k in addon.keys) if (!const {'html', 'entries', 'skill', 'store', 'use'}.contains(k)) k: addon[k]},
       'entries': ((addon['entries'] as List?) ?? const []).reversed.take(300).toList().reversed.toList(),
       'today': {for (final f in fs) '${f['key']}': dayTotal(addon, '${f['key']}', e.today)},
       'week': {for (final f in fs) '${f['key']}': [for (final d in series(addon, '${f['key']}')) d.value]},
       if (g != null) 'goal': {'value': g.value, 'target': g.target, 'ok': g.ok, 'line': g.line},
       'streak': streak(addon),
       'player': s.profile.name,
+      'store': addon['store'],
+      'me': {
+        'name': s.profile.name,
+        'level': e.level.level,
+        'rank': e.rank,
+        'class': s.profile.mainClass,
+        'streak': s.streak,
+        'coins': s.coins,
+        'stats': {for (final x in s.stats.entries) x.key.name: (x.value * 10).round() / 10},
+        'quests': [for (final q in s.quests.where((q) => !q.completed).take(12)) q.title],
+      },
+      'phone': [
+        for (final d in phone)
+          {
+            'date': d.date,
+            'sleepHours': d.sleepMin == null ? null : (d.sleepMin! / 6).round() / 10,
+            'screenMin': d.screenMin,
+            'pickups': d.pickups,
+            'unlocks': d.unlocks,
+            'nightMin': d.nightMin,
+            'apps': [for (final x in (d.apps.entries.toList()..sort((p, q) => q.value.compareTo(p.value))).take(5)) {'name': labels[x.key] ?? x.key, 'min': x.value}],
+          },
+      ],
+      'limits': {for (final x in screenLimits.entries) x.key: x.value - (((addon['use'] is Map && (addon['use'] as Map)['day'] == e.today) ? (addon['use'] as Map)[x.key] as num? : null) ?? 0).toInt()},
     };
   }
 }

@@ -23,6 +23,9 @@ import 'package:hes/hes/ui/hes_ui.dart';
 import 'package:hes/hes/ui/launcher_view.dart';
 import 'package:hes/hes/ui/onboarding_view.dart';
 import 'package:hes/hes/ui/system_tab.dart';
+import 'package:hes/hes/signals/phone_signals.dart';
+import 'package:hes/hes/sync/hes_update.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:hes/services/download_service.dart';
 import 'package:installed_apps/app_info.dart';
 import 'package:installed_apps/platform_type.dart';
@@ -236,6 +239,50 @@ void main() {
     ]);
     hes.notices.add(const SystemNotice('SYSTEM // EVOLUTION', 'NEW ADDON INSTALLED', 'Sugar Tracker', NoticeLevel.gold));
     return shot(t, '18-addon-forged', const HesShell(), then: () => tab(t, 'CORE'));
+  });
+  testWidgets('20 addon suggestions', (t) {
+    sugar();
+    final x = Addons(hes.e);
+    final days = [
+      for (var d = 1; d <= 5; d++)
+        DaySignals(date: HesClock.dayKey(DateTime.now().subtract(Duration(days: d))), sleepMin: 300 + d * 7, sleepStart: DateTime.now().subtract(Duration(days: d, hours: 6)), screenMin: 330, pickups: 120, apps: const {'com.zhiliaoapp.musically': 104}),
+    ];
+    for (final i in x.fromData(days, labels: const {'com.zhiliaoapp.musically': 'TikTok'}).take(2)) {
+      x.suggest(i.design, why: i.why, from: 'phone data');
+    }
+    x.suggest({
+      'name': 'Study Planner', 'domain': 'study', 'description': 'Plan the day in 25-minute blocks',
+      'fields': [{'key': 'blocks', 'label': 'Focus blocks', 'kind': 'count'}],
+      'goal': {'field': 'blocks', 'op': 'min', 'value': 4, 'per': 'day'},
+      'rules': [{'when': 'daily', 'at': '19:00', 'if': {'goal': 'missed'}, 'do': 'quest', 'title': 'One more focus block'}],
+      'html': '<div id=app></div>',
+    }, why: 'You said exams start in 3 weeks; your study logs stopped 4 days ago.', from: 'ai');
+    return shot(t, '20-addon-suggestions', const AddonsView());
+  });
+  testWidgets('21 addon from phone data', (t) {
+    final x = Addons(hes.e);
+    final a = x.forge({
+      'name': 'TikTok Minutes', 'domain': 'mind', 'accent': 'purple', 'description': 'Time in TikTok each day, from the phone',
+      'fields': [{'key': 'minutes', 'label': 'TikTok', 'kind': 'count', 'unit': 'min', 'auto': 'app:TikTok'}],
+      'goal': {'field': 'minutes', 'op': 'max', 'value': 45, 'per': 'day'},
+      'views': [{'kind': 'today'}, {'kind': 'bars', 'field': 'minutes', 'days': 7}],
+      'rules': [
+        {'when': 'daily', 'at': '20:00', 'if': {'goal': 'missed'}, 'do': 'notice', 'level': 'urgent', 'title': 'TikTok limit passed', 'body': '{value} of {target} min'},
+        {'when': 'weekly', 'weekday': 7, 'at': '18:00', 'do': 'quest', 'title': 'Plan a TikTok-free evening'},
+      ],
+    }).addon;
+    final today = DateTime.now();
+    x.autofill([
+      for (final (d, m) in [(6, 104), (5, 88), (4, 61), (3, 52), (2, 40), (1, 33), (0, 21)])
+        DaySignals(date: HesClock.dayKey(today.subtract(Duration(days: d))), apps: {'com.zhiliaoapp.musically': m}, complete: d > 0),
+    ], labels: const {'com.zhiliaoapp.musically': 'TikTok'});
+    return shot(t, '21-addon-phone-data', AddonView(id: '${a['id']}'));
+  });
+  testWidgets('22 updates', (t) {
+    PackageInfo.setMockInitialValues(appName: 'HES', packageName: 'com.assimilis.hes', version: '4.1.18', buildNumber: '1018', buildSignature: '');
+    hes.update.value = HesRelease(build: 21, tag: 'build-21', apkName: 'hes-mobile-21-arm64.apk', apkUrl: 'https://github.com/wearecyberrock/hes-mobile/releases/download/build-21/hes-mobile-21-arm64.apk', size: 170000000, at: DateTime.now().subtract(const Duration(hours: 2)));
+    hes.updateStatus.value = 'HES build 21 is ready to install.';
+    return shot(t, '22-updates', const UpdatesView());
   });
   testWidgets('16 game master', (t) {
     hes.notices.add(const SystemNotice('SYSTEM // GAME MASTER', 'SLEEP DEBT', 'Three short nights in a row: 5h20, 4h50, 5h10. Recovery tonight: phone down by 23:00.', NoticeLevel.urgent));
