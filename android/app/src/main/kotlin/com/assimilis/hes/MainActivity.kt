@@ -222,6 +222,21 @@ class MainActivity : FlutterActivity() {
                         result.error("INSTALL_FAILED", e.message ?: e.toString(), null)
                     }
                 }
+                "apkSigner" -> {
+                    val path = call.argument<String>("path")
+                    if (path.isNullOrBlank() || !File(path).exists()) {
+                        result.error("BAD_ARGS", "APK not found", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        result.success(apkSigner(path))
+                    } catch (e: Exception) {
+                        result.success(mapOf("same" to "unknown", "error" to (e.message ?: e.toString())))
+                    }
+                }
+                "canInstallApks" -> {
+                    result.success(Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())
+                }
                 "restartApp" -> {
                     restartApp()
                     result.success(null)
@@ -321,6 +336,44 @@ class MainActivity : FlutterActivity() {
         }
         startActivity(intent)
         return "started"
+    }
+
+    /** Whether a downloaded APK is signed by the same key as this install: Android only updates in place when it is. */
+    @Suppress("DEPRECATION")
+    private fun apkSigner(path: String): Map<String, Any> {
+        fun digest(b: ByteArray): String =
+            java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+        val pm = packageManager
+        val archive: android.content.pm.PackageInfo?
+        val installed: android.content.pm.PackageInfo
+        val mine: Set<String>
+        val theirs: Set<String>
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val flag = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            archive = pm.getPackageArchiveInfo(path, flag)
+            installed = pm.getPackageInfo(packageName, flag)
+            mine = installed.signingInfo?.apkContentsSigners?.map { digest(it.toByteArray()) }?.toSet() ?: emptySet()
+            theirs = archive?.signingInfo?.apkContentsSigners?.map { digest(it.toByteArray()) }?.toSet() ?: emptySet()
+        } else {
+            val flag = android.content.pm.PackageManager.GET_SIGNATURES
+            archive = pm.getPackageArchiveInfo(path, flag)
+            installed = pm.getPackageInfo(packageName, flag)
+            mine = installed.signatures?.map { digest(it.toByteArray()) }?.toSet() ?: emptySet()
+            theirs = archive?.signatures?.map { digest(it.toByteArray()) }?.toSet() ?: emptySet()
+        }
+        if (archive == null) return mapOf("same" to "unknown", "error" to "Not a readable APK")
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archive.longVersionCode else archive.versionCode.toLong()
+        val same = when {
+            theirs.isEmpty() || mine.isEmpty() -> "unknown"
+            theirs == mine -> "yes"
+            else -> "no"
+        }
+        return mapOf(
+            "same" to same,
+            "package" to (archive.packageName ?: ""),
+            "versionCode" to code,
+            "installedCode" to (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) installed.longVersionCode else installed.versionCode.toLong()),
+        )
     }
 
     private fun restartApp() {

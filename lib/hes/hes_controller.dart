@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:installed_apps/app_info.dart';
@@ -25,6 +26,7 @@ import 'engine/models.dart';
 import 'native/hes_native.dart';
 import 'signals/phone_signals.dart';
 import 'sync/hes_api.dart';
+import 'sync/hes_update.dart';
 import 'sync/snapshot.dart';
 import 'tools/search_tools.dart';
 import 'voice/hes_voice.dart';
@@ -152,6 +154,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     unawaited(autoSync());
     if (state.settings.gameMaster) unawaited(review());
     unawaited(apiSync());
+    if (state.settings.autoUpdate) unawaited(checkUpdate());
   }
 
   final alarmRinging = Rxn<Map<String, dynamic>>();
@@ -170,6 +173,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     if (DateTime.now().minute == 0 && h == state.settings.nightlyBriefHour) briefing(evening: true);
     if (state.settings.gameMaster) unawaited(review());
     unawaited(apiSync());
+    if (state.settings.autoUpdate) unawaited(checkUpdate());
   }
 
   // ── Assimilis HES API (telemetry up, reflex popups down) ──
@@ -663,5 +667,142 @@ class HesController extends GetxService with WidgetsBindingObserver {
     final f = File('${(await getTemporaryDirectory()).path}/hes-${HesSnapshot.stamp(DateTime.now())}.zip');
     await f.writeAsBytes(snap.zip());
     return f;
+  }
+
+  // ── Updates & backup ──
+
+  final update = Rxn<HesRelease>();
+  final updateStep = UpdateStep.idle.obs;
+  final updateProgress = 0.0.obs;
+  final updateStatus = ''.obs;
+  File? _apk;
+
+  /// Asks GitHub for a newer HES (once every 20 hours unless [force]); tells the player once per new build.
+  Future<HesRelease?> checkUpdate({bool force = false}) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (updateStep.value == UpdateStep.checking || updateStep.value == UpdateStep.downloading) return update.value;
+    if (!force && now - state.updateCheckedAt < const Duration(hours: 20).inMilliseconds) return update.value;
+    updateStep.value = UpdateStep.checking;
+    state.updateCheckedAt = now;
+    try {
+      final r = await HesUpdater.latest();
+      final mine = await HesUpdater.installedCode();
+      update.value = r != null && HesUpdater.isNewer(r, mine) ? r : null;
+      updateStatus.value = update.value == null ? 'HES is up to date (${await HesUpdater.installedVersion()}).' : 'HES ${r!.label} is ready to install.';
+      if (update.value != null && r!.build > state.updateNotified) {
+        state.updateNotified = r.build;
+        announce([
+          SystemNotice('SYSTEM UPDATE', 'NEW VERSION AVAILABLE', 'HES ${r.label} is out. System → Updates installs it in place: your level, quests and addons stay.', NoticeLevel.gold),
+        ], speak: false);
+      }
+      changed();
+      updateStep.value = UpdateStep.idle;
+      return update.value;
+    } catch (err) {
+      changed();
+      updateStatus.value = 'Could not check for updates: ${'$err'.replaceFirst('HttpException: ', '')}';
+      updateStep.value = UpdateStep.failed;
+      return null;
+    }
+  }
+
+  /// Saves a backup, downloads the update, checks its signing key, then opens Android's installer.
+  Future<void> installUpdate() async {
+    final r = update.value ?? await checkUpdate(force: true);
+    if (r == null) return;
+    try {
+      await backupToDownloads(quiet: true);
+      updateStep.value = UpdateStep.downloading;
+      updateProgress.value = 0;
+      updateStatus.value = 'Downloading ${r.label}…';
+      final apk = _apk = await HesUpdater.download(r, progress: (p) => updateProgress.value = p);
+      if (await HesUpdater.sameSigner(apk) == 'no') {
+        updateStep.value = UpdateStep.newKey;
+        updateStatus.value = 'This build is signed with a different key than the HES on this phone, so Android cannot update it in place. '
+            'A backup is in Downloads: uninstall HES, install the new APK, then RESTORE in System → Updates.';
+        return;
+      }
+      await _openInstaller(apk);
+    } catch (err) {
+      updateStep.value = UpdateStep.failed;
+      updateStatus.value = 'Update failed: $err';
+    }
+  }
+
+  Future<void> _openInstaller(File apk) async {
+    updateStep.value = UpdateStep.installing;
+    final res = await HesUpdater.install(apk);
+    if (res == 'needs_permission') {
+      updateStep.value = UpdateStep.needsPermission;
+      updateStatus.value = 'Allow "Install unknown apps" for HES, then come back and tap INSTALL again.';
+    } else {
+      updateStep.value = UpdateStep.ready;
+      updateStatus.value = 'Android is installing ${update.value?.label ?? 'the update'}. Tap UPDATE on its screen.';
+    }
+  }
+
+  /// Opens the installer for the APK already downloaded (after the permission screen), or starts over.
+  Future<void> retryInstall() async {
+    final apk = _apk;
+    if (apk != null && await apk.exists()) return _openInstaller(apk);
+    return installUpdate();
+  }
+
+  static const _files = MethodChannel('com.aichat.ai_chat/model_import');
+
+  /// The whole System as one JSON file (level, quests, addons, settings...). Photos stay where they are.
+  Future<File> backupFile() async {
+    await saveNow();
+    final t = DateTime.now();
+    final f = File('${(await getTemporaryDirectory()).path}/HES-backup-${HesSnapshot.stamp(t)}.json');
+    await f.writeAsString(backupJson(state, t));
+    return f;
+  }
+
+  static String backupJson(HesState s, DateTime at) => jsonEncode({'hesBackup': 1, 'savedAt': at.toIso8601String(), 'state': s.toJson()});
+
+  /// Saves a backup into the phone's Downloads folder, where it survives uninstalling HES.
+  Future<String> backupToDownloads({bool quiet = false}) async {
+    try {
+      final f = await backupFile();
+      final name = f.uri.pathSegments.last;
+      await _files.invokeMethod<String>('saveToDownloads', {'path': f.path, 'name': name});
+      final msg = 'Backup saved to Downloads/$name';
+      if (!quiet) {
+        e.event('backup', msg);
+        changed();
+      }
+      return msg;
+    } catch (err) {
+      return 'Backup failed: $err';
+    }
+  }
+
+  /// Pure: reads a backup (or a bare hes_state.json). Throws FormatException when it is not one.
+  static HesState parseBackup(String text) {
+    final Object? j;
+    try {
+      j = jsonDecode(text);
+    } catch (_) {
+      throw const FormatException('That file is not a HES backup.');
+    }
+    final raw = j is Map && j['hesBackup'] != null ? j['state'] : j;
+    if (raw is! Map || raw['profile'] is! Map) throw const FormatException('That file is not a HES backup.');
+    return HesState.fromJson(raw.cast<String, dynamic>());
+  }
+
+  /// Replaces the whole System with a backup. The current state is kept next to it, just in case.
+  Future<String> restore(String text) async {
+    final back = parseBackup(text);
+    final f = _file;
+    if (f != null && await f.exists()) await f.copy('${f.path}.before-restore-${DateTime.now().millisecondsSinceEpoch}');
+    state = back;
+    e.rollover();
+    e.event('backup', 'Restored from a backup');
+    await saveNow();
+    changed();
+    unawaited(reconcile());
+    final n = state.addons.length;
+    return 'Restored ${state.profile.name}: level ${e.level.level}, ${state.quests.where((q) => !q.completed).length} open quests, $n addon${n == 1 ? '' : 's'}.';
   }
 }

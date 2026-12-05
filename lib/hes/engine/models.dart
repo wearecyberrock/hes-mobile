@@ -500,6 +500,8 @@ class HesSettings {
   /// Website shield: the built-in adult list (on by default) and the player's own blocked sites.
   bool blockAdultSites;
   bool gameMaster; // the AI reviews the player every few hours and may act (within limits)
+  bool autoUpdate; // check GitHub for a newer HES once a day and offer it
+  bool addonAutoInstall; // the System installs the addons it designs; off = it suggests and the player taps INSTALL
   List<String> blockedSites;
   /// When the player asked to turn the adult list off; it turns off 24 h later (see [HesEngine.settlePacts]).
   int? adultOffRequestedAt;
@@ -516,6 +518,8 @@ class HesSettings {
     this.proteinTarget = 150,
     this.blockAdultSites = true,
     this.gameMaster = true,
+    this.autoUpdate = true,
+    this.addonAutoInstall = false,
     List<String>? blockedSites,
     this.adultOffRequestedAt,
   }) : blockedSites = blockedSites ?? [];
@@ -532,6 +536,8 @@ class HesSettings {
         'proteinTarget': proteinTarget,
         'blockAdultSites': blockAdultSites,
         'gameMaster': gameMaster,
+        'autoUpdate': autoUpdate,
+        'addonAutoInstall': addonAutoInstall,
         'blockedSites': blockedSites,
         if (adultOffRequestedAt != null) 'adultOffRequestedAt': adultOffRequestedAt,
       };
@@ -548,6 +554,8 @@ class HesSettings {
         proteinTarget: (j['proteinTarget'] as num?)?.toInt() ?? 150,
         blockAdultSites: j['blockAdultSites'] != false,
         gameMaster: j['gameMaster'] != false,
+        autoUpdate: j['autoUpdate'] != false,
+        addonAutoInstall: j['addonAutoInstall'] == true,
         blockedSites: ((j['blockedSites'] as List?) ?? const []).map((x) => '$x').toList(),
         adultOffRequestedAt: (j['adultOffRequestedAt'] as num?)?.toInt(),
       );
@@ -580,6 +588,9 @@ class HesState {
   int gmLastRun; // when the Game Master last reviewed the player (epoch ms)
   String apiSentThrough; // HES API telemetry: last finished day sent (app time, unlocks)
   String apiSleepThrough; // HES API telemetry: last night's sleep sent
+  int updateCheckedAt; // last GitHub update check (epoch ms)
+  int updateNotified; // newest build the player was told about
+  List<Map<String, dynamic>> addonSuggestions; // addons the System designed and is waiting to be allowed to install
   HesSettings settings;
 
   HesState({
@@ -607,8 +618,12 @@ class HesState {
     this.gmLastRun = 0,
     this.apiSentThrough = '',
     this.apiSleepThrough = '',
+    this.updateCheckedAt = 0,
+    this.updateNotified = 0,
+    List<Map<String, dynamic>>? addonSuggestions,
     required this.settings,
-  }) : facts = facts ?? [];
+  })  : facts = facts ?? [],
+        addonSuggestions = addonSuggestions ?? [];
 
   Map<String, dynamic> toJson() => {
         'schema': schema,
@@ -636,6 +651,9 @@ class HesState {
         'gmLastRun': gmLastRun,
         'apiSentThrough': apiSentThrough,
         'apiSleepThrough': apiSleepThrough,
+        'updateCheckedAt': updateCheckedAt,
+        'updateNotified': updateNotified,
+        'addonSuggestions': addonSuggestions,
         'settings': settings.toJson(),
       };
 
@@ -669,6 +687,9 @@ class HesState {
       gmLastRun: (j['gmLastRun'] as num?)?.toInt() ?? 0,
       apiSentThrough: '${j['apiSentThrough'] ?? ''}',
       apiSleepThrough: '${j['apiSleepThrough'] ?? ''}',
+      updateCheckedAt: (j['updateCheckedAt'] as num?)?.toInt() ?? 0,
+      updateNotified: (j['updateNotified'] as num?)?.toInt() ?? 0,
+      addonSuggestions: [for (final x in (j['addonSuggestions'] as List? ?? const [])) if (x is Map) x.cast<String, dynamic>()],
       settings: HesSettings.fromJson(((j['settings'] as Map?) ?? const {}).cast<String, dynamic>()),
     );
   }
