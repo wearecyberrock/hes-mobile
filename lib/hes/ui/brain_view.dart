@@ -1,0 +1,251 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+import '../../assimilis/links/chatgpt_auth.dart';
+import '../../assimilis/links/hermes_link.dart';
+import '../../assimilis/links/links_view.dart';
+import '../../services/device_info_service.dart';
+import '../../services/download_service.dart';
+import '../brain/brain_router.dart';
+import '../voice/hes_voice.dart';
+import 'hes_ui.dart';
+
+/// BRAIN: where the System thinks. Your Assimilis (any model it has: Claude, GPT, Antigravity…), a ChatGPT sign-in,
+/// an API key (optional), or the System Core that runs on the phone with no internet.
+class BrainView extends StatefulWidget {
+  const BrainView({super.key});
+  @override
+  State<BrainView> createState() => _BrainViewState();
+}
+
+class _BrainViewState extends State<BrainView> {
+  BrainSource _source = BrainSource.auto;
+  final _avail = <BrainSource, bool>{};
+  bool _coreInstalled = false;
+  String? _chatgpt;
+  String _assimilisUrl = '';
+  String _test = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final b = HesBrain.instance;
+    final src = await b.source;
+    for (final s in BrainSource.values) {
+      if (s != BrainSource.auto) _avail[s] = await b.available(s);
+    }
+    final core = await b.coreInstalled();
+    final gpt = await ChatGptAuth.instance.signedIn ? (await ChatGptAuth.instance.email ?? 'signed in') : null;
+    final url = await HermesLink.instance.url;
+    if (!mounted) return;
+    setState(() {
+      _source = src;
+      _coreInstalled = core;
+      _chatgpt = gpt;
+      _assimilisUrl = url;
+    });
+  }
+
+  static String _name(BrainSource s) => switch (s) {
+        BrainSource.auto => 'Auto (best available)',
+        BrainSource.assimilis => 'My Assimilis',
+        BrainSource.chatgpt => 'ChatGPT account',
+        BrainSource.apiKey => 'API key',
+        BrainSource.local => 'System Core (on this phone)',
+      };
+
+  static String _desc(BrainSource s) => switch (s) {
+        BrainSource.auto => 'Assimilis → ChatGPT → API key → System Core. Falls back by itself when one is offline.',
+        BrainSource.assimilis => 'Uses whatever models your Assimilis has (Claude, GPT, Antigravity, local). Easiest: pair once.',
+        BrainSource.chatgpt => 'Sign in with your ChatGPT account. No key needed.',
+        BrainSource.apiKey => 'Optional. Any OpenAI-compatible provider key.',
+        BrainSource.local => 'Private and offline. Download once.',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final ram = Get.isRegistered<DeviceInfoService>() ? Get.find<DeviceInfoService>().totalRamGB.value : 0.0;
+    final rec = CoreModel.recommended((ram * 1024).round());
+    return HesPage(
+      title: 'Brain',
+      subtitle: 'WHERE THE SYSTEM THINKS',
+      body: ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 40), children: [
+        const SysHeader('Source'),
+        for (final s in BrainSource.values)
+          RadioListTile<BrainSource>(
+            value: s,
+            groupValue: _source,
+            dense: true,
+            title: Row(children: [
+              Text(_name(s), style: AssimilisBrand.body(14)),
+              const SizedBox(width: 8),
+              if (s != BrainSource.auto)
+                Icon(_avail[s] == true ? Icons.circle : Icons.circle_outlined, size: 9, color: _avail[s] == true ? Hes.green : AssimilisBrand.faint),
+            ]),
+            subtitle: Text(_desc(s), style: AssimilisBrand.label(9)),
+            onChanged: (v) async {
+              if (v == null) return;
+              await HesBrain.instance.setSource(v);
+              setState(() => _source = v);
+            },
+          ),
+        const SysHeader('My Assimilis'),
+        SysPanel(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(_assimilisUrl.isEmpty ? 'Not paired.' : 'Paired: $_assimilisUrl', style: AssimilisBrand.body(13)),
+            const SizedBox(height: 4),
+            Text('Your Assimilis answers with the models it is signed in to (Claude, ChatGPT, Antigravity) and receives the HES data folder on schedule. Use its LAN or Tailscale address.',
+                style: AssimilisBrand.label(9)),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: FilledButton(onPressed: _pair, child: Text(_assimilisUrl.isEmpty ? 'PAIR ASSIMILIS' : 'CHANGE'))),
+              const SizedBox(width: 8),
+              if (_assimilisUrl.isNotEmpty) OutlinedButton(onPressed: _testAssimilis, child: const Text('TEST')),
+            ]),
+            if (_test.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_test, style: AssimilisBrand.label(10, color: Hes.sysSoft))),
+          ]),
+        ),
+        const SysHeader('ChatGPT account'),
+        SysPanel(
+          child: Row(children: [
+            Expanded(child: Text(_chatgpt == null ? 'Not signed in.' : 'Signed in: $_chatgpt', style: AssimilisBrand.body(13))),
+            if (_chatgpt == null)
+              FilledButton(
+                onPressed: () async {
+                  final r = await ChatGptAuth.instance.signIn();
+                  Hes.toast(r);
+                  _load();
+                },
+                child: const Text('SIGN IN'),
+              )
+            else
+              TextButton(
+                onPressed: () async {
+                  await ChatGptAuth.instance.signOut();
+                  _load();
+                },
+                child: const Text('SIGN OUT'),
+              ),
+          ]),
+        ),
+        const SysHeader('System Core (offline brain)'),
+        SysPanel(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(_coreInstalled ? 'Installed. HES thinks offline when nothing else is reachable.' : 'Not installed.', style: AssimilisBrand.body(13)),
+            if (ram > 0) Text('This phone: ${ram.toStringAsFixed(1)} GB RAM, recommended: ${rec.name}', style: AssimilisBrand.label(9)),
+            const SizedBox(height: 8),
+            for (final m in CoreModel.all)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: OutlinedButton(
+                  onPressed: () async {
+                    final r = await HesBrain.instance.installCore(m);
+                    Hes.toast(r);
+                    _load();
+                  },
+                  child: Row(children: [
+                    Expanded(child: Text('${m.name} · ${m.size}${m == rec ? '  ★' : ''}')),
+                    const Icon(Icons.download, size: 16),
+                  ]),
+                ),
+              ),
+            Obx(() {
+              final dl = Get.find<DownloadService>();
+              final active = dl.activeDownloads.values.where((d) => CoreModel.all.any((m) => m.filename == d.filename)).toList();
+              if (active.isEmpty) return const SizedBox.shrink();
+              final d = active.first;
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const SizedBox(height: 6),
+                HudBar(d.progress.value, color: Hes.sys),
+                const SizedBox(height: 3),
+                Text('${(d.progress.value * 100).toStringAsFixed(0)}% · ${d.status.value}', style: AssimilisBrand.label(9)),
+              ]);
+            }),
+          ]),
+        ),
+        const SysHeader('Voice'),
+        SysPanel(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Fish Audio gives the System its Jarvis voice. Without a key it uses your Assimilis voice, then the phone voice.', style: AssimilisBrand.label(9)),
+            const SizedBox(height: 8),
+            FilledButton(onPressed: _fish, child: const Text('SET FISH AUDIO VOICE')),
+            const SizedBox(height: 6),
+            OutlinedButton(onPressed: () => HesVoice.instance.say('System online. All functions nominal.'), child: const Text('TEST VOICE')),
+          ]),
+        ),
+        const SysHeader('Advanced', color: AssimilisBrand.faint),
+        ListTile(
+          leading: const Icon(Icons.key_outlined),
+          title: const Text('API keys & other providers'),
+          subtitle: Text('Optional. Stored only in this phone\'s secure storage.', style: AssimilisBrand.label(9)),
+          onTap: () => Get.to(() => const LinksView()),
+        ),
+      ]),
+    );
+  }
+
+  Future<void> _pair() async {
+    final url = TextEditingController(text: _assimilisUrl.isEmpty ? 'http://' : _assimilisUrl);
+    final pw = TextEditingController();
+    final ok = await Get.dialog<bool>(Theme(
+      data: Hes.theme(),
+      child: AlertDialog(
+        title: const Text('Pair Assimilis'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: url, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Address (LAN or Tailscale)', hintText: 'http://100.x.y.z:8787')),
+          const SizedBox(height: 8),
+          TextField(controller: pw, obscureText: true, decoration: const InputDecoration(labelText: 'Assimilis password')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Get.back(result: false), child: const Text('CANCEL')),
+          FilledButton(onPressed: () => Get.back(result: true), child: const Text('PAIR')),
+        ],
+      ),
+    ));
+    if (ok != true) return;
+    await HermesLink.instance.configure(url.text, pw.text);
+    await _load();
+    await _testAssimilis();
+  }
+
+  Future<void> _testAssimilis() async {
+    setState(() => _test = 'Testing…');
+    try {
+      final r = await HermesLink.instance.chat('Reply with exactly: HES link online.');
+      setState(() => _test = r.trim().isEmpty ? 'Connected.' : r.trim());
+    } catch (e) {
+      setState(() => _test = 'Failed: ${'$e'.replaceFirst('Exception: ', '')}');
+    }
+  }
+
+  Future<void> _fish() async {
+    final cfg = await HesVoice.instance.fishConfig();
+    final key = TextEditingController();
+    final ref = TextEditingController(text: cfg.reference);
+    final model = TextEditingController(text: cfg.model);
+    final ok = await Get.dialog<bool>(Theme(
+      data: Hes.theme(),
+      child: AlertDialog(
+        title: const Text('Fish Audio voice'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: key, obscureText: true, decoration: InputDecoration(labelText: 'API key', hintText: cfg.key.isEmpty ? 'not set' : 'saved (leave empty to keep)')),
+          const SizedBox(height: 8),
+          TextField(controller: ref, decoration: const InputDecoration(labelText: 'Voice reference id')),
+          const SizedBox(height: 8),
+          TextField(controller: model, decoration: const InputDecoration(labelText: 'Model')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Get.back(result: false), child: const Text('CANCEL')),
+          FilledButton(onPressed: () => Get.back(result: true), child: const Text('SAVE')),
+        ],
+      ),
+    ));
+    if (ok != true) return;
+    await HesVoice.instance.saveFish(key: key.text.trim().isEmpty ? cfg.key : key.text.trim(), reference: ref.text.trim(), model: model.text.trim());
+    Hes.toast('Voice saved.');
+  }
+}

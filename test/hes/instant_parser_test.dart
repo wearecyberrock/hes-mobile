@@ -1,0 +1,86 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hes/hes/brain/actions.dart';
+
+void main() {
+  final now = DateTime(2026, 12, 5, 9);
+  BrainAction? one(String s) {
+    final r = InstantParser.parse(s, now: now);
+    return r == null || r.actions.isEmpty ? null : r.actions.single;
+  }
+
+  test('conversation is never logged as XP', () {
+    expect(InstantParser.parse('How are you', now: now), isNull);
+    expect(InstantParser.parse('what should I do today?', now: now), isNull);
+    expect(InstantParser.parse('make me a cutting plan', now: now), isNull);
+  });
+
+  test('activity logs', () {
+    final a = one('did 50 push-ups')!;
+    expect(a.type, 'log');
+    expect(a.str('stat'), 'STR');
+    expect(one('studied 2 hours for comp2140')!.str('stat'), 'INT');
+    expect(one('40 pushups')!.str('stat'), 'STR');
+    expect(one('did skincare')!.str('stat'), 'CHA');
+  });
+
+  test('meals', () {
+    final a = one('ate chicken and rice 650 cal 45g protein')!;
+    expect(a.type, 'meal');
+    expect(a.integer('calories'), 650);
+    expect(a.integer('protein'), 45);
+    expect(a.str('label'), 'chicken and rice');
+  });
+
+  test('guard commands', () {
+    final a = one('lock tiktok')!;
+    expect(a.type, 'guard');
+    expect(a.str('app'), 'tiktok');
+    expect(a.str('mode'), 'untilQuestsDone');
+    final b = one('limit instagram to 20 minutes')!;
+    expect(b.integer('minutes'), 20);
+    expect(b.str('mode'), 'dailyLimit');
+    expect(one('unblock the youtube app')!.str('app'), 'youtube');
+  });
+
+  test('alarms', () {
+    final a = one('set an alarm for 6:30am weekdays')!;
+    expect(a.type, 'alarm');
+    expect(a.integer('hour'), 6);
+    expect(a.integer('minute'), 30);
+    expect(a.args['days'], [1, 2, 3, 4, 5]);
+    final b = one('wake me up at 7 pm')!;
+    expect(b.integer('hour'), 19);
+  });
+
+  test('calendar reminders roll to tomorrow when the time has passed', () {
+    final a = one('remind me to call mom at 8am')!;
+    expect(a.type, 'calendar');
+    expect(a.str('title'), 'call mom');
+    expect(DateTime.parse(a.str('start')), DateTime(2026, 12, 6, 8));
+    final b = one('remind me to submit lab at 5pm')!;
+    expect(DateTime.parse(b.str('start')), DateTime(2026, 12, 5, 17));
+  });
+
+  test('phone control and search', () {
+    expect(one('open spotify')!.type, 'open_app');
+    expect(one('close tiktok')!.type, 'close_app');
+    final y = one('search youtube for leg day form')!;
+    expect(y.type, 'youtube');
+    expect(y.str('query'), 'leg day form');
+    expect(one('find videos on skincare routine')!.str('query'), 'skincare routine');
+  });
+
+  test('model answers: fenced JSON, bare JSON and plain text', () {
+    Map<String, dynamic> dec(String s) => jsonDecode(s) as Map<String, dynamic>;
+    final a = BrainResult.parse('Sure!\n```json\n{"reply":"Locked.","actions":[{"type":"guard","app":"tiktok"},{"type":"nope"}]}\n```', 'local', dec);
+    expect(a.reply, 'Locked.');
+    expect(a.actions.single.type, 'guard');
+    final b = BrainResult.parse('{"actions":[{"type":"alarm","hour":6,"minute":0}]}', 'api', dec);
+    expect(b.reply, 'Done.');
+    final c = BrainResult.parse('I am doing great, focus on your quests.', 'local', dec);
+    expect(c.actions, isEmpty);
+    expect(c.reply, startsWith('I am'));
+  });
+}

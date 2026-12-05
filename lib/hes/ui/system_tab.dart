@@ -1,0 +1,698 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../../assimilis/links/hermes_link.dart';
+import '../../hub/hub_view.dart';
+import '../engine/engine.dart';
+import '../engine/models.dart';
+import '../hes_controller.dart';
+import '../native/hes_native.dart';
+import 'brain_view.dart';
+import 'guard_view.dart';
+import 'hes_ui.dart';
+import 'launcher_view.dart';
+import 'onboarding_view.dart';
+
+/// SYSTEM: everything else, in one calm list. Fog of War hides what is not unlocked yet.
+class SystemTab extends StatelessWidget {
+  const SystemTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    return Obx(() {
+      hes.rev.value;
+      final e = hes.e;
+      Widget tile(IconData i, String t, String sub, Widget Function() page, {HesFeature? f, Color color = Hes.sysSoft}) {
+        final locked = f != null && !e.unlocked(f);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: SysPanel(
+            accent: locked ? AssimilisBrand.faint : Hes.sys,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            onTap: locked ? () => Hes.toast('$t unlocks in ${e.daysUntil(f)} days.') : () => Get.to(page),
+            child: Row(children: [
+              Icon(locked ? Icons.lock_outline : i, color: locked ? AssimilisBrand.faint : color, size: 22),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(t.toUpperCase(), style: AssimilisBrand.label(12, color: locked ? AssimilisBrand.faint : AssimilisBrand.text)),
+                  Text(locked ? 'Unlocks in ${e.daysUntil(f)} days' : sub, style: AssimilisBrand.label(9)),
+                ]),
+              ),
+              const Icon(Icons.chevron_right, color: AssimilisBrand.faint),
+            ]),
+          ),
+        );
+      }
+
+      final shields = hes.state.guardRules.where((r) => r.enabled).length;
+      final alarms = hes.state.alarms.where((a) => a.enabled).length;
+      return ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 100), children: [
+        tile(Icons.shield_outlined, 'Focus Shield', '$shields app${shields == 1 ? '' : 's'} guarded · warnings, closes, Pacts', () => const GuardView(), color: Hes.red),
+        tile(Icons.alarm, 'Alarms', alarms == 0 ? 'Wake quests that ring through Do Not Disturb' : '$alarms active', () => const AlarmsView()),
+        tile(Icons.psychology_outlined, 'Brain & Voice', 'Assimilis, ChatGPT, System Core, Fish voice', () => const BrainView()),
+        tile(Icons.cloud_sync_outlined, 'Sync to Assimilis', 'Sends a dated folder of your data on schedule', () => const SyncView()),
+        tile(Icons.home_outlined, 'Home screen', 'Make HES your phone\'s home, with every app in the drawer', () => const LauncherSettingsView(), f: HesFeature.launcher),
+        tile(Icons.storefront_outlined, 'System Shop', '${hes.state.coins} coins', () => const ShopView(), f: HesFeature.shop, color: Hes.gold),
+        tile(Icons.auto_graph, 'Skills', '${hes.state.skills.length} learned · rust after 21 days', () => const SkillsView(), f: HesFeature.skills),
+        tile(Icons.extension_outlined, 'Addons', 'Trackers the Core forged for you', () => const AddonsView(), f: HesFeature.addons),
+        tile(Icons.history, 'Log', 'Everything the System recorded', () => const LogView(), f: HesFeature.analytics),
+        tile(Icons.groups_outlined, 'Shadow Army', 'PrivateLM · PocketStrike · PrivateAgent', () => const HubView(), color: Hes.purple),
+        tile(Icons.verified_user_outlined, 'Permissions', 'Phone Control, usage, alarms, calendar, battery', () => const PermissionsView()),
+        tile(Icons.tune, 'Settings', 'Profile, paths, persona, targets, Fog of War', () => const SettingsView()),
+      ]);
+    });
+  }
+}
+
+// ── Alarms ──────────────────────────────────────────────────────────────────
+
+class AlarmsView extends StatelessWidget {
+  const AlarmsView({super.key});
+  static const _days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    return HesPage(
+      title: 'Alarms',
+      subtitle: 'WAKE QUEST: RISE WITHIN 5 MIN FOR THE REWARD',
+      fab: FloatingActionButton.small(
+        backgroundColor: Hes.sys,
+        child: const Icon(Icons.add, color: Colors.black),
+        onPressed: () async {
+          final t = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 7, minute: 0));
+          if (t == null) return;
+          hes.e.addAlarm(t.hour, t.minute, label: 'Wake up');
+          hes.changed();
+          await hes.scheduleAlarms();
+          if (!await HesNative.canExactAlarm()) {
+            Hes.toast('Allow "Alarms & reminders" for HES so it rings on time.');
+            await HesNative.openExactAlarmSettings();
+          }
+        },
+      ),
+      body: Obx(() {
+        hes.rev.value;
+        final list = hes.state.alarms;
+        if (list.isEmpty) return const HudNote('No alarms. Tap + or tell the Core "wake me at 6:30 on weekdays".');
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          for (final a in list)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: SysPanel(
+                accent: a.enabled ? Hes.sys : AssimilisBrand.faint,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Text(a.timeLabel, style: AssimilisBrand.display(30, color: a.enabled ? AssimilisBrand.text : AssimilisBrand.faint)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(a.label, style: AssimilisBrand.label(11))),
+                    Switch(
+                      value: a.enabled,
+                      onChanged: (v) async {
+                        a.enabled = v;
+                        hes.changed();
+                        await hes.scheduleAlarms();
+                      },
+                    ),
+                  ]),
+                  Row(children: [
+                    for (var d = 1; d <= 7; d++)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: InkWell(
+                          onTap: () async {
+                            a.weekdays.contains(d) ? a.weekdays.remove(d) : a.weekdays.add(d);
+                            hes.changed();
+                            await hes.scheduleAlarms();
+                          },
+                          child: Container(
+                            width: 30,
+                            height: 30,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              border: Border.all(color: a.weekdays.contains(d) ? Hes.sys : AssimilisBrand.line),
+                              color: a.weekdays.contains(d) ? Hes.sys.withValues(alpha: 0.15) : null,
+                            ),
+                            child: Text(_days[d - 1], style: AssimilisBrand.label(11, color: a.weekdays.contains(d) ? Hes.sysSoft : AssimilisBrand.faint)),
+                          ),
+                        ),
+                      ),
+                    const Spacer(),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, color: AssimilisBrand.faint),
+                      onPressed: () async {
+                        await HesNative.cancelAlarm(a.id);
+                        hes.state.alarms.remove(a);
+                        hes.changed();
+                      },
+                    ),
+                  ]),
+                  Text(a.weekdays.isEmpty ? 'Once' : 'Repeats', style: AssimilisBrand.label(9)),
+                ]),
+              ),
+            ),
+        ]);
+      }),
+    );
+  }
+}
+
+// ── Sync ────────────────────────────────────────────────────────────────────
+
+class SyncView extends StatefulWidget {
+  const SyncView({super.key});
+  @override
+  State<SyncView> createState() => _SyncViewState();
+}
+
+class _SyncViewState extends State<SyncView> {
+  bool _paired = false;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    HermesLink.instance.configured.then((v) => mounted ? setState(() => _paired = v) : null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    final st = hes.state.settings;
+    return HesPage(
+      title: 'Sync',
+      subtitle: 'A DATED FOLDER FOR YOUR ASSIMILIS',
+      body: Obx(() {
+        hes.rev.value;
+        final last = hes.state.lastSnapshotAt;
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          Text(
+            'Every few hours HES writes a folder (HES/yyyy-MM-dd_HHmm) with a journal, stats, quests, meals, screen time and events, '
+            'keeps a copy on the phone, and sends it to your Assimilis workspace. If Assimilis is offline it waits and sends later. '
+            'Progress photos and the Privacy Vault never leave the phone.',
+            style: AssimilisBrand.label(10),
+          ),
+          const SizedBox(height: 12),
+          SysPanel(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(_paired ? 'Assimilis paired.' : 'Assimilis not paired: folders stay on the phone.', style: AssimilisBrand.body(13)),
+              if (!_paired) TextButton(onPressed: () => Get.to(() => const BrainView()), child: const Text('PAIR IN BRAIN')),
+              Text(last == 0 ? 'No snapshot yet.' : 'Last snapshot: ${DateTime.fromMillisecondsSinceEpoch(last).toString().substring(0, 16)}', style: AssimilisBrand.label(10)),
+              const SizedBox(height: 10),
+              Text('SEND EVERY', style: AssimilisBrand.label(10)),
+              Wrap(spacing: 6, children: [
+                for (final h in [0, 4, 8, 12, 24])
+                  ChoiceChip(
+                    label: Text(h == 0 ? 'MANUAL' : '${h}H'),
+                    selected: st.syncEveryHours == h,
+                    onSelected: (_) {
+                      st.syncEveryHours = h;
+                      hes.changed();
+                    },
+                  ),
+              ]),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Include meal photos'),
+                subtitle: Text('Off by default', style: AssimilisBrand.label(9)),
+                value: st.shareMealPhotos,
+                onChanged: (v) {
+                  st.shareMealPhotos = v;
+                  hes.changed();
+                },
+              ),
+              const SizedBox(height: 6),
+              FilledButton(
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        setState(() => _busy = true);
+                        final r = await hes.syncNow();
+                        if (mounted) setState(() => _busy = false);
+                        Hes.toast(r);
+                      },
+                child: Text(_busy ? 'SENDING…' : 'SEND NOW'),
+              ),
+              const SizedBox(height: 6),
+              OutlinedButton(
+                onPressed: () async {
+                  final f = await hes.exportZip();
+                  await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'HES export'));
+                },
+                child: const Text('EXPORT ZIP'),
+              ),
+              const SizedBox(height: 8),
+              Text(hes.syncStatus.value, style: AssimilisBrand.label(10, color: Hes.sysSoft)),
+            ]),
+          ),
+        ]);
+      }),
+    );
+  }
+}
+
+// ── Shop ────────────────────────────────────────────────────────────────────
+
+class ShopView extends StatelessWidget {
+  const ShopView({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    return HesPage(
+      title: 'System Shop',
+      body: Obx(() {
+        hes.rev.value;
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          Text('${hes.state.coins} COINS', style: AssimilisBrand.display(22, color: Hes.gold)),
+          const SizedBox(height: 4),
+          Text('Coins come from quests. Spend them on rewards you would have taken anyway, guilt-free.', style: AssimilisBrand.label(10)),
+          const SizedBox(height: 12),
+          for (final it in hes.state.shop)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: SysPanel(
+                accent: Hes.gold,
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(it.name, style: AssimilisBrand.body(14, w: FontWeight.w600)),
+                      Text(it.description, style: AssimilisBrand.label(9)),
+                      if (it.redeemed > 0) Text('Redeemed ×${it.redeemed}', style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
+                    ]),
+                  ),
+                  FilledButton(
+                    onPressed: it.id == 'shop-pass'
+                        ? () => Get.to(() => const GuardView())
+                        : () {
+                            final err = hes.e.redeem(it.id);
+                            Hes.toast(err ?? 'Redeemed: ${it.name}. Enjoy it.');
+                            hes.changed();
+                          },
+                    child: Text('${it.cost}'),
+                  ),
+                ]),
+              ),
+            ),
+          TextButton.icon(
+            onPressed: () {
+              final name = TextEditingController();
+              final cost = TextEditingController(text: '100');
+              Get.dialog(Theme(
+                data: Hes.theme(),
+                child: AlertDialog(
+                  title: const Text('New reward'),
+                  content: Column(mainAxisSize: MainAxisSize.min, children: [
+                    TextField(controller: name, decoration: const InputDecoration(labelText: 'Reward')),
+                    const SizedBox(height: 8),
+                    TextField(controller: cost, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cost (coins)')),
+                  ]),
+                  actions: [
+                    TextButton(onPressed: Get.back, child: const Text('CANCEL')),
+                    FilledButton(
+                      onPressed: () {
+                        if (name.text.trim().isEmpty) return;
+                        hes.state.shop.add(ShopItem(id: 'shop-${DateTime.now().millisecondsSinceEpoch}', name: name.text.trim(), cost: int.tryParse(cost.text) ?? 100, description: 'Custom reward'));
+                        hes.changed();
+                        Get.back();
+                      },
+                      child: const Text('ADD'),
+                    ),
+                  ],
+                ),
+              ));
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('ADD REWARD'),
+          ),
+        ]);
+      }),
+    );
+  }
+}
+
+// ── Skills ──────────────────────────────────────────────────────────────────
+
+class SkillsView extends StatelessWidget {
+  const SkillsView({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    return HesPage(
+      title: 'Skills',
+      fab: FloatingActionButton.small(
+        backgroundColor: Hes.sys,
+        child: const Icon(Icons.add, color: Colors.black),
+        onPressed: () {
+          final name = TextEditingController();
+          var stat = StatId.INT;
+          Get.dialog(Theme(
+            data: Hes.theme(),
+            child: StatefulBuilder(
+              builder: (_, set) => AlertDialog(
+                title: const Text('Learn a skill'),
+                content: Column(mainAxisSize: MainAxisSize.min, children: [
+                  TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'Skill (e.g. Spanish, Sales calls)')),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 4, children: [for (final s in StatId.values) ChoiceChip(label: Text(s.name), selected: s == stat, onSelected: (_) => set(() => stat = s))]),
+                ]),
+                actions: [
+                  TextButton(onPressed: Get.back, child: const Text('CANCEL')),
+                  FilledButton(
+                    onPressed: () {
+                      if (name.text.trim().isEmpty) return;
+                      hes.e.addSkill(name.text.trim(), stat);
+                      hes.changed();
+                      Get.back();
+                    },
+                    child: const Text('LEARN'),
+                  ),
+                ],
+              ),
+            ),
+          ));
+        },
+      ),
+      body: Obx(() {
+        hes.rev.value;
+        final e = hes.e;
+        if (hes.state.skills.isEmpty) return const HudNote('No skills yet. Skills you stop practising for 21 days turn RUSTY.');
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          for (final k in hes.state.skills)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: SysPanel(
+                accent: e.isRusty(k) ? Hes.red : Hes.statColor(k.stat),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('${k.name}  LV ${k.level}', style: AssimilisBrand.body(14, w: FontWeight.w600)),
+                      Text(e.isRusty(k) ? 'RUSTY: practise to restore' : '${k.stat.name} · last practised ${DateTime.fromMillisecondsSinceEpoch(k.lastPracticedAt).toString().substring(0, 10)}',
+                          style: AssimilisBrand.label(9, color: e.isRusty(k) ? Hes.red : AssimilisBrand.muted)),
+                    ]),
+                  ),
+                  FilledButton(
+                    onPressed: () {
+                      hes.announce(hes.e.practiceSkill(k.id));
+                      hes.changed();
+                    },
+                    child: const Text('PRACTISED'),
+                  ),
+                ]),
+              ),
+            ),
+        ]);
+      }),
+    );
+  }
+}
+
+// ── Addons ──────────────────────────────────────────────────────────────────
+
+class AddonsView extends StatelessWidget {
+  const AddonsView({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    return HesPage(
+      title: 'Addons',
+      subtitle: 'ASK THE CORE: "MAKE ME A SKINCARE TRACKER"',
+      body: Obx(() {
+        hes.rev.value;
+        final list = hes.state.addons;
+        if (list.isEmpty) return const HudNote('No addons yet. Ask the Core to forge one: a skincare routine, a sales pipeline, a reading list…');
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          for (final a in list)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: SysPanel(
+                title: '${a['name']}',
+                accent: Hes.purple,
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline, size: 18, color: AssimilisBrand.faint),
+                  onPressed: () {
+                    list.remove(a);
+                    hes.changed();
+                  },
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if ('${a['description'] ?? ''}'.isNotEmpty) Text('${a['description']}', style: AssimilisBrand.label(10)),
+                  for (final it in ((a['items'] as List?) ?? const []).whereType<Map>())
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      value: it['done'] == true,
+                      title: Text('${it['label']}', style: AssimilisBrand.body(13)),
+                      onChanged: (v) {
+                        it['done'] = v == true;
+                        if (v == true) hes.announce(hes.e.logActivity('${a['name']}: ${it['label']}', StatId.DSC, xp: 8, coins: 4, statGain: 0.05), speak: false);
+                        hes.changed();
+                      },
+                    ),
+                ]),
+              ),
+            ),
+        ]);
+      }),
+    );
+  }
+}
+
+// ── Log ─────────────────────────────────────────────────────────────────────
+
+class LogView extends StatelessWidget {
+  const LogView({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    final ev = hes.state.events.reversed.take(300).toList();
+    return HesPage(
+      title: 'Log',
+      body: ListView.builder(
+        padding: const EdgeInsets.all(12),
+        itemCount: ev.length,
+        itemBuilder: (_, i) {
+          final x = ev[i];
+          final t = DateTime.fromMillisecondsSinceEpoch(x.at);
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 86, child: Text('${t.month}/${t.day} ${hm(t.hour, t.minute)}', style: AssimilisBrand.label(9))),
+              SizedBox(width: 58, child: Text(x.kind.toUpperCase(), style: AssimilisBrand.label(9, color: Hes.sysSoft))),
+              Expanded(child: Text(x.summary, style: AssimilisBrand.body(12))),
+              if (x.xp != 0) Text(' +${x.xp}', style: AssimilisBrand.label(9, color: Hes.green)),
+            ]),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ── Permissions ─────────────────────────────────────────────────────────────
+
+class PermissionsView extends StatefulWidget {
+  const PermissionsView({super.key});
+  @override
+  State<PermissionsView> createState() => _PermissionsViewState();
+}
+
+class _PermissionsViewState extends State<PermissionsView> with WidgetsBindingObserver {
+  final _ok = <String, bool>{};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _check();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) _check();
+  }
+
+  Future<void> _check() async {
+    final m = {
+      'acc': await HesNative.accessibilityOn(),
+      'usage': await HesNative.usageAccessOn(),
+      'alarm': await HesNative.canExactAlarm(),
+      'cal': await Permission.calendarFullAccess.isGranted,
+      'notif': await Permission.notification.isGranted,
+      'mic': await Permission.microphone.isGranted,
+      'battery': await Permission.ignoreBatteryOptimizations.isGranted,
+    };
+    if (mounted) setState(() => _ok.addAll(m));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget row(String k, String title, String why, Future<void> Function() fix) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: SysPanel(
+            accent: _ok[k] == true ? Hes.green : Hes.red,
+            child: Row(children: [
+              Icon(_ok[k] == true ? Icons.check_circle : Icons.error_outline, color: _ok[k] == true ? Hes.green : Hes.red, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: AssimilisBrand.body(14, w: FontWeight.w600)),
+                  Text(why, style: AssimilisBrand.label(9)),
+                ]),
+              ),
+              if (_ok[k] != true) TextButton(onPressed: () async => fix(), child: const Text('ALLOW')),
+            ]),
+          ),
+        );
+    return HesPage(
+      title: 'Permissions',
+      body: ListView(padding: const EdgeInsets.all(14), children: [
+        row('acc', 'Phone Control', 'Accessibility: warn, close apps, do phone tasks for you', HesNative.openAccessibilitySettings),
+        row('usage', 'Usage Access', 'Count screen time per app', HesNative.openUsageAccessSettings),
+        row('alarm', 'Alarms & reminders', 'Alarms ring exactly on time', HesNative.openExactAlarmSettings),
+        row('notif', 'Notifications', 'Alarms and System notices', () async => Permission.notification.request()),
+        row('cal', 'Calendar', 'Read your day and add dungeons', () async => Permission.calendarFullAccess.request()),
+        row('mic', 'Microphone', 'Talk to the Core', () async => Permission.microphone.request()),
+        row('battery', 'No battery limits', 'Keeps the shield and alarms alive in the background', HesNative.openBatterySettings),
+        const SizedBox(height: 8),
+        Text('HES is sideloaded, so Android may hide "Phone Control" at first. If it is greyed out: Settings → Apps → HES → ⋮ → Allow restricted settings, then try again.',
+            style: AssimilisBrand.label(9)),
+      ]),
+    );
+  }
+}
+
+// ── Settings ────────────────────────────────────────────────────────────────
+
+class SettingsView extends StatelessWidget {
+  const SettingsView({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    return HesPage(
+      title: 'Settings',
+      body: Obx(() {
+        hes.rev.value;
+        final s = hes.state;
+        final st = s.settings;
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          ListTile(
+            leading: const Icon(Icons.badge_outlined),
+            title: Text(s.profile.name),
+            subtitle: Text('${s.profile.mainClass} · ${s.profile.paths.map((p) => p.label).join(', ')}', style: AssimilisBrand.label(9)),
+            trailing: const Icon(Icons.edit, size: 18),
+            onTap: () => Get.to(() => const OnboardingView(editing: true)),
+          ),
+          if (s.profile.titles.isNotEmpty) ...[
+            const SysHeader('Title'),
+            Wrap(spacing: 6, children: [
+              for (final t in s.profile.titles)
+                ChoiceChip(
+                  label: Text(t),
+                  selected: s.profile.activeTitle == t,
+                  onSelected: (_) {
+                    s.profile.activeTitle = t;
+                    hes.changed();
+                  },
+                ),
+            ]),
+          ],
+          const SysHeader('Voice'),
+          SwitchListTile(
+            title: const Text('System speaks'),
+            value: st.voiceOn,
+            onChanged: (v) {
+              st.voiceOn = v;
+              hes.changed();
+            },
+          ),
+          Wrap(spacing: 6, children: [
+            for (final p in VoicePersona.values)
+              ChoiceChip(
+                label: Text(switch (p) { VoicePersona.solo => 'SYSTEM (COLD)', VoicePersona.constellation => 'CONSTELLATION', VoicePersona.jarvis => 'JARVIS' }),
+                selected: st.persona == p,
+                onSelected: (_) {
+                  st.persona = p;
+                  hes.changed();
+                  hes.pushGuard();
+                },
+              ),
+          ]),
+          const SysHeader('Targets'),
+          _Num('Calories / day', st.caloriesTarget, (v) => st.caloriesTarget = v),
+          _Num('Protein (g) / day', st.proteinTarget, (v) => st.proteinTarget = v),
+          _Num('Evening debrief hour (0–23)', st.nightlyBriefHour, (v) => st.nightlyBriefHour = v.clamp(0, 23)),
+          const SysHeader('System'),
+          SwitchListTile(
+            title: const Text('Fog of War'),
+            subtitle: Text('Unlock the Shop, Skills, Addons and Log as your streak grows', style: AssimilisBrand.label(9)),
+            value: st.fogOfWar,
+            onChanged: (v) {
+              st.fogOfWar = v;
+              hes.changed();
+            },
+          ),
+          if (s.facts.isNotEmpty) ...[
+            const SysHeader('What the System remembers'),
+            for (final f in s.facts.toList())
+              ListTile(
+                dense: true,
+                title: Text(f, style: AssimilisBrand.body(13)),
+                trailing: IconButton(
+                  icon: const Icon(Icons.close, size: 16),
+                  onPressed: () {
+                    s.facts.remove(f);
+                    hes.changed();
+                  },
+                ),
+              ),
+          ],
+        ]);
+      }),
+    );
+  }
+}
+
+class _Num extends StatelessWidget {
+  final String label;
+  final int value;
+  final void Function(int) set;
+  const _Num(this.label, this.value, this.set);
+  @override
+  Widget build(BuildContext context) => ListTile(
+        title: Text(label),
+        trailing: Text('$value', style: AssimilisBrand.display(14, color: Hes.sysSoft)),
+        onTap: () {
+          final c = TextEditingController(text: '$value');
+          Get.dialog(Theme(
+            data: Hes.theme(),
+            child: AlertDialog(
+              title: Text(label),
+              content: TextField(controller: c, autofocus: true, keyboardType: TextInputType.number),
+              actions: [
+                FilledButton(
+                  onPressed: () {
+                    final v = int.tryParse(c.text.trim());
+                    if (v != null) {
+                      set(v);
+                      HesController.to.changed();
+                    }
+                    Get.back();
+                  },
+                  child: const Text('SAVE'),
+                ),
+              ],
+            ),
+          ));
+        },
+      );
+}

@@ -1,0 +1,266 @@
+import '../engine/models.dart';
+
+/// One thing the System should do. The instant parser and every AI brain (Assimilis, ChatGPT, API key,
+/// local GGUF) produce the same JSON shape, so one executor runs them all:
+///   {"reply": "...", "actions": [{"type": "log", ...}, ...]}
+class BrainAction {
+  final String type;
+  final Map<String, dynamic> args;
+  const BrainAction(this.type, [this.args = const {}]);
+
+  String str(String k, [String d = '']) => args[k] == null ? d : '${args[k]}';
+  int integer(String k, [int d = 0]) => args[k] is num ? (args[k] as num).toInt() : int.tryParse('${args[k]}') ?? d;
+  double dbl(String k, [double d = 0]) => args[k] is num ? (args[k] as num).toDouble() : double.tryParse('${args[k]}') ?? d;
+
+  Map<String, dynamic> toJson() => {'type': type, ...args};
+  factory BrainAction.fromJson(Map<String, dynamic> j) =>
+      BrainAction('${j['type'] ?? ''}', Map.of(j)..remove('type'));
+
+  @override
+  String toString() => 'BrainAction($type, $args)';
+
+  /// Every action type the executor understands (also listed in the brain's system prompt).
+  static const types = {
+    'log', // {summary, stat, xp?, coins?, amount?}
+    'meal', // {label, calories, protein?, carbs?, fat?}
+    'quest', // {title, kind?, stat?, target?, unit?, hours?}
+    'complete_quest', // {match}
+    'daily', // {title, stat, target?, unit?}  adds a permanent daily
+    'guard', // {app, minutes?, mode?}  watch an app with the warning ladder
+    'unguard', // {app}
+    'alarm', // {hour, minute, days?, label?}
+    'calendar', // {title, start (ISO), minutes?}
+    'open_app', // {app}
+    'close_app', // {app}
+    'phone_task', // {goal}  hands a multi-step job to the phone agent
+    'youtube', // {query}
+    'web_search', // {query}
+    'remember', // {fact}
+    'addon', // {name, domain, description, widgets:[...]}
+  };
+}
+
+class BrainResult {
+  final String reply;
+  final List<BrainAction> actions;
+  final String source; // instant | assimilis | chatgpt | api | local | offline
+  const BrainResult(this.reply, this.actions, this.source);
+
+  static final _fence = RegExp(r'```(?:json|hes)?\s*([\s\S]*?)```');
+
+  /// Pulls `{"reply":..., "actions":[...]}` out of a model answer. Models often wrap JSON in prose or code fences,
+  /// or answer in plain text; plain text becomes a reply with no actions.
+  static BrainResult parse(String raw, String source, Map<String, dynamic> Function(String) decode) {
+    final text = raw.trim();
+    final candidates = <String>[];
+    for (final m in _fence.allMatches(text)) {
+      candidates.add(m.group(1)!.trim());
+    }
+    final first = text.indexOf('{');
+    final last = text.lastIndexOf('}');
+    if (first >= 0 && last > first) candidates.add(text.substring(first, last + 1));
+    for (final c in candidates) {
+      try {
+        final j = decode(c);
+        final actions = ((j['actions'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) => BrainAction.fromJson(m.cast<String, dynamic>()))
+            .where((a) => BrainAction.types.contains(a.type))
+            .toList();
+        var reply = '${j['reply'] ?? ''}'.trim();
+        if (reply.isEmpty) {
+          final outside = text.replaceAll(_fence, '').replaceAll(c, '').trim();
+          reply = outside.isNotEmpty ? outside : (actions.isEmpty ? '' : 'Done.');
+        }
+        return BrainResult(reply, actions, source);
+      } catch (_) {}
+    }
+    return BrainResult(text, const [], source);
+  }
+}
+
+/// Instant, model-free understanding of common commands. Returns null for anything conversational
+/// ("how are you") so it goes to the AI brain instead of being logged as XP.
+class InstantParser {
+  static const appAliases = {
+    'tiktok': 'com.zhiliaoapp.musically',
+    'tik tok': 'com.zhiliaoapp.musically',
+    'instagram': 'com.instagram.android',
+    'insta': 'com.instagram.android',
+    'ig': 'com.instagram.android',
+    'youtube': 'com.google.android.youtube',
+    'yt': 'com.google.android.youtube',
+    'twitter': 'com.twitter.android',
+    'x': 'com.twitter.android',
+    'snapchat': 'com.snapchat.android',
+    'snap': 'com.snapchat.android',
+    'facebook': 'com.facebook.katana',
+    'reddit': 'com.reddit.frontpage',
+    'netflix': 'com.netflix.mediaclient',
+    'whatsapp': 'com.whatsapp',
+    'spotify': 'com.spotify.music',
+    'chrome': 'com.android.chrome',
+    'discord': 'com.discord',
+    'twitch': 'tv.twitch.android.app',
+  };
+
+  static final _stopWords = RegExp(r'\b(the|app|please|for me|now)\b');
+
+  static String cleanApp(String raw) =>
+      raw.toLowerCase().replaceAll(_stopWords, ' ').replaceAll(RegExp(r'[^a-z0-9 .]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  static StatId? statForText(String t) {
+    final l = t.toLowerCase();
+    if (RegExp(r'push.?ups?|pull.?ups?|squats?|gym|lift|workout|worked out|train|run|ran|plank|cardio|deadlift|bench|calisthenics|sets?\b|reps?\b').hasMatch(l)) {
+      return StatId.STR;
+    }
+    if (RegExp(r'sleep|slept|nap|water|hydrat|walk|stretch|steps|meditat').hasMatch(l)) return StatId.VIT;
+    if (RegExp(r'stud|read|code|coding|program|anki|class|lecture|exam|math|assignment|course|learn|homework|revis').hasMatch(l)) {
+      return StatId.INT;
+    }
+    if (RegExp(r'skin|groom|posture|social|talked|conversation|voice|style|outfit|haircut|shower|teeth|mewing|date').hasMatch(l)) {
+      return StatId.CHA;
+    }
+    if (RegExp(r'journal|budget|money|saved|invest|spent|income|plan|reflect|sold|client|business').hasMatch(l)) return StatId.WIS;
+    if (RegExp(r'focus|no phone|deep work|screen|resisted|clean day|no social').hasMatch(l)) return StatId.DSC;
+    return null;
+  }
+
+  /// Parses times like "6", "6:30", "6.30am", "18:45", "7 pm".
+  static (int, int)? parseTime(String raw) {
+    final m = RegExp(r'(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?', caseSensitive: false).firstMatch(raw.trim());
+    if (m == null) return null;
+    var h = int.parse(m.group(1)!);
+    final min = int.tryParse(m.group(2) ?? '0') ?? 0;
+    final ap = (m.group(3) ?? '').toLowerCase().replaceAll('.', '');
+    if (ap == 'pm' && h < 12) h += 12;
+    if (ap == 'am' && h == 12) h = 0;
+    if (h > 23 || min > 59) return null;
+    return (h, min);
+  }
+
+  static List<int> parseDays(String l) {
+    if (RegExp(r'every ?day|daily|each day').hasMatch(l)) return [1, 2, 3, 4, 5, 6, 7];
+    if (RegExp(r'weekdays?|mon(day)?s? ?(to|-) ?fri').hasMatch(l)) return [1, 2, 3, 4, 5];
+    if (RegExp(r'weekends?').hasMatch(l)) return [6, 7];
+    return const [];
+  }
+
+  static BrainResult? parse(String input, {DateTime? now}) {
+    final raw = input.trim();
+    if (raw.isEmpty) return null;
+    final l = raw.toLowerCase();
+    final t = now ?? DateTime.now();
+    BrainResult r(String reply, List<BrainAction> a) => BrainResult(reply, a, 'instant');
+
+    // Alarm: "alarm 6:30", "set an alarm for 7am weekdays", "wake me up at 5:45"
+    final alarm = RegExp(r'^(?:set (?:an? )?)?(?:alarm|wake me(?: up)?)(?: (?:for|at))? (.+)$').firstMatch(l);
+    if (alarm != null) {
+      final time = parseTime(alarm.group(1)!);
+      if (time != null) {
+        final days = parseDays(l);
+        final label = RegExp(r'(?:called|label(?:ed)?|for) "?([a-z][^"]+)"?$').firstMatch(alarm.group(1)!)?.group(1);
+        return r('Alarm set for ${time.$1.toString().padLeft(2, '0')}:${time.$2.toString().padLeft(2, '0')}. Rise on time to clear your wake quest.', [
+          BrainAction('alarm', {'hour': time.$1, 'minute': time.$2, 'days': days, if (label != null) 'label': label}),
+        ]);
+      }
+    }
+
+    // Calendar / reminder: "remind me to call mom at 5pm", "add gym to my calendar tomorrow at 6"
+    final remind = RegExp(r'^(?:remind me to|add) (.+?)(?: to (?:my )?calendar)?(?: (today|tomorrow))?(?: at (.+))?$').firstMatch(l);
+    if (remind != null && (l.startsWith('remind me') || l.contains('calendar')) && remind.group(3) != null) {
+      final time = parseTime(remind.group(3)!);
+      if (time != null) {
+        var day = DateTime(t.year, t.month, t.day, time.$1, time.$2);
+        if (remind.group(2) == 'tomorrow' || (remind.group(2) == null && !day.isAfter(t))) day = day.add(const Duration(days: 1));
+        final title = raw.substring(l.indexOf(remind.group(1)!), l.indexOf(remind.group(1)!) + remind.group(1)!.length);
+        return r('Added "$title" to your calendar as a timed dungeon.', [
+          BrainAction('calendar', {'title': title, 'start': day.toIso8601String(), 'minutes': 30}),
+        ]);
+      }
+    }
+
+    // Guard: "lock tiktok", "block instagram after 20 min", "limit youtube to 30 minutes"
+    final guard = RegExp(r'^(?:lock|block|restrict|limit|shield|guard) (.+?)(?: (?:after|to|for|at) (\d+) ?(?:m|min|mins|minutes))?$').firstMatch(l);
+    if (guard != null) {
+      final app = cleanApp(guard.group(1)!);
+      final minutes = int.tryParse(guard.group(2) ?? '');
+      final immediate = l.startsWith('lock') || l.startsWith('block');
+      return r(
+          minutes != null
+              ? 'Focus Shield on ${_title(app)}: warnings start before $minutes min, then it closes.'
+              : immediate
+                  ? 'Focus Shield on ${_title(app)}: locked until your daily quests are cleared.'
+                  : 'Focus Shield on ${_title(app)}.',
+          [
+            BrainAction('guard', {
+              'app': app,
+              if (minutes != null) 'minutes': minutes,
+              'mode': minutes != null ? GuardMode.dailyLimit.name : (immediate ? GuardMode.untilQuestsDone.name : GuardMode.dailyLimit.name),
+            })
+          ]);
+    }
+    final unguard = RegExp(r'^(?:unlock|unblock|unshield|stop (?:blocking|guarding)) (.+)$').firstMatch(l);
+    if (unguard != null) {
+      final app = cleanApp(unguard.group(1)!);
+      return r('Requesting to lift the shield on ${_title(app)}.', [BrainAction('unguard', {'app': app})]);
+    }
+
+    // Phone control
+    final open = RegExp(r'^(?:open|launch|start) (.+)$').firstMatch(l);
+    if (open != null && !RegExp(r'dungeon|timer|focus').hasMatch(l)) {
+      final app = cleanApp(open.group(1)!);
+      return r('Opening ${_title(app)}.', [BrainAction('open_app', {'app': app})]);
+    }
+    final close = RegExp(r'^(?:close|kill|exit|shut) (.+)$').firstMatch(l);
+    if (close != null) {
+      final app = cleanApp(close.group(1)!);
+      return r('Closing ${_title(app)}.', [BrainAction('close_app', {'app': app})]);
+    }
+
+    // Video / web search
+    final yt = RegExp(r'^(?:search |find |look up )?(?:youtube|yt)(?: for| videos? (?:on|about|for))? (.+)$').firstMatch(l) ??
+        RegExp(r'^(?:find|search|show me) (?:a |some )?videos? (?:on|about|for) (.+)$').firstMatch(l);
+    if (yt != null) {
+      final q = yt.group(1)!.trim();
+      return r('Searching YouTube for "$q".', [BrainAction('youtube', {'query': q})]);
+    }
+    final web = RegExp(r'^(?:search|google|look up)(?: the web)?(?: for)? (.+)$').firstMatch(l);
+    if (web != null) {
+      return r('Searching the web.', [BrainAction('web_search', {'query': web.group(1)!.trim()})]);
+    }
+
+    // Meals: "ate chicken and rice 650 cal 45g protein", "breakfast 400 kcal"
+    final kcal = RegExp(r'(\d{2,4})\s*(?:kcal|cal|calories)\b').firstMatch(l);
+    if (kcal != null && RegExp(r'\b(ate|eat|had|meal|breakfast|lunch|dinner|snack|shake|drank|food)\b').hasMatch(l) || (kcal != null && l.split(' ').length <= 6)) {
+      final calories = int.parse(kcal.group(1)!);
+      int grams(String what) => int.tryParse(RegExp('(\\d{1,3})\\s*g\\s*(?:of )?$what').firstMatch(l)?.group(1) ?? '') ?? 0;
+      final protein = grams('protein');
+      final label = raw.replaceAll(RegExp(r'\d+\s*(kcal|cal|calories|g\s*(of )?(protein|carbs?|fat))', caseSensitive: false), '').replaceAll(RegExp(r'^\s*(ate|had)\s+', caseSensitive: false), '').replaceAll(RegExp(r'\s+'), ' ').trim();
+      return r('Meal logged: $calories kcal${protein > 0 ? ' · ${protein}g protein' : ''}.', [
+        BrainAction('meal', {'label': label.isEmpty ? 'Meal' : label, 'calories': calories, 'protein': protein, 'carbs': grams('carbs?'), 'fat': grams('fat')}),
+      ]);
+    }
+
+    // Activity logs: must read as a report of something done, e.g. "did 50 push-ups", "studied 2 hours", "40 pushups".
+    final reportVerb = RegExp(r'^(?:i )?(did|done|finished|completed|trained|studied|read|ran|walked|worked out|meditated|slept|journaled|coded|practiced|saved|logged|hit|skincare|showered)\b');
+    final numberFirst = RegExp(r'^(\d+(?:\.\d+)?)\s*(push.?ups?|pull.?ups?|squats?|min(?:ute)?s?|hours?|hrs?|km|miles?|pages?|reps?|steps)\b');
+    if (reportVerb.hasMatch(l) || numberFirst.hasMatch(l)) {
+      final stat = statForText(l) ?? StatId.DSC;
+      final n = double.tryParse(RegExp(r'(\d+(?:\.\d+)?)').firstMatch(l)?.group(1) ?? '') ?? 0;
+      var minutes = 0.0;
+      final hours = RegExp(r'(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)\b').firstMatch(l);
+      final mins = RegExp(r'(\d+)\s*(?:min(?:ute)?s?|m)\b').firstMatch(l);
+      if (hours != null) minutes += double.parse(hours.group(1)!) * 60;
+      if (mins != null) minutes += double.parse(mins.group(1)!);
+      final effort = minutes > 0 ? minutes / 10 : n / 10;
+      final xp = (15 + effort * 4).clamp(15, 90).round();
+      return r('Logged to ${stat.name}: "$raw".', [
+        BrainAction('log', {'summary': raw, 'stat': stat.name, 'xp': xp, 'coins': (xp / 2).round(), 'amount': minutes > 0 ? minutes : n}),
+      ]);
+    }
+    return null;
+  }
+
+  static String _title(String app) => app.isEmpty ? app : app[0].toUpperCase() + app.substring(1);
+}

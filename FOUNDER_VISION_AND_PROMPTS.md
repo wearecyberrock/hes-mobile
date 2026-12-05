@@ -14,7 +14,7 @@ Agentsar intentionally maintains **two separate Android apps**:
 
 | App | Repo | Android Package ID | Purpose |
 |---|---|---|---|
-| **HES (Human Efficiency System)** | `wearecyberrock/hes-mobile` *(this repo)* | `com.assimilis.hes` | Standalone React + Capacitor Manhwa Life OS, live VPS Assimilis Core particle face, Gemini Live voice + camera, Fish Audio Jarvis, AI-forged addons, Android phone control & Focus Shields, Assimilis text+image sync. |
+| **HES (Human Efficiency System)** | `wearecyberrock/hes-mobile` *(this repo)* | `com.assimilis.hes` | Standalone Flutter Manhwa Life OS (since v4.0.0, built on the 3MA agents' open-source code): VPS Assimilis Core face, System Core local brain or Assimilis/ChatGPT brains, Fish Audio Jarvis, AI-forged addons, full phone control & Focus Shield warning ladder, alarms, calendar, optional home-screen launcher, dated-folder sync to Assimilis. |
 | **3MA (3 Mobile Agents)** | `wearecyberrock/Assimilis-mobile` | `com.assimilis.mobile` | Clean, professional Flutter 3-agent workstation (`PrivateLM`, `PocketStrike`, `PrivateAgent`) + Shared Model Library + RAM Cluster + Local OpenAI Server + A2A/Assimilis V2 link. **No HES, no Canvas, no bloat.** |
 
 ---
@@ -97,3 +97,29 @@ Every UI decision and feature expansion in HES should stay faithful to the found
 2. **Gradle Maven Central HTTP 429 in CI:** Keep `maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }` **above** `mavenCentral()` in `android/build.gradle` so GitHub Actions APK builds never get rate-limited.
 3. **Standalone Offline-First Guarantee:** Never introduce a required remote backend to render the UI or run `hesEngine.ts`. Cloud AI (Gemini Live, Fish Audio, Assimilis VPS) must always degrade gracefully offline.
 4. **Release Pipeline:** Pushing to `main` triggers `.github/workflows/build-apk.yml`, signs the arm64 APK, and publishes a GitHub Release that the **Agentsar** website (`wearecyberrock/agentsar`) automatically serves on the HES download card.
+5. **Stack note (v4.0.0):** the React/Capacitor paths above (`src/...`) describe the old app. The Flutter equivalents are listed in `AGENTS.md`. The core canvas rule now lives in `assets/core/core.html`, and the Maven mirror lives in `android/settings.gradle.kts` and `android/build.gradle.kts`.
+
+---
+
+## 5. HES v4 Direction (Founder, Dec 2026)
+
+The founder's prompts that shaped the Flutter rebuild, kept verbatim:
+
+> *"the current HES is working good when it comes to blocking me it tictok blocker works but it need to set alarm, clender and do more and it currently need to upgrade it brain system maybe just make it come with a pre installed local AI model that can handle the work if local is needed this will allow you to hook it perfectly into the code base and also the HES helper is for you to allow it to communicate with other assimilis and also make it can use assimilis models romotly if i not using local models... it should also be able to just sign into the oaut accounts directly as an option and upgrade the UI"*
+
+> *"i just got an idea there was some apps that can change the andrio phone home UI what if assimilis does that so it looks like a future restic phone also the firsh voice update and a living core update equal qality to assimilis core if we change the home ui. simple toggle off in the top corner. the full adaptability using the ai brain to learn what you need and such main goal is looksmaxing, moneymaxing, personalitymaxing and other maxing shit.... with the current realworld class and quest system"*
+
+> *"i fully took hes out from assimilis i think what i want is hes to just be mobile while the data it collects is shared to the other assimilis . hes mobile can use the models of connected assimilis should be easly setup or the can just direct log into the main ai accounts gpt,claud or anitgravity or if none they just use a local model.... also hes should be able to control the phone fully like dose 3 agents that make up 3ma and can do anything and can use it to help make me improve myself like close tictok for me if i keep using it and etc after many warnings... its like my personal manhwa system/jarivs"*
+
+> *"i dont likw api key really but have it as a option also you said shared memmory? i was thing more off just sending a folder of all the data recording in a set time? and the other agents have the ability to search like videos and lots more hes should have there ability and all of the 3 are opensource can choose one to build on top of and change"*
+
+> *"what about and area that store the current apps? will the home screen change prevent me from findind dose app?"*
+
+**Takeaways (implemented in v4.0.0):**
+- **Brain order:** connected Assimilis (easy pairing; it serves Claude, ChatGPT and Antigravity), then a direct ChatGPT sign-in, then an API key (optional, under Advanced), then the **System Core** local model, installed with one tap and chosen by RAM. Claude and Antigravity subscriptions are reached through Assimilis, where those sign-ins already live.
+- **Data sharing is a folder, not shared memory:** a dated folder of everything recorded, on a schedule, delivered to the Assimilis workspace and kept on the phone.
+- **Phone control like 3MA's PrivateAgent**, plus a **warning ladder** that ends in closing the app.
+- **Search like the other agents:** YouTube and the web from the Core.
+- **Home screen:** the living Core, quests, stats and an app drawer with every app (search, A–Z, recent, categories). Locked apps are greyed with their coin cost. Classic mode and Exit System sit in the corner. Essentials are never locked.
+- **Maxing paths** drive the daily quests: looksmax, moneymax, personalitymax, physique, mind, discipline.
+

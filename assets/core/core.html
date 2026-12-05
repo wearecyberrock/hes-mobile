@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" data-core-theme="cyan">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>HES Core</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+  #host { position: absolute; inset: 0; overflow: hidden; }
+  #host > canvas { display: block; width: 100% !important; height: 100% !important; }
+  .core-eye { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .core-eye svg { width: 100%; height: 100%; }
+</style>
+<!-- The exact VPS Assimilis Core (Elevedenbot assimilis-core.js + assimilis-eye.js + assimilis-logo-live.js). -->
+<script src="assimilis-eye.js"></script>
+<script src="assimilis-core.js"></script>
+<script src="assimilis-logo-live.js"></script>
+</head>
+<body>
+<div id="host"></div>
+<script>
+  (function () {
+    var view = null;
+    function send(m) { try { HES.postMessage(JSON.stringify(m)); } catch (_) {} }
+    function mount() {
+      if (!window.AssimilisCore) { send({ ready: false, error: 'core script missing' }); return; }
+      view = window.AssimilisCore.mount(document.getElementById('host'), { theme: 'cyan', interactive: true, bloom: true, label: 'HES Core' });
+      view.start && view.start();
+      send({ ready: true });
+    }
+    window.hesGraph = function (g) { try { view && view.setGraph(g); } catch (e) { send({ error: String(e) }); } };
+    window.hesState = function (s) { try { view && view.setState(s); } catch (_) {} };
+    window.hesTheme = function (t) { try { view && view.setTheme(t); document.documentElement.dataset.coreTheme = t; } catch (_) {} };
+    window.hesBeat = function (l) { try { view && view.beat(l); } catch (_) {} };
+    window.hesReact = function (k, o) { try { view && view.react(k, o); } catch (_) {} };
+    window.hesPulse = function (id) { try { view && view.pulse(id); } catch (_) {} };
+    window.hesPause = function (p) { try { view && (p ? view.pause() : view.start()); } catch (_) {} };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
+  })();
+</script>
+</body>
+</html>

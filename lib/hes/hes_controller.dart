@@ -1,0 +1,506 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:get/get.dart';
+import 'package:installed_apps/app_info.dart';
+import 'package:installed_apps/installed_apps.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../assimilis/links/hermes_link.dart';
+import '../phone_agent/services/ai_service.dart';
+import '../phone_agent/services/app_launcher_service.dart';
+import '../phone_agent/services/screen_automation_service.dart';
+import '../phone_agent/services/shizuku_service.dart';
+import '../phone_agent/services/task_executor.dart';
+import 'brain/actions.dart';
+import 'brain/brain_router.dart';
+import 'engine/engine.dart';
+import 'engine/models.dart';
+import 'native/hes_native.dart';
+import 'sync/snapshot.dart';
+import 'tools/search_tools.dart';
+import 'voice/hes_voice.dart';
+
+class ChatLine {
+  final bool fromPlayer;
+  final String text;
+  final String source;
+  final DateTime at;
+  final List<VideoHit> videos;
+  final List<WebHit> links;
+  ChatLine(this.fromPlayer, this.text, {this.source = '', List<VideoHit>? videos, List<WebHit>? links})
+      : at = DateTime.now(),
+        videos = videos ?? const [],
+        links = links ?? const [];
+}
+
+/// The running System: owns the state file, runs brain actions, and keeps the Android side (guard, alarms) in step.
+class HesController extends GetxService with WidgetsBindingObserver {
+  static HesController get to => Get.find<HesController>();
+
+  late HesState state;
+  final rev = 0.obs; // bump to rebuild Obx widgets after a mutation
+  final notices = <SystemNotice>[].obs; // shown as [SYSTEM] popups, newest last
+  final chat = <ChatLine>[].obs;
+  final syncStatus = ''.obs;
+  final busy = false.obs;
+  final passes = <String, int>{}; // package -> pass valid until (epoch ms)
+  List<AppInfo> _apps = const [];
+  Timer? _saveTimer;
+  Timer? _tick;
+  File? _file;
+
+  HesEngine get e => HesEngine(state);
+
+  Future<HesController> init() async {
+    _file = File('${(await getApplicationDocumentsDirectory()).path}/hes_state.json');
+    try {
+      if (await _file!.exists()) {
+        state = HesState.fromJson(jsonDecode(await _file!.readAsString()) as Map<String, dynamic>);
+      } else {
+        state = HesEngine.newPlayer();
+      }
+    } catch (err) {
+      debugPrint('[HES] state file unreadable, keeping a copy and starting fresh: $err');
+      try {
+        await _file!.copy('${_file!.path}.broken-${DateTime.now().millisecondsSinceEpoch}');
+      } catch (_) {}
+      state = HesEngine.newPlayer();
+    }
+    WidgetsBinding.instance.addObserver(this);
+    e.rollover(); // today's board is ready before the first frame
+    unawaited(reconcile()); // native work (guard, alarms, reports) must never hold up boot: HES may be the home screen
+    _tick = Timer.periodic(const Duration(minutes: 1), (_) => _minute());
+    return this;
+  }
+
+  @override
+  void onClose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _tick?.cancel();
+    _saveTimer?.cancel();
+    super.onClose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) reconcile();
+    if (s == AppLifecycleState.paused) saveNow();
+  }
+
+  // ── Persistence ──
+
+  void changed() {
+    rev.value++;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 600), saveNow);
+  }
+
+  Future<void> saveNow() async {
+    _saveTimer?.cancel();
+    final f = _file;
+    if (f == null) return;
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(jsonEncode(state.toJson()));
+    await tmp.rename(f.path); // atomic replace: a crash never leaves half a file
+  }
+
+  // ── Notices & voice ──
+
+  void announce(Iterable<SystemNotice> list, {bool speak = true}) {
+    for (final n in list) {
+      notices.add(n);
+      if (notices.length > 6) notices.removeAt(0);
+    }
+    if (speak && state.settings.voiceOn && list.isNotEmpty) {
+      final n = list.last;
+      HesVoice.instance.say('${n.title}. ${n.body}');
+    }
+  }
+
+  void dismissNotice(SystemNotice n) => notices.remove(n);
+
+  // ── Lifecycle work ──
+
+  /// Rollover, Pact cooldowns, native guard reports, alarms, scheduled snapshot.
+  Future<void> reconcile() async {
+    final out = <SystemNotice>[];
+    out.addAll(e.rollover());
+    if (e.settlePacts().isNotEmpty) out.add(const SystemNotice('SYSTEM // GUARD', 'PACT UPDATED', 'A Pact change finished its cooldown and is now active.'));
+    for (final r in await HesNative.drainGuardReports()) {
+      out.addAll(e.ingestGuardReport(r));
+    }
+    final launch = await HesNative.takeLaunchAlarm();
+    if (launch != null) alarmRinging.value = launch;
+    changed();
+    await pushGuard();
+    await scheduleAlarms();
+    if (out.isNotEmpty) announce(out);
+    unawaited(autoSync());
+  }
+
+  final alarmRinging = Rxn<Map<String, dynamic>>();
+
+  void _minute() {
+    final before = state.lastDayKey;
+    final out = e.rollover();
+    final pacts = e.settlePacts();
+    passes.removeWhere((_, until) => until < DateTime.now().millisecondsSinceEpoch);
+    if (out.isNotEmpty || pacts.isNotEmpty || before != state.lastDayKey) {
+      changed();
+      pushGuard();
+      announce(out);
+    }
+    final h = DateTime.now().hour;
+    if (DateTime.now().minute == 0 && h == state.settings.nightlyBriefHour) briefing(evening: true);
+  }
+
+  Future<void> pushGuard() => HesNative.pushGuard(
+        rules: state.guardRules.map((r) => r.toJson()).toList(),
+        dailiesCleared: e.dailiesCleared,
+        passesUntil: Map.of(passes),
+        persona: state.settings.persona.name,
+        penaltyZone: e.inPenaltyZone,
+      );
+
+  Future<void> scheduleAlarms() async {
+    final now = DateTime.now();
+    for (final a in state.alarms) {
+      final next = a.nextFire(now);
+      if (next == null) {
+        await HesNative.cancelAlarm(a.id);
+      } else {
+        await HesNative.scheduleAlarm(id: a.id, at: next, label: a.label, weekdays: a.weekdays);
+      }
+    }
+  }
+
+  Future<void> dismissAlarm() async {
+    final a = alarmRinging.value;
+    alarmRinging.value = null;
+    await HesNative.stopRinging();
+    if (a == null) return;
+    final at = DateTime.fromMillisecondsSinceEpoch((a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch);
+    announce(e.alarmDismissed('${a['id']}', lateBy: DateTime.now().difference(at)));
+    changed();
+    await scheduleAlarms();
+    await briefing();
+  }
+
+  /// Morning briefing (after an alarm) or evening debrief.
+  Future<void> briefing({bool evening = false}) async {
+    final open = e.todaysDailies.where((q) => !q.completed).toList();
+    final cal = await HesNative.calendarEvents(days: 1);
+    final buf = StringBuffer();
+    if (evening) {
+      buf.write('Evening debrief. ');
+      buf.write(open.isEmpty ? 'All daily quests cleared. Streak ${state.streak + 1} is safe. ' : '${open.length} daily quest${open.length == 1 ? '' : 's'} still open: ${open.map((q) => q.title).take(3).join(', ')}. You have until 4 AM. ');
+    } else {
+      buf.write('Good morning, ${state.profile.name}. Level ${e.level.level}, rank ${e.rank}. ');
+      if (e.inPenaltyZone) buf.write('You are in the Penalty Zone. Clear the recovery quest first. ');
+      buf.write('Today: ${open.map((q) => q.title).take(4).join('; ')}. ');
+      if (cal.isNotEmpty) buf.write('Dungeons on your calendar: ${cal.take(3).map((c) => c['title']).join(', ')}. ');
+    }
+    final text = buf.toString();
+    chat.add(ChatLine(false, text, source: 'briefing'));
+    if (state.settings.voiceOn) await HesVoice.instance.say(text);
+  }
+
+  // ── Talking to the System ──
+
+  Future<void> send(String text, {String? imagePath}) async {
+    final t = text.trim();
+    if (t.isEmpty && imagePath == null) return;
+    chat.add(ChatLine(true, imagePath != null ? '📷 ${t.isEmpty ? 'Scan this' : t}' : t));
+    busy.value = true;
+    try {
+      final history = chat.reversed.skip(1).take(8).toList().reversed.map((c) => {'role': c.fromPlayer ? 'user' : 'assistant', 'content': c.text}).toList();
+      final r = await HesBrain.instance.think(t, e, history: history, imagePath: imagePath);
+      final results = <String>[];
+      final videos = <VideoHit>[];
+      final links = <WebHit>[];
+      for (final a in r.actions) {
+        final res = await run(a, imagePath: imagePath, videos: videos, links: links);
+        if (res != null && res.isNotEmpty) results.add(res);
+      }
+      final reply = [if (r.reply.isNotEmpty) r.reply, ...results.where((x) => !r.reply.contains(x))].join('\n');
+      chat.add(ChatLine(false, reply.isEmpty ? 'Done.' : reply, source: r.source, videos: videos, links: links));
+      if (state.settings.voiceOn && r.reply.isNotEmpty) unawaited(HesVoice.instance.say(r.reply));
+      changed();
+      await pushGuard();
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  // ── Executing actions ──
+
+  Future<List<AppInfo>> apps() async {
+    if (_apps.isEmpty && Platform.isAndroid) {
+      try {
+        _apps = await InstalledApps.getInstalledApps(excludeSystemApps: false, withIcon: true);
+        _apps = _apps.where((a) => a.isLaunchableApp).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      } catch (_) {}
+    }
+    return _apps;
+  }
+
+  void refreshApps() => _apps = const [];
+
+  /// App name ("tiktok", "spotify") → package, using known aliases then the installed app list.
+  Future<({String package, String label})?> resolveApp(String name) async {
+    final n = InstantParser.cleanApp(name);
+    if (n.contains('.') && !n.contains(' ')) return (package: n, label: n);
+    final alias = InstantParser.appAliases[n];
+    final list = await apps();
+    if (alias != null) {
+      final hit = list.where((a) => a.packageName == alias).firstOrNull;
+      return (package: alias, label: hit?.name ?? _title(n));
+    }
+    final exact = list.where((a) => a.name.toLowerCase() == n).firstOrNull ?? list.where((a) => a.name.toLowerCase().startsWith(n)).firstOrNull ?? list.where((a) => a.name.toLowerCase().contains(n)).firstOrNull;
+    return exact == null ? null : (package: exact.packageName, label: exact.name);
+  }
+
+  static String _title(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+  /// Runs one action. Returns a short result line for the chat (or null).
+  Future<String?> run(BrainAction a, {String? imagePath, List<VideoHit>? videos, List<WebHit>? links}) async {
+    final eng = e;
+    switch (a.type) {
+      case 'log':
+        announce(eng.logActivity(a.str('summary', 'Activity'), statFrom(a.str('stat'), InstantParser.statForText(a.str('summary')) ?? StatId.DSC),
+            xp: a.integer('xp', 20).clamp(0, 150), coins: a.integer('coins', 10).clamp(0, 80), amount: a.dbl('amount')));
+        return null;
+      case 'meal':
+        announce(eng.logMeal(a.str('label', 'Meal'), a.integer('calories').clamp(0, 5000), protein: a.integer('protein'), carbs: a.integer('carbs'), fat: a.integer('fat'), photoPath: imagePath), speak: false);
+        final m = eng.mealsToday();
+        return 'Today: ${m.calories}/${state.settings.caloriesTarget} kcal · ${m.protein}/${state.settings.proteinTarget} g protein';
+      case 'quest':
+        final hours = a.integer('hours');
+        final q = eng.addQuest(
+          title: a.str('title', 'Quest'),
+          kind: questKindFrom(a.str('kind', 'side')),
+          stat: statFrom(a.str('stat')),
+          target: a.dbl('target', 1),
+          unit: a.str('unit', 'done'),
+          expiresIn: hours > 0 ? Duration(hours: hours) : null,
+          source: 'ai',
+        );
+        announce([SystemNotice('SYSTEM // NEW QUEST', q.title.toUpperCase(), '${q.kind.name.toUpperCase()} · +${q.xp} XP · +${q.coins} coins', q.kind == QuestKind.urgent ? NoticeLevel.urgent : NoticeLevel.info)], speak: false);
+        return null;
+      case 'complete_quest':
+        final m = a.str('match').toLowerCase();
+        final q = state.quests.where((q) => !q.completed && q.title.toLowerCase().contains(m)).firstOrNull;
+        if (q == null) return 'No open quest matches "$m".';
+        announce(eng.completeQuest(q.id));
+        return null;
+      case 'daily':
+        state.dailies.add(DailyTemplate(id: 'd-ai-${DateTime.now().millisecondsSinceEpoch}', title: a.str('title', 'Daily'), stat: statFrom(a.str('stat')), target: a.dbl('target', 1), unit: a.str('unit', 'done')));
+        eng.event('quest', 'New daily quest from tomorrow: ${a.str('title')}');
+        return 'Added to your daily quests from tomorrow.';
+      case 'guard':
+        final app = await resolveApp(a.str('app'));
+        if (app == null) return 'I could not find "${a.str('app')}" on this phone.';
+        if (essential(app.package)) return '${app.label} is essential (calls, messages, camera, settings). The System never blocks it.';
+        final mode = guardModeFrom(a.str('mode', 'dailyLimit'));
+        var rule = state.guardRules.where((r) => r.packageName == app.package).firstOrNull;
+        if (rule == null) {
+          rule = GuardRule(id: 'rule-${DateTime.now().millisecondsSinceEpoch}', packageName: app.package, label: app.label, mode: mode, dailyLimitMin: a.integer('minutes', 20));
+          state.guardRules.add(rule);
+        } else {
+          eng.updateGuardRule(rule, enabled: true, mode: mode, dailyLimitMin: a.args['minutes'] == null ? null : a.integer('minutes'));
+        }
+        eng.event('guard', 'Focus Shield on ${app.label} (${rule.mode.name}${rule.mode == GuardMode.dailyLimit ? ' ${rule.dailyLimitMin} min' : ''})');
+        final ok = await HesNative.accessibilityOn();
+        return ok ? null : 'Turn on HES Phone Control (Accessibility) so the shield can act: System → Permissions.';
+      case 'unguard':
+        final app = await resolveApp(a.str('app'));
+        final rule = state.guardRules.where((r) => app != null && r.packageName == app.package).firstOrNull;
+        if (rule == null) return 'That app is not shielded.';
+        return eng.updateGuardRule(rule, enabled: false) ?? 'Shield lifted from ${rule.label}.';
+      case 'alarm':
+        final days = ((a.args['days'] as List?) ?? const []).map((d) => (d as num).toInt()).where((d) => d >= 1 && d <= 7).toList();
+        final al = eng.addAlarm(a.integer('hour', 7).clamp(0, 23), a.integer('minute').clamp(0, 59), weekdays: days, label: a.str('label', 'Wake up'));
+        await scheduleAlarms();
+        if (!await HesNative.canExactAlarm()) return 'Allow "Alarms & reminders" for HES so it rings on time: System → Permissions.';
+        final next = al.nextFire(DateTime.now());
+        return next == null ? null : 'Rings ${_when(next)}.';
+      case 'calendar':
+        final start = DateTime.tryParse(a.str('start'));
+        if (start == null) return 'I need a time for that event.';
+        final err = await HesNative.addCalendarEvent(title: a.str('title', 'HES'), start: start, minutes: a.integer('minutes', 30), description: 'Added by HES');
+        if (err != null) return 'Calendar: $err';
+        eng.event('quest', 'Calendar dungeon: ${a.str('title')} ${_when(start)}');
+        if (start.difference(DateTime.now()).inHours < 36) {
+          eng.addQuest(title: a.str('title'), kind: QuestKind.dungeon, stat: InstantParser.statForText(a.str('title')) ?? StatId.DSC, source: 'calendar', expiresIn: start.add(Duration(minutes: a.integer('minutes', 30) + 120)).difference(DateTime.now()));
+        }
+        return null;
+      case 'open_app':
+        final app = await resolveApp(a.str('app'));
+        if (app == null) return 'I could not find "${a.str('app')}".';
+        final rule = state.guardRules.where((r) => r.enabled && r.packageName == app.package).firstOrNull;
+        if (rule != null && !_passActive(app.package) && (rule.mode == GuardMode.always || (rule.mode == GuardMode.untilQuestsDone && !eng.dailiesCleared))) {
+          return '${app.label} is shielded. Clear your dailies or buy a pass in Guard.';
+        }
+        await InstalledApps.startApp(app.package);
+        return null;
+      case 'close_app':
+        final app = await resolveApp(a.str('app'));
+        if (app == null) return 'I could not find "${a.str('app')}".';
+        final ok = await HesNative.closeApp(app.package);
+        return ok ? null : 'Turn on HES Phone Control (Accessibility) so I can close apps.';
+      case 'phone_task':
+        return _phoneTask(a.str('goal'));
+      case 'youtube':
+        try {
+          videos?.addAll(await SearchTools.youtube(a.str('query')));
+          return videos == null || videos.isEmpty ? 'No videos found.' : null;
+        } catch (_) {
+          await launchUrl(Uri.https('www.youtube.com', '/results', {'search_query': a.str('query')}), mode: LaunchMode.externalApplication);
+          return null;
+        }
+      case 'web_search':
+        try {
+          links?.addAll(await SearchTools.web(a.str('query')));
+          return links == null || links.isEmpty ? 'No results.' : null;
+        } catch (err) {
+          return 'Search failed: $err';
+        }
+      case 'remember':
+        final f = a.str('fact').trim();
+        if (f.isNotEmpty && !state.facts.contains(f)) state.facts.add(f);
+        return null;
+      case 'addon':
+        final items = ((a.args['items'] as List?) ?? const []).map((i) => {'label': '$i', 'done': false}).toList();
+        state.addons.insert(0, {
+          'id': 'addon-${DateTime.now().millisecondsSinceEpoch}',
+          'name': a.str('name', 'Custom Addon'),
+          'domain': a.str('domain', 'custom'),
+          'description': a.str('description'),
+          'items': items,
+          'createdAt': DateTime.now().millisecondsSinceEpoch,
+        });
+        eng.event('system', 'Addon installed: ${a.str('name')}');
+        announce([SystemNotice('SYSTEM // EVOLUTION', 'NEW ADDON INSTALLED', a.str('name'), NoticeLevel.gold)]);
+        return null;
+    }
+    return null;
+  }
+
+  /// Apps the System never shields or hides: calling, messaging, camera, settings, clock, emergency.
+  static bool essential(String pkg) {
+    const exact = {'com.android.settings', 'com.google.android.dialer', 'com.android.dialer', 'com.android.phone', 'com.android.contacts', 'com.google.android.contacts', 'com.google.android.apps.messaging', 'com.android.mms', 'com.samsung.android.messaging', 'com.android.camera', 'com.android.camera2', 'com.google.android.GoogleCamera', 'com.sec.android.app.camera', 'com.google.android.deskclock', 'com.android.deskclock', 'com.android.emergency', 'com.samsung.android.dialer', 'com.samsung.android.app.contacts', 'com.assimilis.hes'};
+    if (exact.contains(pkg)) return true;
+    final p = pkg.toLowerCase();
+    return p.contains('dialer') || p.contains('.camera') || p.contains('emergency') || p.contains('messaging') || p.endsWith('.mms') || p.contains('incallui') || p.contains('contacts') || p.contains('deskclock') || p.contains('settings') || p == 'com.android.phone';
+  }
+
+  /// Whether the home screen shows a shielded app as locked right now (and why).
+  String? lockReason(String pkg, int usedMin) {
+    final r = state.guardRules.where((r) => r.enabled && r.packageName == pkg).firstOrNull;
+    if (r == null || _passActive(pkg) || essential(pkg)) return null;
+    final eng = e;
+    switch (r.mode) {
+      case GuardMode.always:
+        return 'Shielded';
+      case GuardMode.untilQuestsDone:
+        return eng.dailiesCleared ? null : 'Clear your dailies';
+      case GuardMode.bedtime:
+        final now = DateTime.now();
+        int m(String hm) {
+          final p = hm.split(':');
+          return (int.tryParse(p[0]) ?? 0) * 60 + (int.tryParse(p.length > 1 ? p[1] : '0') ?? 0);
+        }
+        final t = now.hour * 60 + now.minute, a = m(r.bedtimeStart), b = m(r.bedtimeEnd);
+        final inside = a <= b ? (t >= a && t < b) : (t >= a || t < b);
+        return inside ? 'Bedtime' : null;
+      case GuardMode.dailyLimit:
+        final limit = eng.inPenaltyZone ? r.dailyLimitMin ~/ 2 : r.dailyLimitMin;
+        return usedMin >= limit ? 'Limit reached' : null;
+    }
+  }
+
+  bool _passActive(String pkg) => (passes[pkg] ?? 0) > DateTime.now().millisecondsSinceEpoch;
+
+  String? buyPass(GuardRule r) {
+    final err = e.buyGuardPass(r);
+    if (err == null) {
+      passes[r.packageName] = DateTime.now().add(const Duration(minutes: 15)).millisecondsSinceEpoch;
+      changed();
+      pushGuard();
+    }
+    return err;
+  }
+
+  static String _when(DateTime t) {
+    final now = DateTime.now();
+    final day = DateTime(t.year, t.month, t.day).difference(DateTime(now.year, now.month, now.day)).inDays;
+    final hm = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    return day == 0 ? 'today at $hm' : day == 1 ? 'tomorrow at $hm' : 'on ${t.day}/${t.month} at $hm';
+  }
+
+  Future<String> _phoneTask(String goal) async {
+    if (goal.isEmpty) return 'What should I do on the phone?';
+    if (!await HesNative.accessibilityOn()) return 'Turn on HES Phone Control (Accessibility) first: System → Permissions.';
+    final ai = AiService();
+    await ai.init();
+    final ex = TaskExecutor(
+      aiService: ai,
+      screenService: ScreenAutomationService(),
+      appLauncher: AppLauncherService(),
+      shizukuService: ShizukuService(),
+      onProgress: (m) => syncStatus.value = m,
+    );
+    e.event('system', 'Phone task: $goal');
+    return ex.executeTask(goal);
+  }
+
+  // ── Snapshot sync ──
+
+  Future<void> autoSync() async {
+    final every = state.settings.syncEveryHours;
+    if (every <= 0 || !await HermesLink.instance.configured) return;
+    if (DateTime.now().millisecondsSinceEpoch - state.lastSnapshotAt < every * 3600000) return;
+    await syncNow(quiet: true);
+  }
+
+  /// Builds today's folder, keeps a copy on the phone, then delivers every undelivered folder to Assimilis.
+  Future<String> syncNow({bool quiet = false}) async {
+    try {
+      final usage = await HesNative.usageToday();
+      final labels = {for (final a in await apps()) a.packageName: a.name};
+      final snap = HesSnapshot.build(e, since: state.lastSnapshotAt, screenMinutes: usage, appLabels: labels);
+      await snap.addPhotos(state, since: state.lastSnapshotAt);
+      await snap.saveLocally();
+      state.lastSnapshotAt = DateTime.now().millisecondsSinceEpoch;
+      e.event('sync', 'Snapshot ${snap.folder} saved');
+      changed();
+      if (!await HermesLink.instance.configured) {
+        return syncStatus.value = 'Saved ${snap.folder} on the phone. Pair your Assimilis to send it.';
+      }
+      var sent = 0;
+      for (final d in await HesSnapshot.pending()) {
+        final s = await HesSnapshot.load(d);
+        await s.sendToAssimilis();
+        await HesSnapshot.markSent(d.path);
+        sent++;
+      }
+      return syncStatus.value = 'Sent $sent folder${sent == 1 ? '' : 's'} to Assimilis (workspace/HES).';
+    } catch (err) {
+      final msg = 'Kept on the phone; will retry: ${'$err'.replaceFirst('Exception: ', '')}';
+      if (!quiet) debugPrint('[HES sync] $err');
+      return syncStatus.value = msg;
+    }
+  }
+
+  Future<File> exportZip() async {
+    final snap = HesSnapshot.build(e, since: 0, screenMinutes: await HesNative.usageToday());
+    final f = File('${(await getTemporaryDirectory()).path}/hes-${HesSnapshot.stamp(DateTime.now())}.zip');
+    await f.writeAsBytes(snap.zip());
+    return f;
+  }
+}

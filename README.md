@@ -1,25 +1,35 @@
 # HES (Human Efficiency System)
 
-> **Working on HES as an AI agent or contributor?** Read [**`FOUNDER_VISION_AND_PROMPTS.md`**](./FOUNDER_VISION_AND_PROMPTS.md) and [**`AGENTS.md`**](./AGENTS.md) first for the founder's original prompts, Manhwa `[ SYSTEM ]` GUI design spec, and architectural guardrails.
+> **Working on HES as an AI agent or contributor?** Read [`FOUNDER_VISION_AND_PROMPTS.md`](./FOUNDER_VISION_AND_PROMPTS.md) and [`AGENTS.md`](./AGENTS.md) first.
 
-100% standalone, offline-first **Human Efficiency System** Android app built with **React + Vite + Tailwind + Framer Motion + Capacitor + Native Android Accessibility/Overlay Services**, powered by the **VPS Assimilis Core + 1,200-particle murmuration face**.
+HES is a manhwa-style `[ SYSTEM ]` for real life, running as a standalone Android app (`com.assimilis.hes`). It turns your days into quests, levels you up for doing them, warns you when you drift, and can act on your phone for you. Its face is the exact VPS Assimilis Core. Everything runs on the phone. If you pair your Assimilis, HES can use its models and sends it a dated folder of everything it recorded.
 
-- **App Name & Package:** `HES` (`com.assimilis.hes`) — separate from **3MA (3 Mobile Agents)** (`wearecyberrock/Assimilis-mobile`, `com.assimilis.mobile`).
-- **Zero Webserver Dependency:** Entire React Manhwa HUD and deterministic HES engine run locally inside the APK.
-- **VPS Core & Particle Face:** Bundles `assimilis-core.js`, `assimilis-eye.js`, and `assimilis-logo-live.js` directly from `Elevedenbot`, reacting to listening/thinking/speaking states, quest clears, level-ups, and urgent alerts.
-- **Modular AI-Editable Addons:** Built-in Gym Split, Calorie/Macro Watch, Deep Work Dungeon, and Skincare/Looksmaxing addons — plus an **AI Addon Forge** where the brain creates and mounts new JSON addons live to adapt and evolve with the user.
-- **Real-Time Voice & Live Camera:** Sub-second **Gemini Live** real-time voice + live camera scanning (point at food for instant calories/macros + tool calling), **Fish Audio Jarvis (`s3-pro` + `reference_id`)** with 3 switchable voice personalities (Solo Leveling, ORV Constellation, Jarvis Tactical Coach), native Android `SpeechRecognizer`, and `AudioManager` audio-focus ducking.
-- **Full Native Android Phone Control & Restrictions:**
-  - `HesPhoneControlService` (`AccessibilityService`): UI-tree inspection, tap, swipe, click text, input text, app launch, HOME/BACK/RECENTS, and live foreground app monitoring.
-  - `SystemOverlayManager` (`SYSTEM_ALERT_WINDOW`): Native floating Manhwa `[ SYSTEM ]` lock windows rendered over distracting apps (Instagram, TikTok, YouTube) until Daily Quests are cleared.
-  - `UsageStatsManager` passive screen-time tracking + On-Device Privacy Vault (progress photos stay strictly local).
-- **Assimilis Sharing:** Pushes structured JSON + Obsidian Markdown (`HES_STATE.md`) + compressed WebP/JPEG meal images to Assimilis VPS/Desktop on demand, plus exports `.ics`, Anki `.csv`, `.md`, and `.json`.
+## What it does
 
-## Build & Test
+| | |
+|---|---|
+| **Status** | Level, rank (E → Monarch), the six stats (VIT STR INT WIS CHA DSC), AP to spend, coins, streak, momentum, today's calories and protein, and screen time. |
+| **Quests** | 3–5 daily quests built from your maxing paths (looksmax, moneymax, personalitymax, physique, mind, discipline), issued at 04:00. Also urgent, boss, dungeon (calendar), side, hidden and recovery quests. Missing dailies puts you in the Penalty Zone. |
+| **Core** | Talk, type or scan with the camera. The System answers, then acts: logs workouts and meals, makes quests, shields apps, sets alarms, adds calendar events, opens or closes apps, runs phone tasks, and searches YouTube and the web. |
+| **Focus Shield** | Per-app rules: daily limit, until your dailies are done, bedtime or always. The warning ladder goes NOTICE at 50%, then VOICE at 80%, then DEBUFF at 100% (2-minute grace), then CLOSE, then LOCKOUT. **Pacts** lock a rule: loosening it waits 10 minutes. 15-minute passes cost coins. Phone, messages, camera and settings can never be shielded. |
+| **Alarms** | Exact alarms that ring through Do Not Disturb, on a full-screen wake quest. They survive reboots. |
+| **Home screen** | Optional launcher: the living Core, today's quests and your stats, plus a drawer with every app (search, A–Z, recent and most used, categories). Shielded apps show greyed with their unlock cost. Classic mode or **Exit System** are in the corner menu. |
+| **Brain** | The source is Auto, My Assimilis (any model it has: Claude, ChatGPT, Antigravity…), a ChatGPT sign-in, an API key (optional), or the **System Core**: Qwen2.5 3B or LFM2.5 1.2B running offline on the phone, recommended by RAM and installed with one tap. Simple orders ("I did 50 push-ups", "wake me at 6:30") run instantly without any model. |
+| **Voice** | Fish Audio Jarvis voice (`s3-pro`), falling back to the Assimilis voice, then the phone's voice. Three personas: System, Constellation, Jarvis. |
+| **Sync** | Every N hours HES writes `HES/yyyy-MM-dd_HHmm/` (README, journal.md, stats.json, events.jsonl, quests.json, meals.csv, screen-time.csv, state.json). It keeps a copy on the phone and uploads it to your Assimilis workspace, retrying while Assimilis is offline. Meal photos are only included if you allow it. The Privacy Vault never leaves the phone. |
+| **Shadow Army** | The three open-source agents HES is built on, still available in full: PrivateLM (local models), PocketStrike (workstation tools), PrivateAgent (phone automation). |
+| **Fog of War** | The Shop and Skills unlock on day 7, Addons on day 14, and the Log on day 30, sooner if your streak gets there first. It can be turned off. |
+
+## Build
 
 ```bash
-npm install
-npm test
-npm run cap:sync
-cd android && ./gradlew assembleRelease
+flutter pub get
+flutter test test/hes
+flutter build apk --release --target-platform android-arm64
 ```
+
+CI (`.github/workflows/build-apk.yml`) runs the tests, builds the signed arm64 APK and, on `main`, publishes the GitHub Release that agentsar.com serves. The llama.cpp Vulkan backend needs a recent `glslc` in `/usr/local/bin`. If GitHub archive downloads are blocked where you build, `HES_VULKAN=false` (or `-Phes.vulkan=false`) builds the System Core CPU-only.
+
+## Permissions HES asks for
+
+Accessibility ("HES Phone Control") lets it warn, close apps and run phone tasks. It also uses Usage Access (screen time), Alarms & reminders, Notifications, Calendar and Microphone, and asks to be excluded from battery limits. HES is sideloaded, so on Android 13+ you may first need Settings → Apps → HES → ⋮ → *Allow restricted settings* before Accessibility can be turned on.

@@ -1,40 +1,46 @@
-# AGENTS.md — Instructions for AI Coding Agents Working on HES
+# AGENTS.md: instructions for AI coding agents working on HES
 
-Before making architectural, UI, or feature changes to this repository, **read [`FOUNDER_VISION_AND_PROMPTS.md`](./FOUNDER_VISION_AND_PROMPTS.md)** in full. It contains the founder's original prompts, Manhwa `[ SYSTEM ]` GUI reference specification, and product boundaries.
+Before making architectural, UI or feature changes, **read [`FOUNDER_VISION_AND_PROMPTS.md`](./FOUNDER_VISION_AND_PROMPTS.md) in full**.
 
-## Quick Orientation
+## Quick orientation
 
-- **Product:** **HES (Human Efficiency System)** — a 100% standalone, offline-first Android Life OS built by **Agentsar (RAH Holdings)**.
-- **Android Package ID:** `com.assimilis.hes` (do **not** change to `com.assimilis.mobile` — that belongs to the separate **3MA — 3 Mobile Agents** Flutter app in `wearecyberrock/Assimilis-mobile`).
-- **Stack:** React 18 + TypeScript + Vite + Tailwind + Framer Motion + Capacitor Android + Native Java services (`AccessibilityService`, `SYSTEM_ALERT_WINDOW`, `UsageStatsManager`, `SpeechRecognizer`, `AudioManager`).
+- **Product:** HES (Human Efficiency System), a standalone, offline-first Android Life OS by Agentsar (RAH Holdings).
+- **Package:** `com.assimilis.hes`. Never `com.assimilis.mobile`, which belongs to **3MA** (`wearecyberrock/Assimilis-mobile`).
+- **Stack (since v4.0.0, Dec 2026):** Flutter 3 / Dart, GetX. Built on the 3MA codebase: PrivateLM (local GGUF via llama.cpp), PocketStrike tools, PrivateAgent accessibility phone control. Native Kotlin for the guard, alarms, calendar and launcher. The old React + Capacitor app was replaced, and its sources are in git history before this change.
 
-## Key Source Map
+## Source map
 
 | Path | Responsibility |
 |---|---|
-| `src/components/VpsCoreFace.tsx` & `public/core/` | Exact VPS Assimilis Core + 1,200-particle murmuration face (`assimilis-core.js`, `assimilis-eye.js`, `assimilis-logo-live.js` from `Elevedenbot`). |
-| `src/engine/hesEngine.ts` | Rigid, deterministic core state engine (XP, Level, Stats, Quests, Bosses, System Shop, Skill Rust, Addons, Privacy Vault). Covered by Vitest (`hesEngine.test.ts`). |
-| `src/components/AddonRenderer.tsx` | Malleable AI-forged JSON addon renderer (sliders, checklists, counters, timers, trackers). |
-| `src/brain/geminiLive.ts` | Sub-second real-time Gemini Live voice + live camera vision + tool calling. |
-| `src/brain/fishAudio.ts` | Fish Audio Jarvis TTS (`s3-pro` + `reference_id`) with local `CacheStorage` audio caching & 3 voice personalities. |
-| `src/brain/brainRouter.ts` | Multi-model / Assimilis routing & AI Addon Forge prompt orchestration. |
-| `src/sync/assimilisSync.ts` | Text (JSON + Obsidian `HES_STATE.md`) + compressed image sync to Assimilis VPS/Desktop. |
-| `src/native/hesNative.ts` & `android/` | Capacitor bridge to native Android Accessibility phone control, Manhwa Focus Shield overlays, SpeechRecognizer, and AudioManager ducking. |
+| `lib/hes/engine/` | Rigid, deterministic core: `models.dart` (state, schema 4) and `engine.dart` (XP, levels, ranks, dailies at 04:00, Penalty Zone, momentum, streak titles, shop, skills and rust, meals, guard rules and Pacts, alarms, Fog of War). Pure Dart, covered by `test/hes/engine_test.dart`. |
+| `lib/hes/brain/` | `actions.dart`: the action schema the models answer in, plus `InstantParser` (common orders without a model). `brain_router.dart`: source order Assimilis → ChatGPT → API key → System Core (local GGUF), and the System Core download. |
+| `lib/hes/hes_controller.dart` | The running System: state file (atomic save), runs brain actions, keeps the native guard and alarms in step, briefings, folder sync. |
+| `lib/hes/native/hes_native.dart` ↔ `android/.../HesChannel.kt` | Method channel `com.assimilis.hes/system`. |
+| `android/.../HesGuard.kt`, `GuardLadder.kt` | Focus Shield inside `AgentAccessibilityService`: foreground tracking, minute counting, warning ladder overlays, TTS, closing apps, reports back to Dart. |
+| `android/.../HesAlarms.kt`, `BootReceiver.kt` | Exact alarms (`setAlarmClock`), full-screen insistent notification, repeat re-arm, restore after boot. |
+| `lib/hes/sync/snapshot.dart` + `HermesLink.uploadToWorkspace` | Dated folder snapshot, saved locally and uploaded to the Assimilis workspace. |
+| `lib/hes/voice/hes_voice.dart` | Fish Audio, then the Assimilis voice, then the phone voice. |
+| `lib/hes/tools/search_tools.dart` | YouTube and DuckDuckGo search without keys. |
+| `lib/hes/ui/` | Manhwa UI: `hes_shell.dart` (4 tabs, notices, alarm ring, home routing), `core_view.dart` (VPS Core in a web view: `assets/core/core.html`), tabs, Guard, Brain, System pages, `launcher_view.dart` (home screen + app drawer), onboarding. |
+| `assets/core/` | Exact VPS Core from Elevedenbot (`assimilis-core.js`, `assimilis-eye.js`, `assimilis-logo-live.js`). Do not replace it with a generic animation. |
+| `lib/phone_agent`, `lib/workstation`, `lib/hub`, rest of `lib/` | The three agents (Shadow Army). HES reuses their services; keep them working. |
 
-## Non-Negotiable Rules
+## Non-negotiable rules
 
-1. **Keep HES 100% standalone & offline-first:** Never require an external server for core app boot, UI rendering, or local tracking.
-2. **Protect the Privacy Vault:** Looksmaxing progress photos, body measurements, and private biometric vault files stay strictly local on-device. Never upload vault images to cloud LLMs.
-3. **Preserve the VPS Core face:** Do not replace `VpsCoreFace.tsx` with generic animations, and keep `.vps-core-host > canvas { width: 100% !important; height: 100% !important; }` intact so it stays centered on high-DPI Android displays.
-4. **Keep Google Maven mirror first in `android/build.gradle`:** Prevents HTTP 429 rate-limit failures on GitHub Actions runners.
-5. **Respect the HES vs. 3MA split:** HES is the Manhwa Life OS (`com.assimilis.hes`). Do not fold 3MA's multi-agent GGUF/RAM-cluster runtime into this repo.
+1. **Offline-first:** boot, UI, tracking, guard and alarms never need a server. Every cloud brain or voice degrades gracefully.
+2. **Privacy Vault stays local:** progress photos, measurements and biometrics are never uploaded. Meal photos go out only if the user turns that on.
+3. **Exact VPS Core face:** keep `assets/core/*.js` unchanged, and keep the canvas at 100% width and height in `core.html`.
+4. **Google Maven mirror first** in `android/settings.gradle.kts` and `android/build.gradle.kts` (avoids CI HTTP 429).
+5. **Essentials are never blocked:** phone, messages, contacts, camera, settings, clock and emergency (`HesController.essential` and `HesGuard.essential`). The launcher must always offer a way out (Exit System opens the home picker).
+6. **No secrets in source or APK:** keys and passwords live in `flutter_secure_storage`, entered by the user.
+7. **Brain output is untrusted:** actions go through `BrainAction` types only. Phone tasks need the user's Accessibility grant, and `SafetyGate` still applies.
+8. **The 3MA split stands for 3MA:** 3MA stays a clean 3-agent app in its own repo. HES may reuse its code (the founder chose this in Dec 2026). Changes to 3MA itself go to `Assimilis-mobile`.
 
-## Build & Verification Commands
+## Build and verification
 
 ```bash
-npm install
-npm test                    # Vitest engine tests
-npm run build               # Production Vite bundle
-npm run cap:sync            # Sync web assets + plugins into android/
-cd android && ./gradlew assembleRelease
+flutter pub get
+flutter analyze lib/hes test/hes
+flutter test test/hes          # engine, instant parser, screen smoke tests
+flutter build apk --release --target-platform android-arm64   # HES_VULKAN=false if GitHub archives are unreachable
 ```

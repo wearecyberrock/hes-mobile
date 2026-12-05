@@ -1,0 +1,11 @@
+name: sd_flutter_android
+description: "HES stand-in for the PrivateLM Stable Diffusion plugin. HES does not ship on-device image generation (it saved ~105 MB of native libraries); cloud image tools still work."
+version: 0.0.1-hes
+publish_to: 'none'
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  flutter:
+    sdk: flutter
