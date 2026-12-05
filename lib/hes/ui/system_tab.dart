@@ -9,6 +9,7 @@ import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
+import 'addon_view.dart';
 import 'brain_view.dart';
 import 'guard_view.dart';
 import 'hes_ui.dart';
@@ -401,57 +402,6 @@ class SkillsView extends StatelessWidget {
                     },
                     child: const Text('PRACTISED'),
                   ),
-                ]),
-              ),
-            ),
-        ]);
-      }),
-    );
-  }
-}
-
-// ── Addons ──────────────────────────────────────────────────────────────────
-
-class AddonsView extends StatelessWidget {
-  const AddonsView({super.key});
-  @override
-  Widget build(BuildContext context) {
-    final hes = HesController.to;
-    return HesPage(
-      title: 'Addons',
-      subtitle: 'ASK THE CORE: "MAKE ME A SKINCARE TRACKER"',
-      body: Obx(() {
-        hes.rev.value;
-        final list = hes.state.addons;
-        if (list.isEmpty) return const HudNote('No addons yet. Ask the Core to forge one: a skincare routine, a sales pipeline, a reading list…');
-        return ListView(padding: const EdgeInsets.all(14), children: [
-          for (final a in list)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: SysPanel(
-                title: '${a['name']}',
-                accent: Hes.purple,
-                trailing: IconButton(
-                  icon: const Icon(Icons.delete_outline, size: 18, color: AssimilisBrand.faint),
-                  onPressed: () {
-                    list.remove(a);
-                    hes.changed();
-                  },
-                ),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if ('${a['description'] ?? ''}'.isNotEmpty) Text('${a['description']}', style: AssimilisBrand.label(10)),
-                  for (final it in ((a['items'] as List?) ?? const []).whereType<Map>())
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      value: it['done'] == true,
-                      title: Text('${it['label']}', style: AssimilisBrand.body(13)),
-                      onChanged: (v) {
-                        it['done'] = v == true;
-                        if (v == true) hes.announce(hes.e.logActivity('${a['name']}: ${it['label']}', StatId.DSC, xp: 8, coins: 4, statGain: 0.05), speak: false);
-                        hes.changed();
-                      },
-                    ),
                 ]),
               ),
             ),

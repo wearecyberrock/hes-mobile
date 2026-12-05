@@ -10,7 +10,22 @@ class BrainSkill {
   final String body;
   const BrainSkill(this.name, this.when, this.triggers, this.photo, this.body);
 
-  static const files = ['food_scan', 'workout', 'looksmax_scan', 'sleep_coach', 'life_review'];
+  static const files = ['food_scan', 'workout', 'looksmax_scan', 'sleep_coach', 'life_review', 'forge_addon'];
+
+  /// Each installed addon brings its own playbook: its words route messages to it ("had a coke" → Sugar Tracker).
+  static List<BrainSkill> fromAddons(List<Map<String, dynamic>> addons) => [
+        for (final a in addons)
+          if ((a['log_words'] as List?)?.isNotEmpty ?? false)
+            BrainSkill(
+              'addon: ${a['name']}',
+              'log into the ${a['name']} addon',
+              ((a['log_words'] as List).map((w) => '$w'.toLowerCase())).toList(),
+              false,
+              'This message may belong in the installed addon "${a['name']}". Log it with {"type":"track","addon":"${a['name']}","values":{...}} '
+              'using its fields: ${((a['fields'] as List?) ?? const []).whereType<Map>().map((f) => '${f['key']} (${f['kind']}${f['unit'] == null ? '' : ', ${f['unit']}'})').join(', ')}. '
+              'Estimate a value when the player does not give one, and say it was an estimate.\n${a['skill'] ?? ''}',
+            ),
+      ];
 
   /// Parses `---\nname: ...\nwhen: ...\ntriggers: a, b\nphoto: true\n---\nbody`.
   static BrainSkill parse(String text) {

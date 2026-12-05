@@ -19,6 +19,7 @@ YOUR MOVES (all optional; at most 4; the app enforces the limits shown):
 {"type":"title","title":"Early Riser","why":"..."}   grants a title and wears it; once a week at most
 {"type":"class","main":"Shadow Scholar","sub":"Night Owl","why":"..."}   once a week at most
 {"type":"remember","fact":"Sleeps badly after gaming past midnight"}   a lasting note for future reviews and chats
+{"type":"addon","name":"Caffeine Tracker","domain":"health","description":"...","fields":[{"key":"caffeine","label":"Caffeine","kind":"number","unit":"mg"}],"goal":{"field":"caffeine","op":"max","value":300,"per":"day"},"views":[{"kind":"today"},{"kind":"bars","days":7}],"log_words":["coffee","energy drink","caffeine"],"skill":"...","why":"..."}   AUTO-EVOLUTION: forge a tracker when the logs keep pointing at something HES does not measure yet (e.g. energy drinks mentioned 3 nights before bad sleep); at most one every 3 days; evolve an installed one by using its name
 Nothing to do is a fine answer: "actions": [].
 
 ANSWER: one JSON object, nothing else:

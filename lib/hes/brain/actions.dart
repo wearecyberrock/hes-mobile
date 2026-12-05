@@ -36,7 +36,8 @@ class BrainAction {
     'youtube', // {query}
     'web_search', // {query}
     'remember', // {fact}
-    'addon', // {name, domain, description, widgets:[...]}
+    'addon', // {name, domain, description, fields, goal, views, log_words, skill, html?}  creates or evolves a tracker
+    'track', // {addon, values:{field: value}, note?}  logs into an installed addon
   };
 }
 

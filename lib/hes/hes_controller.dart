@@ -19,6 +19,7 @@ import '../phone_agent/services/task_executor.dart';
 import 'brain/actions.dart';
 import 'brain/brain_router.dart';
 import 'brain/game_master.dart';
+import 'engine/addons.dart';
 import 'engine/engine.dart';
 import 'engine/models.dart';
 import 'native/hes_native.dart';
@@ -497,18 +498,21 @@ class HesController extends GetxService with WidgetsBindingObserver {
         if (f.isNotEmpty && !state.facts.contains(f)) state.facts.add(f);
         return null;
       case 'addon':
-        final items = ((a.args['items'] as List?) ?? const []).map((i) => {'label': '$i', 'done': false}).toList();
-        state.addons.insert(0, {
-          'id': 'addon-${DateTime.now().millisecondsSinceEpoch}',
-          'name': a.str('name', 'Custom Addon'),
-          'domain': a.str('domain', 'custom'),
-          'description': a.str('description'),
-          'items': items,
-          'createdAt': DateTime.now().millisecondsSinceEpoch,
-        });
-        eng.event('system', 'Addon installed: ${a.str('name')}');
-        announce([SystemNotice('SYSTEM // EVOLUTION', 'NEW ADDON INSTALLED', a.str('name'), NoticeLevel.gold)]);
-        return null;
+        try {
+          final f = Addons(eng).forge(a.args);
+          announce([SystemNotice('SYSTEM // EVOLUTION', f.created ? 'NEW ADDON INSTALLED' : 'ADDON EVOLVED', '${f.addon['name']}${f.created ? '' : ' (v${f.addon['version']})'}', NoticeLevel.gold)]);
+          return f.created ? '${f.addon['name']} is installed: System → Addons.' : '${f.addon['name']} updated.';
+        } catch (err) {
+          return '$err'.replaceFirst('Bad state: ', '');
+        }
+      case 'track':
+        final addon = Addons(eng).find(a.str('addon'));
+        if (addon == null) return 'No addon called "${a.str('addon')}". Ask me to make one.';
+        try {
+          return Addons(eng).log(addon, ((a.args['values'] as Map?) ?? const {}).cast<String, dynamic>(), note: a.str('note'));
+        } catch (err) {
+          return '$err'.replaceFirst('Invalid argument(s): ', '');
+        }
     }
     return null;
   }

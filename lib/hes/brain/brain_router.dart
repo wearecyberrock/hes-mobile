@@ -12,6 +12,7 @@ import '../../assimilis/links/hermes_link.dart';
 import '../../assimilis/links/shared_providers.dart';
 import '../../services/download_service.dart';
 import '../../services/inference_service.dart';
+import '../engine/addons.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import 'actions.dart';
@@ -125,8 +126,9 @@ Action types:
 {"type":"phone_task","goal":"multi-step job to do on the phone screen"}
 {"type":"youtube","query":"..."}  {"type":"web_search","query":"..."}
 {"type":"remember","fact":"..."}
-{"type":"addon","name":"...","domain":"gym|nutrition|study|sleep|looksmax|money|social|custom","description":"...","items":["checklist item", "..."]}
-Now (local time): ${DateTime.now().toIso8601String()}$extra''';
+{"type":"addon","name":"Sugar Tracker","domain":"nutrition","description":"...","fields":[{"key":"sugar","label":"Sugar","kind":"number","unit":"g"}],"goal":{"field":"sugar","op":"max","value":25,"per":"day"},"views":[{"kind":"today"},{"kind":"bars","field":"sugar","days":7},{"kind":"list"}],"log_words":["sugar","soda"],"skill":"how to estimate it"}  (see SKILL forge_addon)
+{"type":"track","addon":"Sugar Tracker","values":{"sugar":35},"note":"can of coke"}
+${Addons(e).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra''';
   }
 
   // ── Routing ────────────────────────────────────────────────────
@@ -146,7 +148,7 @@ Now (local time): ${DateTime.now().toIso8601String()}$extra''';
       final chosen = await source;
       final order = chosen == BrainSource.auto ? [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey, BrainSource.local] : [chosen];
       final errors = <String>[];
-      final skills = await BrainSkill.load();
+      final skills = [...await BrainSkill.load(), ...BrainSkill.fromAddons(e.s.addons)];
       final playbooks = BrainSkill.pick(skills, input, photo: imagePath != null);
       final sys = systemPrompt(e, extra: extra) + BrainSkill.section(skills, playbooks);
       if (playbooks.isNotEmpty) debugPrint('[HES brain] skills: ${playbooks.map((k) => k.name).join(', ')}');

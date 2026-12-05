@@ -13,6 +13,8 @@ import 'package:get/get.dart';
 import 'package:hes/hes/engine/engine.dart';
 import 'package:hes/hes/engine/models.dart';
 import 'package:hes/hes/hes_controller.dart';
+import 'package:hes/hes/engine/addons.dart';
+import 'package:hes/hes/ui/addon_view.dart';
 import 'package:hes/hes/ui/brain_view.dart';
 import 'package:hes/hes/ui/core_view.dart';
 import 'package:hes/hes/ui/guard_view.dart';
@@ -192,6 +194,48 @@ void main() {
   testWidgets('11 system notice', (t) {
     hes.notices.add(const SystemNotice('QUEST', 'Daily quest cleared', '50 push-ups. +30 XP, +10 coins. STR +0.2', NoticeLevel.gold));
     return shot(t, '11-notice', const HesShell());
+  });
+  Map<String, dynamic> sugar() {
+    final x = Addons(hes.e);
+    final a = x.forge({
+      'name': 'Sugar Tracker',
+      'domain': 'nutrition',
+      'description': 'Free sugar per day, aiming under 25 g',
+      'accent': 'red',
+      'fields': [
+        {'key': 'sugar', 'label': 'Sugar', 'kind': 'number', 'unit': 'g'},
+        {'key': 'source', 'label': 'From', 'kind': 'text'},
+      ],
+      'goal': {'field': 'sugar', 'op': 'max', 'value': 25, 'per': 'day'},
+      'views': [
+        {'kind': 'today'},
+        {'kind': 'bars', 'field': 'sugar', 'days': 7},
+        {'kind': 'list'},
+      ],
+      'log_words': ['sugar', 'soda', 'coke', 'candy'],
+    }).addon;
+    final now = DateTime.now();
+    a['createdAt'] = now.subtract(const Duration(days: 8)).millisecondsSinceEpoch;
+    final day = HesClock.dayStart(hes.e.today);
+    for (final (d, g, src) in [(6, 48.0, 'iced tea + donut'), (5, 31.0, 'juice'), (4, 22.0, 'cereal'), (3, 18.0, 'yogurt'), (2, 24.0, 'granola bar'), (1, 12.0, 'ketchup + bread')]) {
+      x.log(a, {'sugar': g, 'source': src}, at: day.subtract(Duration(days: d)).add(const Duration(hours: 10)));
+    }
+    x.log(a, {'sugar': 35, 'source': 'can of coke'}, at: day.add(const Duration(hours: 8)));
+    return a;
+  }
+
+  testWidgets('17 addon', (t) {
+    final a = sugar();
+    return shot(t, '17-addon', AddonView(id: '${a['id']}'));
+  });
+  testWidgets('18 addon forged in chat', (t) {
+    final a = sugar();
+    hes.chat.addAll([
+      ChatLine(true, 'i need to watch how much sugar i eat. just had a coke'),
+      ChatLine(false, 'Sugar Tracker online. That coke was about 35 g: already over today\'s 25 g ideal. Logged.', source: 'ChatGPT account', cards: [addonPanel(hes.e, a)]),
+    ]);
+    hes.notices.add(const SystemNotice('SYSTEM // EVOLUTION', 'NEW ADDON INSTALLED', 'Sugar Tracker', NoticeLevel.gold));
+    return shot(t, '18-addon-forged', const HesShell(), then: () => tab(t, 'CORE'));
   });
   testWidgets('16 game master', (t) {
     hes.notices.add(const SystemNotice('SYSTEM // GAME MASTER', 'SLEEP DEBT', 'Three short nights in a row: 5h20, 4h50, 5h10. Recovery tonight: phone down by 23:00.', NoticeLevel.urgent));

@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:hes/hes/engine/engine.dart';
 import 'package:hes/hes/engine/models.dart';
 import 'package:hes/hes/hes_controller.dart';
+import 'package:hes/hes/ui/addon_view.dart';
 import 'package:hes/hes/ui/guard_view.dart';
 import 'package:hes/hes/ui/hes_ui.dart';
 import 'package:hes/hes/ui/launcher_view.dart';

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/services.dart';
 
+import '../engine/addons.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../signals/phone_signals.dart';
@@ -34,7 +35,8 @@ class GameMaster {
   static const noticeRepeat = Duration(hours: 20);
   static const maxFacts = 60;
 
-  static const moves = {'notice', 'quest', 'stat', 'title', 'class', 'remember'};
+  static const moves = {'notice', 'quest', 'stat', 'title', 'class', 'remember', 'addon'};
+  static const addonEvery = Duration(days: 3);
 
   DateTime get _now => e.clock.now();
   int get _nowMs => _now.millisecondsSinceEpoch;
@@ -172,6 +174,22 @@ class GameMaster {
             out.notices.add(SystemNotice('SYSTEM // CLASS CHANGE', main.toUpperCase(), '${sub.isEmpty ? '' : 'Subclass: $sub. '}${why.isEmpty ? 'Your path has changed.' : why}', NoticeLevel.gold));
             out.done.add('Class: $main');
           }
+        case 'addon':
+          final name = _cut(a.str('name'), 40);
+          if (name.isEmpty) {
+            refuse = 'an addon needs a name';
+          } else if (_ledger('addon', within: addonEvery).isNotEmpty) {
+            refuse = 'an addon was already forged in the last ${addonEvery.inDays} days';
+          } else {
+            try {
+              final f = Addons(e).forge(a.args);
+              e.event('gm', 'Addon ${f.created ? 'forged' : 'evolved'}: $name${why.isEmpty ? '' : ' — $why'}', meta: {'move': 'addon', 'addon': f.addon['id']});
+              out.notices.add(SystemNotice('SYSTEM // EVOLUTION', f.created ? 'NEW ADDON INSTALLED' : 'ADDON EVOLVED', '$name${why.isEmpty ? '' : '. $why'}', NoticeLevel.gold));
+              out.done.add('Addon: $name');
+            } catch (err) {
+              refuse = '$err';
+            }
+          }
         case 'remember':
           final fact = _cut(a.str('fact'), 200);
           if (fact.isEmpty || s.facts.contains(fact)) {
@@ -215,6 +233,8 @@ class GameMaster {
       ..writeln('Today: dailies ${dailies.where((q) => q.completed).length}/${dailies.length} done${dailies.any((q) => !q.completed) ? ' (open: ${dailies.where((q) => !q.completed).map((q) => q.title).join('; ')})' : ''} · ${meals.calories}/${s.settings.caloriesTarget} kcal · ${meals.protein}/${s.settings.proteinTarget} g protein')
       ..writeln('Open quests: ${open.isEmpty ? 'none' : open.map((q) => '${q.title} [${q.kind.name}]').join('; ')}');
     if (s.facts.isNotEmpty) b.writeln('Known about the player: ${s.facts.reversed.take(10).join(' | ')}');
+    final addons = Addons(e).brief().trim();
+    if (addons.isNotEmpty) b.writeln(addons.replaceFirst(RegExp(r'\(log with[^\n]*\)'), ''));
     b
       ..writeln()
       ..writeln('SINCE YOUR LAST REVIEW:')
@@ -235,7 +255,7 @@ class GameMaster {
     final used = _ledger('quest', today: true).length;
     b
       ..writeln()
-      ..writeln('LIMITS LEFT TODAY: quests ${max(0, questsPerDay - used)} · title ${_ledger('title', within: identityEvery).isEmpty ? 'yes' : 'no'} · class ${_ledger('class', within: identityEvery).isEmpty ? 'yes' : 'no'}');
+      ..writeln('LIMITS LEFT TODAY: quests ${max(0, questsPerDay - used)} · title ${_ledger('title', within: identityEvery).isEmpty ? 'yes' : 'no'} · class ${_ledger('class', within: identityEvery).isEmpty ? 'yes' : 'no'} · addon ${_ledger('addon', within: addonEvery).isEmpty ? 'yes' : 'no'}');
     return b.toString();
   }
 

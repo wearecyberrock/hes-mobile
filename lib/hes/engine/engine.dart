@@ -107,7 +107,7 @@ class HesEngine {
   String get today => HesClock.dayKey(clock.now());
   int get daysSinceStart => clock.now().difference(DateTime.fromMillisecondsSinceEpoch(s.createdAt)).inDays;
 
-  bool unlocked(HesFeature f) => !s.settings.fogOfWar || daysSinceStart >= (featureUnlockDay[f] ?? 0) || s.bestStreak >= (featureUnlockDay[f] ?? 0);
+  bool unlocked(HesFeature f) => !s.settings.fogOfWar || (f == HesFeature.addons && s.addons.isNotEmpty) || daysSinceStart >= (featureUnlockDay[f] ?? 0) || s.bestStreak >= (featureUnlockDay[f] ?? 0);
 
   /// Days until a locked feature opens (0 when open).
   int daysUntil(HesFeature f) => unlocked(f) ? 0 : max(0, (featureUnlockDay[f] ?? 0) - daysSinceStart);
