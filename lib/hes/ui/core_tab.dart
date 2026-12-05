@@ -102,7 +102,7 @@ class _CoreTabState extends State<CoreTab> {
   @override
   Widget build(BuildContext context) {
     return Column(children: [
-      CoreView(height: 210, listening: listening, caption: 'HES CORE'),
+      CoreView(height: 290, listening: listening, caption: 'HES CORE'),
       Expanded(
         child: Obx(() {
           final lines = hes.chat;

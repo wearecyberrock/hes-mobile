@@ -2,7 +2,7 @@
 
 > **Working on HES as an AI agent or contributor?** Read [`FOUNDER_VISION_AND_PROMPTS.md`](./FOUNDER_VISION_AND_PROMPTS.md) and [`AGENTS.md`](./AGENTS.md) first.
 
-HES is a manhwa-style `[ SYSTEM ]` for real life, running as a standalone Android app (`com.assimilis.hes`). It turns your days into quests, levels you up for doing them, warns you when you drift, and can act on your phone for you. Its face is the exact VPS Assimilis Core. Everything runs on the phone. If you pair your Assimilis, HES can use its models and sends it a dated folder of everything it recorded.
+HES is a manhwa-style `[ SYSTEM ]` for real life, running as a standalone Android app (`com.assimilis.hes`). It turns your days into quests, levels you up for doing them, warns you when you drift, and can act on your phone for you. Its face is the HES HUD Core: a living holographic ring display reading **H.E.S. / ASSIMILIS**, wired to your level, XP, stats and quests. Everything runs on the phone. If you pair your Assimilis, HES can use its models and sends it a dated folder of everything it recorded.
 
 ## What it does
 
@@ -14,11 +14,25 @@ HES is a manhwa-style `[ SYSTEM ]` for real life, running as a standalone Androi
 | **Focus Shield** | Per-app rules: daily limit, until your dailies are done, bedtime or always. The warning ladder goes NOTICE at 50%, then VOICE at 80%, then DEBUFF at 100% (2-minute grace), then CLOSE, then LOCKOUT. **Pacts** lock a rule: loosening it waits 10 minutes. 15-minute passes cost coins. Phone, messages, camera and settings can never be shielded. |
 | **Alarms** | Exact alarms that ring through Do Not Disturb, on a full-screen wake quest. They survive reboots. |
 | **Home screen** | Optional launcher: the living Core, today's quests and your stats, plus a drawer with every app (search, A–Z, recent and most used, categories). Shielded apps show greyed with their unlock cost. Classic mode or **Exit System** are in the corner menu. |
-| **Brain** | The source is Auto, My Assimilis (any model it has: Claude, ChatGPT, Antigravity…), a ChatGPT sign-in, an API key (optional), or the **System Core**: Qwen2.5 3B or LFM2.5 1.2B running offline on the phone, recommended by RAM and installed with one tap. Simple orders ("I did 50 push-ups", "wake me at 6:30") run instantly without any model. |
+| **Brain** | The source is Auto, My Assimilis (any model it has: Claude, ChatGPT, Antigravity…), a ChatGPT sign-in, an API key (optional), or the **System Core**: Qwen2.5 3B or LFM2.5 1.2B running offline on the phone, picked by RAM and installed during first setup (or later with one tap). Simple orders ("I did 50 push-ups", "wake me at 6:30") run instantly without any model. |
 | **Voice** | Fish Audio Jarvis voice (`s3-pro`), falling back to the Assimilis voice, then the phone's voice. Three personas: System, Constellation, Jarvis. |
 | **Sync** | Every N hours HES writes `HES/yyyy-MM-dd_HHmm/` (README, journal.md, stats.json, events.jsonl, quests.json, meals.csv, screen-time.csv, state.json). It keeps a copy on the phone and uploads it to your Assimilis workspace, retrying while Assimilis is offline. Meal photos are only included if you allow it. The Privacy Vault never leaves the phone. |
 | **Shadow Army** | The three open-source agents HES is built on, still available in full: PrivateLM (local models), PocketStrike (workstation tools), PrivateAgent (phone automation). |
 | **Fog of War** | The Shop and Skills unlock on day 7, Addons on day 14, and the Log on day 30, sooner if your streak gets there first. It can be turned off. |
+
+## Screenshots
+
+Rendered from the app's own widgets with sample data (`flutter test test/screenshots --update-goldens`, see the file for setup). App icons in the drawer are placeholders.
+
+<p align="center"><img src="docs/screenshots/00-core.png" width="360" alt="HES HUD Core"></p>
+
+| Home screen | Status | Quests | Core |
+|---|---|---|---|
+| ![Home](docs/screenshots/01-home.png) | ![Status](docs/screenshots/02-status.png) | ![Quests](docs/screenshots/03-quests.png) | ![Core](docs/screenshots/04-core.png) |
+| **System** | **Focus Shield** | **App drawer** | **Brain** |
+| ![System](docs/screenshots/05-system.png) | ![Focus Shield](docs/screenshots/06-focus-shield.png) | ![Apps](docs/screenshots/07-app-drawer.png) | ![Brain](docs/screenshots/08-brain.png) |
+| **Alarms** | **Wake quest** | **System notice** | **Onboarding** |
+| ![Alarms](docs/screenshots/09-alarms.png) | ![Wake quest](docs/screenshots/10-alarm-ringing.png) | ![Notice](docs/screenshots/11-notice.png) | ![Onboarding](docs/screenshots/12-onboarding.png) |
 
 ## Build
 
