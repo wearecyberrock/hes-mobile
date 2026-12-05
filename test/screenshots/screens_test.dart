@@ -193,6 +193,104 @@ void main() {
     hes.notices.add(const SystemNotice('QUEST', 'Daily quest cleared', '50 push-ups. +30 XP, +10 coins. STR +0.2', NoticeLevel.gold));
     return shot(t, '11-notice', const HesShell());
   });
+  Future<void> coreChat(WidgetTester t, String name, String ask, String reply, Map<String, dynamic> card, {String source = 'ChatGPT account', double scroll = 260}) {
+    hes.chat.addAll([ChatLine(true, ask), ChatLine(false, reply, source: source, cards: [card])]);
+    return shot(t, name, const HesShell(), then: () async {
+      await tab(t, 'CORE');
+      await t.drag(find.byType(ListView).last, Offset(0, -scroll));
+      await t.pump(const Duration(milliseconds: 300));
+    });
+  }
+
+  testWidgets('13 food scan', (t) => coreChat(t, '13-food-scan', 'Scan this: lunch', 'Chicken rice bowl, about 690 kcal and 48 g protein. Logged. Drop the soda and you are on target.', {
+        'template': 'food',
+        'title': 'Chicken rice bowl',
+        'data': {
+          'items': [
+            {'name': 'White rice', 'portion': '1 cup cooked', 'grams': 180, 'kcal': 230, 'protein': 4, 'carbs': 50, 'fat': 0},
+            {'name': 'Grilled chicken thigh', 'portion': 'palm and a half', 'grams': 150, 'kcal': 280, 'protein': 38, 'carbs': 0, 'fat': 13},
+            {'name': 'Teriyaki sauce + oil', 'portion': '2 tbsp', 'grams': 35, 'kcal': 90, 'protein': 1, 'carbs': 14, 'fat': 3},
+            {'name': 'Broccoli', 'portion': '1 cup', 'grams': 90, 'kcal': 30, 'protein': 3, 'carbs': 6, 'fat': 0},
+            {'name': 'Cola', 'portion': '330 ml can', 'grams': 330, 'kcal': 140, 'protein': 0, 'carbs': 35, 'fat': 0},
+          ],
+          'total': {'kcal': 690, 'protein': 46, 'carbs': 105, 'fat': 16},
+          'scale': 'plate ~26 cm, fork for size',
+          'confidence': 'medium',
+          'sharpen': 'Weigh the rice once to calibrate the next scans.',
+          'fit': '1,710 kcal and 104 g protein left today',
+          'coach': 'Swap the cola for water: -140 kcal, same meal.',
+        },
+      }, scroll: 150));
+
+  testWidgets('14 workout log', (t) => coreChat(t, '14-workout', 'bench 60x8 62.5x8 65x6, incline db 24x10 x3, dips bw 12 10 9', 'Push day logged. Bench 65×6 is a new best. +60 XP, STR +0.4.', {
+        'template': 'workout',
+        'title': 'Push day',
+        'data': {
+          'exercises': [
+            {
+              'name': 'Bench press',
+              'sets': [
+                {'reps': 8, 'kg': 60},
+                {'reps': 8, 'kg': 62.5},
+                {'reps': 6, 'kg': 65},
+              ],
+              'best': '65×6 · e1RM 78',
+            },
+            {
+              'name': 'Incline DB press',
+              'sets': [
+                {'reps': 10, 'kg': 24},
+                {'reps': 10, 'kg': 24},
+                {'reps': 10, 'kg': 24},
+              ],
+              'best': '24×10',
+            },
+            {
+              'name': 'Dips',
+              'sets': [
+                {'reps': 12, 'kg': 0},
+                {'reps': 10, 'kg': 0},
+                {'reps': 9, 'kg': 0},
+              ],
+            },
+          ],
+          'total': {'volume': 2810, 'sets': 9, 'minutes': 55},
+          'muscles': ['chest', 'triceps', 'front delts'],
+          'prs': ['Bench 65 kg × 6'],
+          'next': 'Bench 67.5 kg for 5–6 next push day.',
+        },
+      }));
+
+  testWidgets('15 sleep review', (t) => coreChat(t, '15-sleep-review', 'why am I so tired', 'Three short nights in a row, sir. The common thread is TikTok after midnight.', {
+        'template': 'panel',
+        'title': 'Sleep review',
+        'subtitle': 'Phone-down estimate, last 7 nights',
+        'accent': 'purple',
+        'sections': [
+          {
+            'kind': 'metrics',
+            'items': [
+              {'label': 'Avg sleep', 'value': '5h40', 'delta': '-1h20 vs goal', 'tone': 'bad'},
+              {'label': 'Bedtime', 'value': '01:35', 'delta': '±1h50', 'tone': 'warn'},
+              {'label': 'Night use', 'value': '62m', 'delta': 'TikTok 48m', 'tone': 'bad'},
+            ],
+          },
+          {
+            'kind': 'bars',
+            'title': 'Sleep per night',
+            'max': 540,
+            'items': [
+              {'label': 'Thu', 'value': 470, 'text': '7h50', 'tone': 'good'},
+              {'label': 'Fri', 'value': 455, 'text': '7h35', 'tone': 'good'},
+              {'label': 'Sat', 'value': 300, 'text': '5h00', 'tone': 'bad'},
+              {'label': 'Sun', 'value': 320, 'text': '5h20', 'tone': 'bad'},
+              {'label': 'Mon', 'value': 290, 'text': '4h50', 'tone': 'bad'},
+            ],
+          },
+          {'kind': 'steps', 'title': 'One change this week', 'items': ['Bedtime shield on TikTok from 23:30', 'Phone charges outside the bedroom', 'Alarm 07:00 every day, weekends too']},
+        ],
+      }, source: 'My Assimilis'));
+
   testWidgets('12 onboarding', (t) {
     hes.state.profile.onboarded = false;
     return shot(t, '12-onboarding', const OnboardingView());

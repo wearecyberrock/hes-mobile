@@ -44,7 +44,9 @@ class BrainResult {
   final String reply;
   final List<BrainAction> actions;
   final String source; // instant | assimilis | chatgpt | api | local | offline
-  const BrainResult(this.reply, this.actions, this.source);
+  /// Things to draw under the reply: `{"template": "food|workout|panel", "title": ..., "data"/"sections": ...}`.
+  final List<Map<String, dynamic>> cards;
+  const BrainResult(this.reply, this.actions, this.source, {this.cards = const []});
 
   static final _fence = RegExp(r'```(?:json|hes)?\s*([\s\S]*?)```');
 
@@ -67,12 +69,18 @@ class BrainResult {
             .map((m) => BrainAction.fromJson(m.cast<String, dynamic>()))
             .where((a) => BrainAction.types.contains(a.type))
             .toList();
+        final cards = ((j['cards'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) => m.cast<String, dynamic>())
+            .where((m) => m['template'] is String)
+            .take(4)
+            .toList();
         var reply = '${j['reply'] ?? ''}'.trim();
         if (reply.isEmpty) {
           final outside = text.replaceAll(_fence, '').replaceAll(c, '').trim();
-          reply = outside.isNotEmpty ? outside : (actions.isEmpty ? '' : 'Done.');
+          reply = outside.isNotEmpty ? outside : (actions.isEmpty && cards.isEmpty ? '' : 'Done.');
         }
-        return BrainResult(reply, actions, source);
+        return BrainResult(reply, actions, source, cards: cards);
       } catch (_) {}
     }
     return BrainResult(text, const [], source);

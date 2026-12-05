@@ -175,6 +175,16 @@ void main() {
       if (Platform.environment['ASSIMILIS_TEST_ECHO'] == '1') expect(r, contains('HES live test ✓ "quotes"'));
     }, timeout: const Timeout(Duration(minutes: 3)));
 
+    test('chat: a photo goes to the model as an image', () async {
+      // 1×1 JPEG.
+      final jpeg = base64Decode('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=');
+      final r = await HermesLink.instance.chat('What is on this plate?', fresh: true, images: {'plate.jpg': Uint8List.fromList(jpeg)});
+      expect(r, isNotEmpty);
+      // The stub model writes IMAGE SEEN when a request carries an image: either the main turn (a vision model) or
+      // Assimilis's own describe-the-image step for a text-only model, whose words then reach the main turn.
+      if (Platform.environment['ASSIMILIS_TEST_ECHO'] == '1') expect(r, contains('IMAGE SEEN'), reason: 'the photo reached a model');
+    }, timeout: const Timeout(Duration(minutes: 3)));
+
     test('chat: two turns at once both answer (queued, no 409)', () async {
       final rs = await Future.wait([HermesLink.instance.chat('first at once'), HermesLink.instance.chat('second at once')]);
       expect(rs.every((r) => r.isNotEmpty), isTrue);

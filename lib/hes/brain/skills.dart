@@ -1,0 +1,93 @@
+import 'package:flutter/services.dart';
+
+/// A skill is a plain-text playbook in `assets/skills/*.md`: a role, the steps to think through, the action to log and
+/// the card to show. The brain gets the skills that fit the message, so HES grows by adding a file, not code.
+class BrainSkill {
+  final String name;
+  final String when;
+  final List<String> triggers;
+  final bool photo;
+  final String body;
+  const BrainSkill(this.name, this.when, this.triggers, this.photo, this.body);
+
+  static const files = ['food_scan', 'workout', 'looksmax_scan', 'sleep_coach', 'life_review'];
+
+  /// Parses `---\nname: ...\nwhen: ...\ntriggers: a, b\nphoto: true\n---\nbody`.
+  static BrainSkill parse(String text) {
+    final m = RegExp(r'^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$').firstMatch(text.trim());
+    final head = <String, String>{};
+    for (final line in (m?.group(1) ?? '').split('\n')) {
+      final i = line.indexOf(':');
+      if (i > 0) head[line.substring(0, i).trim()] = line.substring(i + 1).trim();
+    }
+    return BrainSkill(
+      head['name'] ?? 'skill',
+      head['when'] ?? '',
+      (head['triggers'] ?? '').split(',').map((t) => t.trim().toLowerCase()).where((t) => t.isNotEmpty).toList(),
+      head['photo'] == 'true',
+      (m?.group(2) ?? text).trim(),
+    );
+  }
+
+  static List<BrainSkill>? _cache;
+  static Future<List<BrainSkill>> load([AssetBundle? bundle]) async {
+    if (_cache != null) return _cache!;
+    final b = bundle ?? rootBundle;
+    final out = <BrainSkill>[];
+    for (final f in files) {
+      try {
+        out.add(parse(await b.loadString('assets/skills/$f.md')));
+      } catch (_) {}
+    }
+    return _cache = out;
+  }
+
+  static bool _has(String lower, String w) => RegExp('(^|[^a-z0-9])${RegExp.escape(w)}([^a-z0-9]|\$)').hasMatch(lower);
+
+  int hits(String text) {
+    final t = text.toLowerCase();
+    return triggers.where((w) => _has(t, w)).length;
+  }
+
+  bool matches(String text) => hits(text) > 0;
+
+  /// The skills for this message: those whose words appear (most hits first, at most 2). A photo brings the photo
+  /// skills that match the words, or all photo skills when the words do not say what the photo is.
+  static List<BrainSkill> pick(List<BrainSkill> all, String input, {bool photo = false}) {
+    final named = all.where((s) => s.matches(input)).toList()..sort((a, b) => b.hits(input).compareTo(a.hits(input)));
+    if (photo) {
+      final photoNamed = named.where((s) => s.photo).toList();
+      return photoNamed.isNotEmpty ? photoNamed.take(2).toList() : all.where((s) => s.photo).toList();
+    }
+    return named.take(2).toList();
+  }
+
+  /// The prompt section: the chosen skills in full, an index of the others, and how to draw cards.
+  static String section(List<BrainSkill> all, List<BrainSkill> chosen) {
+    if (all.isEmpty) return '';
+    final b = StringBuffer('\nSKILLS (playbooks; follow a skill fully when it fits):\n');
+    for (final s in all.where((s) => !chosen.contains(s))) {
+      b.writeln('- ${s.name}: ${s.when}');
+    }
+    for (final s in chosen) {
+      b
+        ..writeln('\n### SKILL ${s.name}')
+        ..writeln(s.body);
+    }
+    if (chosen.isNotEmpty) b.writeln(cardSpec);
+    return b.toString();
+  }
+
+  /// How the AI presents results. The app draws these; any field may be left out.
+  static const cardSpec = '''
+CARDS: add "cards": [ ... ] to your JSON to show results on screen (the reply stays short and spoken).
+Templates: "food" and "workout" (shapes in the skills) and "panel", for anything else:
+{"template":"panel","title":"...","subtitle":"...","accent":"blue|gold|red|green|purple","sections":[
+ {"kind":"metrics","items":[{"label":"Avg sleep","value":"6h10","delta":"-40m","tone":"bad|good|neutral"}]},
+ {"kind":"bars","title":"...","max":540,"items":[{"label":"Mon","value":410,"text":"6h50"}]},
+ {"kind":"rating","items":[{"label":"Skin","score":6,"max":10,"note":"..."}]},
+ {"kind":"list","title":"...","items":["..."]},
+ {"kind":"steps","title":"...","items":["first do this","then this"]},
+ {"kind":"table","columns":["a","b"],"rows":[["1","2"]]},
+ {"kind":"text","text":"..."}]}''';
+}

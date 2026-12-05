@@ -179,20 +179,61 @@ class HermesLink {
 
   /// Send a turn to Assimilis and collect the streamed reply. [fresh] uses a new session (one-off jobs such as the
   /// Game Master's review), so they do not fill up the chat's history.
-  Future<String> chat(String message, {void Function(String)? onDelta, bool fresh = false}) =>
-      _oneAtATime(() => _chat(message, onDelta: onDelta, fresh: fresh));
+  /// [images] (jpeg/png bytes by file name) go up into the session's workspace and ride along as attachments, which
+  /// Assimilis hands to the model as native image input.
+  Future<String> chat(String message, {void Function(String)? onDelta, bool fresh = false, Map<String, Uint8List> images = const {}}) =>
+      _oneAtATime(() => _chat(message, onDelta: onDelta, fresh: fresh, images: images));
 
-  Future<String> _chat(String message, {void Function(String)? onDelta, bool fresh = false}) async {
+  Future<List<Map<String, dynamic>>> _attach(String sid, Map<String, Uint8List> images) async {
+    final base = await url;
+    final out = <Map<String, dynamic>>[];
+    for (final e in images.entries) {
+      Future<http.Response> send() async {
+        final req = http.MultipartRequest('POST', Uri.parse('$base/api/workspace/upload'))
+          ..headers.addAll(_headers(json: false))
+          ..fields['session_id'] = sid
+          ..fields['path'] = 'HES/photos'
+          ..files.add(http.MultipartFile.fromBytes('file', e.value, filename: e.key));
+        return http.Response.fromStream(await _c.send(req).timeout(const Duration(seconds: 90)));
+      }
+
+      var r = await send();
+      if (r.statusCode == 401) {
+        await _login();
+        r = await send();
+      }
+      if (r.statusCode >= 400) throw Exception('Assimilis would not take the photo (${r.statusCode}): ${_error(r)}');
+      final d = jsonDecode(r.body) as Map;
+      out.add({
+        'name': d['filename'] ?? e.key,
+        'path': d['path'] ?? '',
+        'mime': d['mime'] ?? 'image/jpeg',
+        if (d['size'] is int) 'size': d['size'],
+        'is_image': d['is_image'] ?? true,
+      });
+    }
+    return out;
+  }
+
+  Future<String> _chat(String message, {void Function(String)? onDelta, bool fresh = false, Map<String, Uint8List> images = const {}}) async {
     final base = await url;
     final m = await model;
     var sid = fresh ? await _newSession() : (_sessionId ??= await _newSession());
+    if (!_signedIn) await _login();
+    var attachments = images.isEmpty ? const <Map<String, dynamic>>[] : await _attach(sid, images);
     http.Response? start;
     for (var attempt = 0; attempt < 4; attempt++) {
-      start = await _post('/api/chat/start', {'session_id': sid, 'message': message, if (m.isNotEmpty) 'model': m});
+      start = await _post('/api/chat/start', {
+        'session_id': sid,
+        'message': message,
+        if (m.isNotEmpty) 'model': m,
+        if (attachments.isNotEmpty) 'attachments': attachments,
+      });
       if (start.statusCode == 404) {
         // The session was deleted on the server: open a new one.
         sid = await _newSession();
         if (!fresh) _sessionId = sid;
+        if (images.isNotEmpty) attachments = await _attach(sid, images);
         continue;
       }
       if (start.statusCode == 409) {
@@ -203,6 +244,7 @@ class HermesLink {
         }
         sid = await _newSession();
         if (!fresh) _sessionId = sid;
+        if (images.isNotEmpty) attachments = await _attach(sid, images);
         continue;
       }
       break;

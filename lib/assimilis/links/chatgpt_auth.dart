@@ -258,7 +258,8 @@ class ChatGptAuth {
   }
 
   /// One reply from the ChatGPT subscription (Responses API, streamed and collected).
-  Future<String> chat(List<Map<String, String>> messages, {String system = '', String? model, void Function(String)? onDelta}) async {
+  /// [image] (jpeg bytes) is attached to the last user message.
+  Future<String> chat(List<Map<String, String>> messages, {String system = '', String? model, void Function(String)? onDelta, Uint8List? image}) async {
     model ??= await pickedModel();
     final sid = _b64url(List.generate(16, (_) => Random.secure().nextInt(256)));
     Future<http.StreamedResponse> send(String token) async {
@@ -277,12 +278,14 @@ class ChatGptAuth {
           'model': model,
           'instructions': system,
           'input': [
-            for (final m in messages)
+            for (final (i, m) in messages.indexed)
               {
                 'type': 'message',
                 'role': m['role'] == 'assistant' ? 'assistant' : 'user',
                 'content': [
-                  {'type': m['role'] == 'assistant' ? 'output_text' : 'input_text', 'text': m['content'] ?? ''}
+                  {'type': m['role'] == 'assistant' ? 'output_text' : 'input_text', 'text': m['content'] ?? ''},
+                  if (image != null && i == messages.length - 1 && m['role'] != 'assistant')
+                    {'type': 'input_image', 'image_url': 'data:image/jpeg;base64,${base64Encode(image)}'},
                 ],
               }
           ],

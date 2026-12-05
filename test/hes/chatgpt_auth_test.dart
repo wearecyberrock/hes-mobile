@@ -56,6 +56,7 @@ void main() {
     var polls = 0;
     var issued = 0;
     var refreshes = 0;
+    var lastBody = '';
     String access(int n) => _jwt({
           'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600,
           'https://api.openai.com/auth': {'chatgpt_account_id': 'acct-9'},
@@ -117,6 +118,7 @@ void main() {
             liveToken = access(++issued);
             return json(200, {'access_token': liveToken, 'expires_in': 3600}); // no new refresh token: keep r1
           case '/codex/responses':
+            lastBody = body;
             if (req.headers.value('authorization') != 'Bearer $liveToken') return json(401, {'error': 'expired'});
             expect(req.headers.value('chatgpt-account-id'), 'acct-9');
             expect(jsonDecode(body)['model'], 'gpt-5.5');
@@ -168,6 +170,21 @@ void main() {
       ]);
       expect(rs, ['Hi Jin ✓', 'Hi Jin ✓']);
       expect(refreshes, 2);
+
+      // A photo rides on the last user message as input_image.
+      await ChatGptAuth.instance.chat([
+        {'role': 'user', 'content': 'earlier'},
+        {'role': 'assistant', 'content': 'ok'},
+        {'role': 'user', 'content': 'what is on this plate?'},
+      ], model: 'gpt-5.5', image: Uint8List.fromList([1, 2, 3]));
+      final input = (jsonDecode(lastBody) as Map)['input'] as List;
+      final parts = [for (final m in input) ((m as Map)['content'] as List).map((p) => (p as Map)['type']).toList()];
+      expect(parts, [
+        ['input_text'],
+        ['output_text'],
+        ['input_text', 'input_image'],
+      ]);
+      expect(jsonEncode(input.last), contains('data:image/jpeg;base64,AQID'));
     });
   });
 }

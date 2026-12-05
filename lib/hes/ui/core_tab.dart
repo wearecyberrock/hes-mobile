@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
@@ -7,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../hes_controller.dart';
 import '../voice/hes_voice.dart';
 import 'core_view.dart';
+import 'cards.dart';
 import 'hes_ui.dart';
 
 /// CORE: talk to the System. Voice, text or a camera scan. It answers, then acts:
@@ -199,7 +202,16 @@ class _Bubble extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (!me) Text('[ SYSTEM${l.source.isEmpty ? '' : ' · ${l.source.toUpperCase()}'} ]', style: AssimilisBrand.label(8, color: Hes.sysSoft)),
           if (!me) const SizedBox(height: 3),
+          if (l.imagePath != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: Image.file(File(l.imagePath!), height: 150, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Icon(Icons.photo_camera_outlined)),
+              ),
+            ),
           SelectableText(l.text, style: AssimilisBrand.body(14)),
+          for (final c in l.cards) HesCard(c),
           for (final v in l.videos.take(5))
             InkWell(
               onTap: () => launchUrl(Uri.parse(v.url), mode: LaunchMode.externalApplication),

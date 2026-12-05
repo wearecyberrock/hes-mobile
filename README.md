@@ -33,6 +33,8 @@ Rendered from the app's own widgets with sample data (`flutter test test/screens
 | ![System](docs/screenshots/05-system.png) | ![Focus Shield](docs/screenshots/06-focus-shield.png) | ![Apps](docs/screenshots/07-app-drawer.png) | ![Brain](docs/screenshots/08-brain.png) |
 | **Alarms** | **Wake quest** | **System notice** | **Onboarding** |
 | ![Alarms](docs/screenshots/09-alarms.png) | ![Wake quest](docs/screenshots/10-alarm-ringing.png) | ![Notice](docs/screenshots/11-notice.png) | ![Onboarding](docs/screenshots/12-onboarding.png) |
+| **Food scan** | **Workout log** | **Sleep review** | |
+| ![Food scan](docs/screenshots/13-food-scan.png) | ![Workout](docs/screenshots/14-workout.png) | ![Sleep review](docs/screenshots/15-sleep-review.png) | |
 
 ## Build
 

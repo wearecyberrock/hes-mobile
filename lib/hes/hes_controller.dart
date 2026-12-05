@@ -33,10 +33,15 @@ class ChatLine {
   final DateTime at;
   final List<VideoHit> videos;
   final List<WebHit> links;
-  ChatLine(this.fromPlayer, this.text, {this.source = '', List<VideoHit>? videos, List<WebHit>? links})
+  /// Cards the brain drew for this reply (see `ui/cards.dart`).
+  final List<Map<String, dynamic>> cards;
+  /// The photo the player sent with this line.
+  final String? imagePath;
+  ChatLine(this.fromPlayer, this.text, {this.source = '', List<VideoHit>? videos, List<WebHit>? links, List<Map<String, dynamic>>? cards, this.imagePath})
       : at = DateTime.now(),
         videos = videos ?? const [],
-        links = links ?? const [];
+        links = links ?? const [],
+        cards = cards ?? const [];
 }
 
 /// The running System: owns the state file, runs brain actions, and keeps the Android side (guard, alarms) in step.
@@ -218,11 +223,11 @@ class HesController extends GetxService with WidgetsBindingObserver {
   Future<void> send(String text, {String? imagePath}) async {
     final t = text.trim();
     if (t.isEmpty && imagePath == null) return;
-    chat.add(ChatLine(true, imagePath != null ? '📷 ${t.isEmpty ? 'Scan this' : t}' : t));
+    chat.add(ChatLine(true, imagePath != null ? (t.isEmpty ? 'Scan this' : t) : t, imagePath: imagePath));
     busy.value = true;
     try {
       final history = chat.reversed.skip(1).take(8).toList().reversed.map((c) => {'role': c.fromPlayer ? 'user' : 'assistant', 'content': c.text}).toList();
-      final r = await HesBrain.instance.think(t, e, history: history, imagePath: imagePath);
+      final r = await HesBrain.instance.think(t, e, history: history, imagePath: imagePath, extra: await signalsBrief());
       final results = <String>[];
       final videos = <VideoHit>[];
       final links = <WebHit>[];
@@ -231,7 +236,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
         if (res != null && res.isNotEmpty) results.add(res);
       }
       final reply = [if (r.reply.isNotEmpty) r.reply, ...results.where((x) => !r.reply.contains(x))].join('\n');
-      chat.add(ChatLine(false, reply.isEmpty ? 'Done.' : reply, source: r.source, videos: videos, links: links));
+      chat.add(ChatLine(false, reply.isEmpty ? 'Done.' : reply, source: r.source, videos: videos, links: links, cards: r.cards));
       if (state.settings.voiceOn && r.reply.isNotEmpty) unawaited(HesVoice.instance.say(r.reply));
       changed();
       await pushGuard();
@@ -482,6 +487,22 @@ class HesController extends GetxService with WidgetsBindingObserver {
     final raw = await HesNative.phoneSignals(days: 7);
     _signalsAt = DateTime.now();
     return _signals = raw.map(DaySignals.fromMap).toList();
+  }
+
+  /// A few lines for the brain: the last nights and days as facts (empty without Usage Access).
+  Future<String> signalsBrief() async {
+    try {
+      final days = await phoneSignals();
+      if (days.isEmpty) return '';
+      final facts = SignalDigest.facts(days);
+      final last = days.last;
+      return '\nPHONE SIGNALS (from the phone, last ${days.length} days):\n'
+          'Last night: ${last.sleepMin == null ? 'no clear sleep stretch' : '${SignalDigest.hm(last.sleepMin!)} phone-down (${SignalDigest.clock(last.sleepStart)}→${SignalDigest.clock(last.sleepEnd)})'}, '
+          '${last.nightMin} min on the phone 00:00–05:00. Today so far: ${SignalDigest.hm(last.screenMin)} screen, ${last.pickups} pickups.\n'
+          '${facts.map((f) => '- $f').join('\n')}';
+    } catch (_) {
+      return '';
+    }
   }
 
   List<DaySignals>? _signals;

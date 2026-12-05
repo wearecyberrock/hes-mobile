@@ -3,7 +3,7 @@ import 'package:hes/hes/signals/phone_signals.dart';
 
 int _ms(int day, int h, [int m = 0]) => DateTime(2026, 12, day, h, m).millisecondsSinceEpoch;
 
-Map<String, dynamic> _day(int day, {int? sleepMin, int bedH = 23, int night = 0, int wakes = 0, int screen = 240, bool complete = true}) => {
+Map<String, dynamic> _day(int day, {int? sleepMin, int night = 0, int wakes = 0, int screen = 240, bool complete = true}) => {
       'date': '2026-12-${day.toString().padLeft(2, '0')}',
       'screenMin': screen,
       'pickups': 60,

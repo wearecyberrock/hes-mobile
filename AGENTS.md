@@ -14,6 +14,10 @@ Before making architectural, UI or feature changes, **read [`FOUNDER_VISION_AND_
 |---|---|
 | `lib/hes/engine/` | Rigid, deterministic core: `models.dart` (state, schema 4) and `engine.dart` (XP, levels, ranks, dailies at 04:00, Penalty Zone, momentum, streak titles, shop, skills and rust, meals, guard rules and Pacts, alarms, Fog of War). Pure Dart, covered by `test/hes/engine_test.dart`. |
 | `lib/hes/brain/` | `actions.dart`: the action schema the models answer in, plus `InstantParser` (common orders without a model). `brain_router.dart`: source order Assimilis → ChatGPT → API key → System Core (local GGUF), and the System Core download. |
+| `lib/hes/brain/skills.dart` + `assets/skills/*.md` | Skills: plain-text playbooks (front matter `name/when/triggers/photo`). The brain gets the ones that fit the message or photo; add a file and list it in `BrainSkill.files`. |
+| `lib/hes/ui/cards.dart` | Card templates the AI fills in its JSON `cards`: `food`, `workout`, and `panel` (metrics, bars, rating, list, steps, table, text). |
+| `lib/hes/signals/phone_signals.dart` ↔ `android/.../PhoneSignals.kt` | Sleep (phone-down), night use, screen time, pickups, unlocks, apps by category; `SignalDigest` turns them into a table and plain facts for the brain. |
+| `android/.../WebFilter.kt` + `HesGuard.onBrowser` | Website Shield: reads browser address bars, adult list on by default (turning it off waits 24 h), the player's own sites. |
 | `lib/hes/hes_controller.dart` | The running System: state file (atomic save), runs brain actions, keeps the native guard and alarms in step, briefings, folder sync. |
 | `lib/hes/native/hes_native.dart` ↔ `android/.../HesChannel.kt` | Method channel `com.assimilis.hes/system`. |
 | `android/.../HesGuard.kt`, `GuardLadder.kt` | Focus Shield inside `AgentAccessibilityService`: foreground tracking, minute counting, warning ladder overlays, TTS, closing apps, reports back to Dart. |

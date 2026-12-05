@@ -15,6 +15,7 @@ import '../../services/inference_service.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import 'actions.dart';
+import 'skills.dart';
 
 /// Where HES thinks. Auto tries them in this order and falls through on failure:
 /// 1. your connected Assimilis (any model it has, incl. your GPT / Claude / Antigravity logins there)
@@ -84,7 +85,7 @@ class HesBrain {
 
   // ── System prompt ──────────────────────────────────────────────
 
-  static String systemPrompt(HesEngine e) {
+  static String systemPrompt(HesEngine e, {String extra = ''}) {
     final s = e.s;
     final open = e.openQuests.take(8).map((q) => '- [${q.kind.name}] ${q.title} (${q.stat.name}) ${q.progress.toStringAsFixed(0)}/${q.target.toStringAsFixed(0)} ${q.unit}').join('\n');
     final meals = e.mealsToday();
@@ -106,7 +107,7 @@ ${open.isEmpty ? '- none' : open}
 Guarded apps: ${s.guardRules.where((r) => r.enabled).map((r) => '${r.label} (${r.mode.name}${r.mode == GuardMode.dailyLimit ? ' ${r.dailyLimitMin}m' : ''})').join(', ')}
 
 ANSWER FORMAT: one JSON object, nothing else:
-{"reply": "what you say out loud", "actions": [ ... ]}
+{"reply": "what you say out loud", "actions": [ ... ], "cards": [ ... ]}
 Use actions only when the player asks for something to happen or reports something done. Never log XP for small talk.
 Action types:
 {"type":"log","summary":"did 50 push-ups","stat":"STR|VIT|INT|WIS|CHA|DSC","xp":20,"coins":10,"amount":50}
@@ -124,13 +125,14 @@ Action types:
 {"type":"youtube","query":"..."}  {"type":"web_search","query":"..."}
 {"type":"remember","fact":"..."}
 {"type":"addon","name":"...","domain":"gym|nutrition|study|sleep|looksmax|money|social|custom","description":"...","items":["checklist item", "..."]}
-Now (local time): ${DateTime.now().toIso8601String()}''';
+Now (local time): ${DateTime.now().toIso8601String()}$extra''';
   }
 
   // ── Routing ────────────────────────────────────────────────────
 
   /// Understand one message. Instant commands never wait for a model.
-  Future<BrainResult> think(String input, HesEngine e, {List<Map<String, String>> history = const [], String? imagePath}) async {
+  /// [extra] is appended to the PLAYER brief (e.g. the PHONE SIGNALS digest).
+  Future<BrainResult> think(String input, HesEngine e, {List<Map<String, String>> history = const [], String? imagePath, String extra = ''}) async {
     if (imagePath == null) {
       final instant = InstantParser.parse(input);
       if (instant != null) {
@@ -143,7 +145,10 @@ Now (local time): ${DateTime.now().toIso8601String()}''';
       final chosen = await source;
       final order = chosen == BrainSource.auto ? [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey, BrainSource.local] : [chosen];
       final errors = <String>[];
-      final sys = systemPrompt(e);
+      final skills = await BrainSkill.load();
+      final playbooks = BrainSkill.pick(skills, input, photo: imagePath != null);
+      final sys = systemPrompt(e, extra: extra) + BrainSkill.section(skills, playbooks);
+      if (playbooks.isNotEmpty) debugPrint('[HES brain] skills: ${playbooks.map((k) => k.name).join(', ')}');
       for (final src in order) {
         if (!await available(src)) continue;
         try {
@@ -197,9 +202,11 @@ Now (local time): ${DateTime.now().toIso8601String()}''';
       case BrainSource.assimilis:
         // Hermes has its own persona; prepend the HES brief to this turn only.
         HermesLink.instance.newConversation();
-        return HermesLink.instance.chat('[HES MOBILE — answer as described]\n$sys\n\nPLAYER SAYS: $input');
+        return HermesLink.instance.chat('[HES MOBILE — answer as described]\n$sys\n\nPLAYER SAYS: ${input.isEmpty && imagePath != null ? '(sent a photo)' : input}',
+            images: imagePath == null ? const {} : {'hes-photo-${DateTime.now().millisecondsSinceEpoch}.jpg': await File(imagePath).readAsBytes()});
       case BrainSource.chatgpt:
-        return ChatGptAuth.instance.chat([...history, {'role': 'user', 'content': input}], system: sys);
+        return ChatGptAuth.instance.chat([...history, {'role': 'user', 'content': input.isEmpty && imagePath != null ? 'Look at this photo.' : input}],
+            system: sys, image: imagePath == null ? null : await File(imagePath).readAsBytes());
       case BrainSource.apiKey:
         return _openAiCompatible(sys, input, history, imagePath);
       case BrainSource.local:
