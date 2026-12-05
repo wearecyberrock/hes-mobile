@@ -1,7 +1,9 @@
 // Renders HES screens to PNGs on a 1080×2340 phone surface with the real fonts.
-// Not part of CI. Run:
-//   SHOTS_ASSETS=<dir with core.png and icons/> flutter test test/screenshots --update-goldens
-// Images land in test/screenshots/out/.
+// Not part of CI. Run, with SHOTS_ASSETS a scratch folder holding icons/<App>.png:
+//   1. flutter test test/screenshots --update-goldens          (writes $SHOTS_ASSETS/hud.json)
+//   2. render assets/core/core.html with that data to core-home.png (393×470) and core-tab.png (393×210)
+//   3. flutter test test/screenshots --update-goldens          (images land in test/screenshots/out/)
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -109,6 +111,10 @@ void main() {
     e.addSkill('Spanish', StatId.INT);
     e.addAlarm(6, 30, weekdays: [1, 2, 3, 4, 5]);
     s.ap = 3;
+    s.stats.addAll({StatId.VIT: 34, StatId.STR: 41, StatId.INT: 58, StatId.WIS: 27, StatId.CHA: 46, StatId.DSC: 63});
+    for (final q in e.todaysDailies.take(2)) {
+      q.completed = true;
+    }
     hes.debugApps = [
       for (final a in _apps.entries)
         AppInfo(
@@ -126,8 +132,10 @@ void main() {
     ]..sort((a, b) => a.name.compareTo(b.name));
     Get.put(hes);
     Get.put(DownloadService());
-    final core = File('$_assets/core.png');
-    CoreView.debugStill = core.existsSync() ? MemoryImage(core.readAsBytesSync()) : null;
+    CoreView.debugStills = {
+      for (final k in {'HES': 'core-home', 'HES CORE': 'core-tab'}.entries)
+        if (File('$_assets/${k.value}.png').existsSync()) k.key: MemoryImage(File('$_assets/${k.value}.png').readAsBytesSync()),
+    };
   });
 
   tearDown(Get.reset);
@@ -159,6 +167,8 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
   }
 
+  // The HUD stills are rendered in a browser from this data (see the header).
+  test('00 core data', () => File('$_assets/hud.json').writeAsStringSync(jsonEncode({'hud': coreGraph(hes.state)['hud']})));
   testWidgets('01 home screen', (t) => shot(t, '01-home', const HomeScreen(preview: true)));
   testWidgets('02 status', (t) => shot(t, '02-status', const HesShell()));
   testWidgets('03 quests', (t) => shot(t, '03-quests', const HesShell(), then: () => tab(t, 'QUESTS')));

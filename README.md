@@ -2,7 +2,7 @@
 
 > **Working on HES as an AI agent or contributor?** Read [`FOUNDER_VISION_AND_PROMPTS.md`](./FOUNDER_VISION_AND_PROMPTS.md) and [`AGENTS.md`](./AGENTS.md) first.
 
-HES is a manhwa-style `[ SYSTEM ]` for real life, running as a standalone Android app (`com.assimilis.hes`). It turns your days into quests, levels you up for doing them, warns you when you drift, and can act on your phone for you. Its face is the exact VPS Assimilis Core. Everything runs on the phone. If you pair your Assimilis, HES can use its models and sends it a dated folder of everything it recorded.
+HES is a manhwa-style `[ SYSTEM ]` for real life, running as a standalone Android app (`com.assimilis.hes`). It turns your days into quests, levels you up for doing them, warns you when you drift, and can act on your phone for you. Its face is the HES HUD Core: a living holographic ring display reading **H.E.S. / ASSIMILIS**, wired to your level, XP, stats and quests. Everything runs on the phone. If you pair your Assimilis, HES can use its models and sends it a dated folder of everything it recorded.
 
 ## What it does
 
@@ -23,6 +23,8 @@ HES is a manhwa-style `[ SYSTEM ]` for real life, running as a standalone Androi
 ## Screenshots
 
 Rendered from the app's own widgets with sample data (`flutter test test/screenshots --update-goldens`, see the file for setup). App icons in the drawer are placeholders.
+
+<p align="center"><img src="docs/screenshots/00-core.png" width="360" alt="HES HUD Core"></p>
 
 | Home screen | Status | Quests | Core |
 |---|---|---|---|

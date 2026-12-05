@@ -14,7 +14,7 @@ Agentsar intentionally maintains **two separate Android apps**:
 
 | App | Repo | Android Package ID | Purpose |
 |---|---|---|---|
-| **HES (Human Efficiency System)** | `wearecyberrock/hes-mobile` *(this repo)* | `com.assimilis.hes` | Standalone Flutter Manhwa Life OS (since v4.0.0, built on the 3MA agents' open-source code): VPS Assimilis Core face, System Core local brain or Assimilis/ChatGPT brains, Fish Audio Jarvis, AI-forged addons, full phone control & Focus Shield warning ladder, alarms, calendar, optional home-screen launcher, dated-folder sync to Assimilis. |
+| **HES (Human Efficiency System)** | `wearecyberrock/hes-mobile` *(this repo)* | `com.assimilis.hes` | Standalone Flutter Manhwa Life OS (since v4.0.0, built on the 3MA agents' open-source code): HES HUD Core face (H.E.S. / ASSIMILIS), System Core local brain or Assimilis/ChatGPT brains, Fish Audio Jarvis, AI-forged addons, full phone control & Focus Shield warning ladder, alarms, calendar, optional home-screen launcher, dated-folder sync to Assimilis. |
 | **3MA (3 Mobile Agents)** | `wearecyberrock/Assimilis-mobile` | `com.assimilis.mobile` | Clean, professional Flutter 3-agent workstation (`PrivateLM`, `PocketStrike`, `PrivateAgent`) + Shared Model Library + RAM Cluster + Local OpenAI Server + A2A/Assimilis V2 link. **No HES, no Canvas, no bloat.** |
 
 ---
@@ -98,6 +98,7 @@ Every UI decision and feature expansion in HES should stay faithful to the found
 3. **Standalone Offline-First Guarantee:** Never introduce a required remote backend to render the UI or run `hesEngine.ts`. Cloud AI (Gemini Live, Fish Audio, Assimilis VPS) must always degrade gracefully offline.
 4. **Release Pipeline:** Pushing to `main` triggers `.github/workflows/build-apk.yml`, signs the arm64 APK, and publishes a GitHub Release that the **Agentsar** website (`wearecyberrock/agentsar`) automatically serves on the HES download card.
 5. **Stack note (v4.0.0):** the React/Capacitor paths above (`src/...`) describe the old app. The Flutter equivalents are listed in `AGENTS.md`. The core canvas rule now lives in `assets/core/core.html`, and the Maven mirror lives in `android/settings.gradle.kts` and `android/build.gradle.kts`.
+6. **Core face (Dec 2026):** the founder asked for the Core to look like a detailed Jarvis-style holographic HUD that reads "HES Assimilis". `assets/core/hes-hud.js` is now the default face; the VPS Core above remains available (`core.html?core=vps`).
 
 ---
 

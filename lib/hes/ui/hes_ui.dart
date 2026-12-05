@@ -184,7 +184,21 @@ class FogLock extends StatelessWidget {
 /// addons as tools, stats as records, meals on the canvas, shields as system objects, Assimilis as external.
 Map<String, dynamic> coreGraph(HesState s, {String brain = 'auto', bool assimilis = false}) {
   final open = s.quests.where((q) => !q.completed).take(14);
+  final e = HesEngine(s);
+  final lv = e.level;
+  final daily = e.todaysDailies;
   return {
+    // Read by the HUD Core (assets/core/hes-hud.js).
+    'hud': {
+      'level': lv.level,
+      'rank': e.rank,
+      'xp': lv.next == 0 ? 0 : lv.xp / lv.next,
+      'stats': {for (final st in StatId.values) st.name: s.stats[st] ?? 10},
+      'quests': daily.length,
+      'questsDone': daily.where((q) => q.completed).length,
+      'streak': s.streak,
+      'brain': brain,
+    },
     'rings': {
       'promises': [
         for (final q in open) {'id': 'q:${q.id}', 'label': q.title, 'sub': q.kind.name, 'status': q.kind == QuestKind.urgent ? 'urgent' : 'open'},
