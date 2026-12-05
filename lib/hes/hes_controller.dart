@@ -23,6 +23,7 @@ import 'engine/engine.dart';
 import 'engine/models.dart';
 import 'native/hes_native.dart';
 import 'signals/phone_signals.dart';
+import 'sync/hes_api.dart';
 import 'sync/snapshot.dart';
 import 'tools/search_tools.dart';
 import 'voice/hes_voice.dart';
@@ -149,6 +150,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     if (out.isNotEmpty) announce(out);
     unawaited(autoSync());
     if (state.settings.gameMaster) unawaited(review());
+    unawaited(apiSync());
   }
 
   final alarmRinging = Rxn<Map<String, dynamic>>();
@@ -166,6 +168,63 @@ class HesController extends GetxService with WidgetsBindingObserver {
     final h = DateTime.now().hour;
     if (DateTime.now().minute == 0 && h == state.settings.nightlyBriefHour) briefing(evening: true);
     if (state.settings.gameMaster) unawaited(review());
+    unawaited(apiSync());
+  }
+
+  // ── Assimilis HES API (telemetry up, reflex popups down) ──
+
+  bool _apiBusy = false;
+  DateTime _apiLast = DateTime(2000);
+  final apiStatus = ''.obs;
+
+  List<({DateTime at, String host})> _blockedSites() => [
+        for (final ev in state.events.where((ev) => ev.kind == 'guard' && ev.meta?['step'] == 'site_blocked'))
+          (at: DateTime.fromMillisecondsSinceEpoch(ev.at), host: ev.meta?['reason'] == 'adult' ? 'adult site (blocked)' : '${ev.meta?['label'] ?? 'site'}'),
+      ];
+
+  /// Sends finished days and last night's sleep to the paired Assimilis, one day per request (a failure never
+  /// resends a day the server already counted), then shows the popups Assimilis queued for this phone.
+  Future<String?> apiSync({bool force = false}) async {
+    if (_apiBusy || (!force && DateTime.now().difference(_apiLast).inMinutes < 30)) return null;
+    if (!await HesApi.instance.paired) return null;
+    _apiBusy = true;
+    _apiLast = DateTime.now();
+    try {
+      var sent = 0;
+      final days = await phoneSignals(fresh: true);
+      final labels = {for (final a in await apps()) a.packageName: a.name};
+      final blocked = _blockedSites();
+      for (final d in days) {
+        final b = HesApi.itemsFor([d], after: state.apiSentThrough, sleepAfter: state.apiSleepThrough, labels: labels, blocked: blocked);
+        if (b.items.isEmpty) continue;
+        final r = await HesApi.instance.pushTelemetry(b.items);
+        sent += r.accepted;
+        state
+          ..apiSentThrough = b.through
+          ..apiSleepThrough = b.sleepThrough;
+        changed();
+      }
+      final pops = await HesApi.instance.pendingPopups();
+      for (final p in pops) {
+        var action = 'dismiss';
+        if (p.questTitle.isNotEmpty && !state.quests.any((q) => !q.completed && q.title == p.questTitle)) {
+          e.addQuest(title: p.questTitle, kind: p.mode == 'hard' ? QuestKind.urgent : QuestKind.side, source: 'assimilis', expiresIn: const Duration(hours: 24));
+          action = 'accept_quest';
+        }
+        announce([SystemNotice('ASSIMILIS // ${p.mode == 'hard' ? 'REFLEX' : 'SYSTEM'}', p.title.toUpperCase(), '${p.text}${p.questTitle.isEmpty ? '' : ' Quest: ${p.questTitle}.'}',
+            p.mode == 'hard' ? NoticeLevel.urgent : NoticeLevel.info)]);
+        try {
+          await HesApi.instance.popupAction(p.id, action);
+        } catch (_) {}
+      }
+      if (pops.isNotEmpty) changed();
+      final t = DateTime.now();
+      return apiStatus.value = 'Synced ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')} · $sent records sent${pops.isEmpty ? '' : ' · ${pops.length} popup${pops.length == 1 ? '' : 's'}'}';
+    } catch (err) {
+      return apiStatus.value = '$err';
+    } finally {
+      _apiBusy = false;
+    }
   }
 
   // ── Game Master ──

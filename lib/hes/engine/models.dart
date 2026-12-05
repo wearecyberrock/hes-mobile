@@ -578,6 +578,8 @@ class HesState {
   List<Map<String, dynamic>> addons; // AI-forged trackers (rendered by the addon renderer)
   List<String> facts; // things the System was told to remember
   int gmLastRun; // when the Game Master last reviewed the player (epoch ms)
+  String apiSentThrough; // HES API telemetry: last finished day sent (app time, unlocks)
+  String apiSleepThrough; // HES API telemetry: last night's sleep sent
   HesSettings settings;
 
   HesState({
@@ -603,6 +605,8 @@ class HesState {
     required this.addons,
     List<String>? facts,
     this.gmLastRun = 0,
+    this.apiSentThrough = '',
+    this.apiSleepThrough = '',
     required this.settings,
   }) : facts = facts ?? [];
 
@@ -630,6 +634,8 @@ class HesState {
         'addons': addons,
         'facts': facts,
         'gmLastRun': gmLastRun,
+        'apiSentThrough': apiSentThrough,
+        'apiSleepThrough': apiSleepThrough,
         'settings': settings.toJson(),
       };
 
@@ -661,6 +667,8 @@ class HesState {
       addons: ((j['addons'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList(),
       facts: ((j['facts'] as List?) ?? const []).map((e) => '$e').toList(),
       gmLastRun: (j['gmLastRun'] as num?)?.toInt() ?? 0,
+      apiSentThrough: '${j['apiSentThrough'] ?? ''}',
+      apiSleepThrough: '${j['apiSleepThrough'] ?? ''}',
       settings: HesSettings.fromJson(((j['settings'] as Map?) ?? const {}).cast<String, dynamic>()),
     );
   }

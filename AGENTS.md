@@ -24,6 +24,7 @@ Before making architectural, UI or feature changes, **read [`FOUNDER_VISION_AND_
 | `android/.../HesGuard.kt`, `GuardLadder.kt` | Focus Shield inside `AgentAccessibilityService`: foreground tracking, minute counting, warning ladder overlays, TTS, closing apps, reports back to Dart. |
 | `android/.../HesAlarms.kt`, `BootReceiver.kt` | Exact alarms (`setAlarmClock`), full-screen insistent notification, repeat re-arm, restore after boot. |
 | `lib/hes/sync/snapshot.dart` + `HermesLink.uploadToWorkspace` | Dated folder snapshot, saved locally and uploaded to the Assimilis workspace. |
+| `lib/hes/sync/hes_api.dart` | Assimilis HES API client (`/assimilis-api/v1/hes/…`, Bearer `hes_` device token from the pairing JSON): telemetry in the server's `organelle/hes/telemetry.py` shape, sent once per finished day (cursors `apiSentThrough` / `apiSleepThrough`), and HMAC-verified popups (`canonical` must match `popups.py`). Run from `HesController.apiSync`. |
 | `lib/hes/voice/hes_voice.dart` | Fish Audio, then the Assimilis voice, then the phone voice. |
 | `lib/hes/tools/search_tools.dart` | YouTube and DuckDuckGo search without keys. |
 | `lib/hes/ui/` | Manhwa UI: `hes_shell.dart` (4 tabs, notices, alarm ring, home routing), `core_view.dart` (the Core in a web view: `assets/core/core.html`), tabs, Guard, Brain, System pages, `launcher_view.dart` (home screen + app drawer), onboarding. |

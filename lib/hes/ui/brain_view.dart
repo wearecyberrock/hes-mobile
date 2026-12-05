@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -9,6 +11,7 @@ import '../../services/device_info_service.dart';
 import '../../services/download_service.dart';
 import '../brain/brain_router.dart';
 import '../hes_controller.dart';
+import '../sync/hes_api.dart';
 import '../voice/hes_voice.dart';
 import 'hes_ui.dart';
 
@@ -113,6 +116,8 @@ class _BrainViewState extends State<BrainView> {
             if (_test.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_test, style: AssimilisBrand.label(10, color: Hes.sysSoft))),
           ]),
         ),
+        const SysHeader('Assimilis HES data link'),
+        const _HesApiPanel(),
         const SysHeader('ChatGPT account'),
         SysPanel(
           child: Row(children: [
@@ -305,6 +310,103 @@ class _GameMasterPanelState extends State<_GameMasterPanel> {
           ),
         ]),
         Obx(() => hes.gmStatus.value.isEmpty ? const SizedBox.shrink() : Text(hes.gmStatus.value, style: AssimilisBrand.label(9, color: Hes.sysSoft))),
+      ]),
+    );
+  }
+}
+
+/// Pairs this phone with the Assimilis HES API: finished days and sleep go up, Assimilis's reflex popups come down.
+class _HesApiPanel extends StatefulWidget {
+  const _HesApiPanel();
+  @override
+  State<_HesApiPanel> createState() => _HesApiPanelState();
+}
+
+class _HesApiPanelState extends State<_HesApiPanel> {
+  HesPairing? _p;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final p = await HesApi.instance.pairing;
+    if (mounted) setState(() => _p = p);
+  }
+
+  Future<void> _pair() async {
+    final c = TextEditingController();
+    final ok = await Get.dialog<bool>(Theme(
+      data: Hes.theme(),
+      child: AlertDialog(
+        title: const Text('Pair with Assimilis'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('In Assimilis open HES → Connect, pair a device named after this phone, tap Copy Pairing JSON, and paste it here. It is shown only once.',
+              style: AssimilisBrand.label(10)),
+          const SizedBox(height: 8),
+          TextField(controller: c, maxLines: 6, minLines: 4, style: AssimilisBrand.label(10), decoration: const InputDecoration(hintText: '{"server_url": …, "token": "hes_…"}')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Get.back(result: false), child: const Text('CANCEL')),
+          FilledButton(onPressed: () => Get.back(result: true), child: const Text('PAIR')),
+        ],
+      ),
+    ));
+    if (ok != true || c.text.trim().isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      Hes.toast(await HesApi.instance.pair(c.text));
+      await _load();
+      unawaited(HesController.to.apiSync(force: true));
+    } catch (e) {
+      Hes.toast('$e'.replaceFirst('FormatException: ', ''));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    final p = _p;
+    return SysPanel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(p == null ? 'Not paired.' : 'Paired: ${p.serverUrl.isEmpty ? p.fallbackUrl : p.serverUrl} (${p.deviceId})', style: AssimilisBrand.body(13)),
+        const SizedBox(height: 4),
+        Text('Sends each finished day (app time, unlocks, blocked sites) and each night\'s phone-down sleep to your Assimilis HES, '
+            'and shows the popups Assimilis sends this phone (signed; unsigned ones are dropped). Password managers and authenticator apps are never sent.',
+            style: AssimilisBrand.label(9)),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: FilledButton(onPressed: _busy ? null : _pair, child: Text(p == null ? 'PAIR WITH CODE' : 'RE-PAIR'))),
+          if (p != null) ...[
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      setState(() => _busy = true);
+                      final r = await hes.apiSync(force: true);
+                      if (!mounted) return;
+                      setState(() => _busy = false);
+                      Hes.toast(r ?? 'Busy, try again in a moment.');
+                    },
+              child: const Text('SYNC NOW'),
+            ),
+            IconButton(
+              tooltip: 'Unpair',
+              onPressed: () async {
+                await HesApi.instance.unpair();
+                _load();
+              },
+              icon: const Icon(Icons.link_off, size: 18),
+            ),
+          ],
+        ]),
+        Obx(() => hes.apiStatus.value.isEmpty ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(top: 6), child: Text(hes.apiStatus.value, style: AssimilisBrand.label(9, color: Hes.sysSoft)))),
       ]),
     );
   }
