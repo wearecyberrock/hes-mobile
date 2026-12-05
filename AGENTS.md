@@ -15,6 +15,7 @@ Before making architectural, UI or feature changes, **read [`FOUNDER_VISION_AND_
 | `lib/hes/engine/` | Rigid, deterministic core: `models.dart` (state, schema 4) and `engine.dart` (XP, levels, ranks, dailies at 04:00, Penalty Zone, momentum, streak titles, shop, skills and rust, meals, guard rules and Pacts, alarms, Fog of War). Pure Dart, covered by `test/hes/engine_test.dart`. |
 | `lib/hes/brain/` | `actions.dart`: the action schema the models answer in, plus `InstantParser` (common orders without a model). `brain_router.dart`: source order Assimilis → ChatGPT → API key → System Core (local GGUF), and the System Core download. |
 | `lib/hes/brain/skills.dart` + `assets/skills/*.md` | Skills: plain-text playbooks (front matter `name/when/triggers/photo`). The brain gets the ones that fit the message or photo; add a file and list it in `BrainSkill.files`. |
+| `lib/hes/brain/game_master.dart` + `assets/roles/game_master.md` | Game Master: periodic AI review (every 3 h, morning review after 04:00) with bounded moves (notice, quest, stat, title, class, remember). Limits are enforced in `GameMaster.apply`, and moves go to the event log as kind `gm`. `GameMaster.rules` is the offline fallback. Run from `HesController.review`. |
 | `lib/hes/ui/cards.dart` | Card templates the AI fills in its JSON `cards`: `food`, `workout`, and `panel` (metrics, bars, rating, list, steps, table, text). |
 | `lib/hes/signals/phone_signals.dart` ↔ `android/.../PhoneSignals.kt` | Sleep (phone-down), night use, screen time, pickups, unlocks, apps by category; `SignalDigest` turns them into a table and plain facts for the brain. |
 | `android/.../WebFilter.kt` + `HesGuard.onBrowser` | Website Shield: reads browser address bars, adult list on by default (turning it off waits 24 h), the player's own sites. |
@@ -37,7 +38,7 @@ Before making architectural, UI or feature changes, **read [`FOUNDER_VISION_AND_
 4. **Google Maven mirror first** in `android/settings.gradle.kts` and `android/build.gradle.kts` (avoids CI HTTP 429).
 5. **Essentials are never blocked:** phone, messages, contacts, camera, settings, clock and emergency (`HesController.essential` and `HesGuard.essential`). The launcher must always offer a way out (Exit System opens the home picker).
 6. **No secrets in source or APK:** keys and passwords live in `flutter_secure_storage`, entered by the user.
-7. **Brain output is untrusted:** actions go through `BrainAction` types only. Phone tasks need the user's Accessibility grant, and `SafetyGate` still applies.
+7. **Brain output is untrusted:** actions go through `BrainAction` types only, and Game Master moves go through `GameMaster.apply` limits. Phone tasks need the user's Accessibility grant, and `SafetyGate` still applies.
 8. **The 3MA split stands for 3MA:** 3MA stays a clean 3-agent app in its own repo. HES may reuse its code (the founder chose this in Dec 2026). Changes to 3MA itself go to `Assimilis-mobile`.
 
 ## Build and verification

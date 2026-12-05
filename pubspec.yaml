@@ -110,6 +110,7 @@ flutter:
     - assets/brand/
     - assets/core/
     - assets/skills/
+    - assets/roles/
     - assets/workstation/icons/
     - assets/phone_agent/
 

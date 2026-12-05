@@ -52,7 +52,8 @@ class BrainResult {
 
   /// Pulls `{"reply":..., "actions":[...]}` out of a model answer. Models often wrap JSON in prose or code fences,
   /// or answer in plain text; plain text becomes a reply with no actions.
-  static BrainResult parse(String raw, String source, Map<String, dynamic> Function(String) decode) {
+  /// [types] = the action types to keep (the chat actions by default; the Game Master has its own).
+  static BrainResult parse(String raw, String source, Map<String, dynamic> Function(String) decode, {Set<String> types = BrainAction.types}) {
     final text = raw.trim();
     final candidates = <String>[];
     for (final m in _fence.allMatches(text)) {
@@ -67,7 +68,7 @@ class BrainResult {
         final actions = ((j['actions'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) => BrainAction.fromJson(m.cast<String, dynamic>()))
-            .where((a) => BrainAction.types.contains(a.type))
+            .where((a) => types.contains(a.type))
             .toList();
         final cards = ((j['cards'] as List?) ?? const [])
             .whereType<Map>()

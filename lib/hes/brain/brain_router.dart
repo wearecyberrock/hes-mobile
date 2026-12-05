@@ -15,6 +15,7 @@ import '../../services/inference_service.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import 'actions.dart';
+import 'game_master.dart';
 import 'skills.dart';
 
 /// Where HES thinks. Auto tries them in this order and falls through on failure:
@@ -174,6 +175,25 @@ Now (local time): ${DateTime.now().toIso8601String()}$extra''';
     }
   }
 
+  /// A Game Master review: the same brain chain, its own role and moves. The on-phone Core is used only when it is
+  /// already loaded (loading it in the background would stall a 4 GB phone). Null when no brain answered.
+  Future<BrainResult?> review(String role, String brief) async {
+    final chosen = await source;
+    final order = chosen == BrainSource.auto ? [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey, BrainSource.local] : [chosen];
+    for (final src in order) {
+      if (!await available(src)) continue;
+      if (src == BrainSource.local && !Get.find<InferenceService>().isModelLoaded.value) continue;
+      try {
+        final raw = await _ask(src, role, brief, const [], null, lead: 'REVIEW DATA');
+        if (raw.trim().isEmpty) continue;
+        return BrainResult.parse(raw, src.name, (s) => jsonDecode(s) as Map<String, dynamic>, types: GameMaster.moves);
+      } catch (err) {
+        debugPrint('[HES game master] ${src.label} failed: $err');
+      }
+    }
+    return null;
+  }
+
   static String _short(Object e) {
     final s = '$e'.replaceFirst('Exception: ', '');
     return s.length > 90 ? '${s.substring(0, 90)}…' : s;
@@ -197,12 +217,12 @@ Now (local time): ${DateTime.now().toIso8601String()}$extra''';
     }
   }
 
-  Future<String> _ask(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath) async {
+  Future<String> _ask(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath, {String lead = 'PLAYER SAYS'}) async {
     switch (src) {
       case BrainSource.assimilis:
         // Hermes has its own persona; prepend the HES brief to this turn only.
         HermesLink.instance.newConversation();
-        return HermesLink.instance.chat('[HES MOBILE — answer as described]\n$sys\n\nPLAYER SAYS: ${input.isEmpty && imagePath != null ? '(sent a photo)' : input}',
+        return HermesLink.instance.chat('[HES MOBILE — answer as described]\n$sys\n\n$lead: ${input.isEmpty && imagePath != null ? '(sent a photo)' : input}',
             images: imagePath == null ? const {} : {'hes-photo-${DateTime.now().millisecondsSinceEpoch}.jpg': await File(imagePath).readAsBytes()});
       case BrainSource.chatgpt:
         return ChatGptAuth.instance.chat([...history, {'role': 'user', 'content': input.isEmpty && imagePath != null ? 'Look at this photo.' : input}],

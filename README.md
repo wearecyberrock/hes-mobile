@@ -15,6 +15,9 @@ HES is a manhwa-style `[ SYSTEM ]` for real life, running as a standalone Androi
 | **Alarms** | Exact alarms that ring through Do Not Disturb, on a full-screen wake quest. They survive reboots. |
 | **Home screen** | Optional launcher: the living Core, today's quests and your stats, plus a drawer with every app (search, A–Z, recent and most used, categories). Shielded apps show greyed with their unlock cost. Classic mode or **Exit System** are in the corner menu. |
 | **Brain** | The source is Auto, My Assimilis (any model it has: Claude, ChatGPT, Antigravity…), a ChatGPT sign-in, an API key (optional), or the **System Core**: Qwen2.5 3B or LFM2.5 1.2B running offline on the phone, picked by RAM and installed during first setup (or later with one tap). Simple orders ("I did 50 push-ups", "wake me at 6:30") run instantly without any model. |
+| **Game Master** | Every 3 hours, and first thing each day, the brain reviews your day, sleep (phone-down time), late-night use, screen time and pickups. It can pop a notice ("SLEEP DEBT: 5h20, 4h50, 5h10"), set a quest, nudge a stat, or change your class or title. Its playbook is `assets/roles/game_master.md`. Hard limits are enforced in code: one popup, 2 quests a day, ±1 per stat a day, class and title once a week. With no brain reachable, built-in rules still catch sleep debt. |
+| **Skills & cards** | Playbooks in `assets/skills/` (food scan, workout, looks scan, sleep coach, life review). A food photo gets portions, calories and macros; a gym log gets sets, volume and PRs. The AI fills card templates that the app draws. |
+| **Website Shield** | Adult and hentai sites are blocked in Samsung Internet, Chrome, Firefox, Edge, Brave, Opera and more, on by default; turning it off waits 24 hours. Add your own sites (casinos, forums). There is a tip for network-level Private DNS filtering. |
 | **Voice** | Fish Audio Jarvis voice (`s3-pro`), falling back to the Assimilis voice, then the phone's voice. Three personas: System, Constellation, Jarvis. |
 | **Sync** | Every N hours HES writes `HES/yyyy-MM-dd_HHmm/` (README, journal.md, stats.json, events.jsonl, quests.json, meals.csv, screen-time.csv, state.json). It keeps a copy on the phone and uploads it to your Assimilis workspace, retrying while Assimilis is offline. Meal photos are only included if you allow it. The Privacy Vault never leaves the phone. |
 | **Shadow Army** | The three open-source agents HES is built on, still available in full: PrivateLM (local models), PocketStrike (workstation tools), PrivateAgent (phone automation). |
@@ -33,8 +36,8 @@ Rendered from the app's own widgets with sample data (`flutter test test/screens
 | ![System](docs/screenshots/05-system.png) | ![Focus Shield](docs/screenshots/06-focus-shield.png) | ![Apps](docs/screenshots/07-app-drawer.png) | ![Brain](docs/screenshots/08-brain.png) |
 | **Alarms** | **Wake quest** | **System notice** | **Onboarding** |
 | ![Alarms](docs/screenshots/09-alarms.png) | ![Wake quest](docs/screenshots/10-alarm-ringing.png) | ![Notice](docs/screenshots/11-notice.png) | ![Onboarding](docs/screenshots/12-onboarding.png) |
-| **Food scan** | **Workout log** | **Sleep review** | |
-| ![Food scan](docs/screenshots/13-food-scan.png) | ![Workout](docs/screenshots/14-workout.png) | ![Sleep review](docs/screenshots/15-sleep-review.png) | |
+| **Food scan** | **Workout log** | **Sleep review** | **Game Master** |
+| ![Food scan](docs/screenshots/13-food-scan.png) | ![Workout](docs/screenshots/14-workout.png) | ![Sleep review](docs/screenshots/15-sleep-review.png) | ![Game Master](docs/screenshots/16-game-master.png) |
 
 ## Build
 

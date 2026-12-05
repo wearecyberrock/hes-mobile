@@ -99,12 +99,7 @@ class SignalDigest {
     if (full.isEmpty) return out;
     final nights = full.where((d) => d.sleepMin != null).toList();
 
-    // Short sleep streak ending last night.
-    var streak = 0;
-    for (final d in full.reversed) {
-      if (d.sleepMin == null || d.sleepMin! >= sleepGoalH * 60) break;
-      streak++;
-    }
+    final streak = shortStreak(full, sleepGoalH: sleepGoalH);
     if (streak >= 2) {
       final last = full.reversed.take(streak).toList().reversed.map((d) => hm(d.sleepMin!)).join(', ');
       out.add('Short sleep $streak nights in a row (under ${sleepGoalH.toStringAsFixed(0)}h): $last.');
@@ -137,6 +132,16 @@ class SignalDigest {
       out.add('Picked up the phone right on waking (${clock(last.firstPickup)}).');
     }
     return out;
+  }
+
+  /// Nights in a row, ending last night, with less phone-down sleep than the goal (complete days only).
+  static int shortStreak(List<DaySignals> days, {double sleepGoalH = 7}) {
+    var streak = 0;
+    for (final d in days.where((d) => d.complete).toList().reversed) {
+      if (d.sleepMin == null || d.sleepMin! >= sleepGoalH * 60) break;
+      streak++;
+    }
+    return streak;
   }
 
   static int _minutesAfter18(DateTime t) => ((t.hour - 18 + 24) % 24) * 60 + t.minute;

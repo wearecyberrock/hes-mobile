@@ -18,6 +18,7 @@ import '../phone_agent/services/shizuku_service.dart';
 import '../phone_agent/services/task_executor.dart';
 import 'brain/actions.dart';
 import 'brain/brain_router.dart';
+import 'brain/game_master.dart';
 import 'engine/engine.dart';
 import 'engine/models.dart';
 import 'native/hes_native.dart';
@@ -147,6 +148,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     await scheduleAlarms();
     if (out.isNotEmpty) announce(out);
     unawaited(autoSync());
+    if (state.settings.gameMaster) unawaited(review());
   }
 
   final alarmRinging = Rxn<Map<String, dynamic>>();
@@ -163,6 +165,47 @@ class HesController extends GetxService with WidgetsBindingObserver {
     }
     final h = DateTime.now().hour;
     if (DateTime.now().minute == 0 && h == state.settings.nightlyBriefHour) briefing(evening: true);
+    if (state.settings.gameMaster) unawaited(review());
+  }
+
+  // ── Game Master ──
+
+  bool _reviewing = false;
+  final gmStatus = ''.obs;
+
+  /// The AI reviews the player (every few hours, and first thing each HES day) and may act within the limits in
+  /// [GameMaster]. With no brain reachable, the built-in rules still catch the patterns that matter (sleep debt).
+  Future<GmOutcome?> review({bool force = false}) async {
+    final gm = GameMaster(e);
+    if (_reviewing || (!force && (!gm.due() || !state.profile.onboarded))) return null;
+    _reviewing = true;
+    try {
+      final morning = gm.morning;
+      gm.markRun(); // marked first: a failing brain is retried in 3 hours, not every minute
+      changed();
+      var days = const <DaySignals>[];
+      try {
+        days = await phoneSignals(fresh: true);
+      } catch (_) {}
+      final labels = {for (final a in await apps()) a.packageName: a.name};
+      final r = await HesBrain.instance.review(await GameMaster.role(), gm.brief(days, morning: morning, appLabels: labels));
+      final out = gm.apply(r?.actions ?? GameMaster.rules(days));
+      if (out.refused.isNotEmpty) debugPrint('[HES game master] refused: ${out.refused.join(' · ')}');
+      final h = DateTime.now().hour;
+      if (out.notices.isNotEmpty) announce(out.notices, speak: h >= 7 && h < 23);
+      final say = r?.reply.trim() ?? '';
+      if (out.acted || (r?.cards.isNotEmpty ?? false)) {
+        chat.add(ChatLine(false, say.isNotEmpty ? say : out.done.join('\n'), source: 'game master', cards: r?.cards ?? const []));
+      }
+      gmStatus.value = '${r == null ? 'Rules (no brain)' : 'Brain: ${r.source}'} · ${out.acted ? out.done.join(', ') : 'no move'}';
+      changed();
+      return out;
+    } catch (err) {
+      gmStatus.value = 'Review failed: $err';
+      return null;
+    } finally {
+      _reviewing = false;
+    }
   }
 
   Future<void> pushGuard() => HesNative.pushGuard(

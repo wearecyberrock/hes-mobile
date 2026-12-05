@@ -193,6 +193,10 @@ void main() {
     hes.notices.add(const SystemNotice('QUEST', 'Daily quest cleared', '50 push-ups. +30 XP, +10 coins. STR +0.2', NoticeLevel.gold));
     return shot(t, '11-notice', const HesShell());
   });
+  testWidgets('16 game master', (t) {
+    hes.notices.add(const SystemNotice('SYSTEM // GAME MASTER', 'SLEEP DEBT', 'Three short nights in a row: 5h20, 4h50, 5h10. Recovery tonight: phone down by 23:00.', NoticeLevel.urgent));
+    return shot(t, '16-game-master', const HesShell());
+  });
   Future<void> coreChat(WidgetTester t, String name, String ask, String reply, Map<String, dynamic> card, {String source = 'ChatGPT account', double scroll = 260}) {
     hes.chat.addAll([ChatLine(true, ask), ChatLine(false, reply, source: source, cards: [card])]);
     return shot(t, name, const HesShell(), then: () async {

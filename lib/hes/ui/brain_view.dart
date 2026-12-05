@@ -8,6 +8,7 @@ import '../../assimilis/links/links_view.dart';
 import '../../services/device_info_service.dart';
 import '../../services/download_service.dart';
 import '../brain/brain_router.dart';
+import '../hes_controller.dart';
 import '../voice/hes_voice.dart';
 import 'hes_ui.dart';
 
@@ -94,6 +95,8 @@ class _BrainViewState extends State<BrainView> {
               setState(() => _source = v);
             },
           ),
+        const SysHeader('Game Master'),
+        const _GameMasterPanel(),
         const SysHeader('My Assimilis'),
         SysPanel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -250,5 +253,59 @@ class _BrainViewState extends State<BrainView> {
     if (ok != true) return;
     await HesVoice.instance.saveFish(key: key.text.trim().isEmpty ? cfg.key : key.text.trim(), reference: ref.text.trim(), model: model.text.trim());
     Hes.toast('Voice saved.');
+  }
+}
+
+/// The AI that reviews the player every few hours and acts within limits (see `GameMaster`).
+class _GameMasterPanel extends StatefulWidget {
+  const _GameMasterPanel();
+  @override
+  State<_GameMasterPanel> createState() => _GameMasterPanelState();
+}
+
+class _GameMasterPanelState extends State<_GameMasterPanel> {
+  bool _running = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    final last = hes.state.gmLastRun;
+    final at = last == 0 ? null : DateTime.fromMillisecondsSinceEpoch(last);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return SysPanel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: hes.state.settings.gameMaster,
+          title: Text('Review me every 3 hours', style: AssimilisBrand.body(13)),
+          subtitle: Text('The brain reads your day, sleep and phone use, then may pop a notice, set a quest, move a stat, or change your class or title. '
+              'Hard limits: 2 quests a day, ±1 per stat a day, class and title once a week.', style: AssimilisBrand.label(9)),
+          onChanged: (v) {
+            hes.state.settings.gameMaster = v;
+            hes.changed();
+            setState(() {});
+          },
+        ),
+        Row(children: [
+          Expanded(
+            child: Text(at == null ? 'No review yet.' : 'Last review ${at.month}/${at.day} ${two(at.hour)}:${two(at.minute)}', style: AssimilisBrand.label(10)),
+          ),
+          OutlinedButton(
+            onPressed: _running
+                ? null
+                : () async {
+                    setState(() => _running = true);
+                    final out = await hes.review(force: true);
+                    if (!mounted) return;
+                    setState(() => _running = false);
+                    Hes.toast(out == null ? hes.gmStatus.value : (out.acted ? out.done.join(' · ') : 'Reviewed: no move needed.'));
+                  },
+            child: Text(_running ? 'REVIEWING…' : 'REVIEW NOW'),
+          ),
+        ]),
+        Obx(() => hes.gmStatus.value.isEmpty ? const SizedBox.shrink() : Text(hes.gmStatus.value, style: AssimilisBrand.label(9, color: Hes.sysSoft))),
+      ]),
+    );
   }
 }

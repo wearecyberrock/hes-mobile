@@ -499,6 +499,7 @@ class HesSettings {
   int proteinTarget;
   /// Website shield: the built-in adult list (on by default) and the player's own blocked sites.
   bool blockAdultSites;
+  bool gameMaster; // the AI reviews the player every few hours and may act (within limits)
   List<String> blockedSites;
   /// When the player asked to turn the adult list off; it turns off 24 h later (see [HesEngine.settlePacts]).
   int? adultOffRequestedAt;
@@ -514,6 +515,7 @@ class HesSettings {
     this.caloriesTarget = 2400,
     this.proteinTarget = 150,
     this.blockAdultSites = true,
+    this.gameMaster = true,
     List<String>? blockedSites,
     this.adultOffRequestedAt,
   }) : blockedSites = blockedSites ?? [];
@@ -529,6 +531,7 @@ class HesSettings {
         'caloriesTarget': caloriesTarget,
         'proteinTarget': proteinTarget,
         'blockAdultSites': blockAdultSites,
+        'gameMaster': gameMaster,
         'blockedSites': blockedSites,
         if (adultOffRequestedAt != null) 'adultOffRequestedAt': adultOffRequestedAt,
       };
@@ -544,6 +547,7 @@ class HesSettings {
         caloriesTarget: (j['caloriesTarget'] as num?)?.toInt() ?? 2400,
         proteinTarget: (j['proteinTarget'] as num?)?.toInt() ?? 150,
         blockAdultSites: j['blockAdultSites'] != false,
+        gameMaster: j['gameMaster'] != false,
         blockedSites: ((j['blockedSites'] as List?) ?? const []).map((x) => '$x').toList(),
         adultOffRequestedAt: (j['adultOffRequestedAt'] as num?)?.toInt(),
       );
@@ -573,6 +577,7 @@ class HesState {
   List<HesAlarm> alarms;
   List<Map<String, dynamic>> addons; // AI-forged trackers (rendered by the addon renderer)
   List<String> facts; // things the System was told to remember
+  int gmLastRun; // when the Game Master last reviewed the player (epoch ms)
   HesSettings settings;
 
   HesState({
@@ -597,6 +602,7 @@ class HesState {
     required this.alarms,
     required this.addons,
     List<String>? facts,
+    this.gmLastRun = 0,
     required this.settings,
   }) : facts = facts ?? [];
 
@@ -623,6 +629,7 @@ class HesState {
         'alarms': alarms.map((e) => e.toJson()).toList(),
         'addons': addons,
         'facts': facts,
+        'gmLastRun': gmLastRun,
         'settings': settings.toJson(),
       };
 
@@ -653,6 +660,7 @@ class HesState {
       alarms: _list(j['alarms'], HesAlarm.fromJson),
       addons: ((j['addons'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList(),
       facts: ((j['facts'] as List?) ?? const []).map((e) => '$e').toList(),
+      gmLastRun: (j['gmLastRun'] as num?)?.toInt() ?? 0,
       settings: HesSettings.fromJson(((j['settings'] as Map?) ?? const {}).cast<String, dynamic>()),
     );
   }

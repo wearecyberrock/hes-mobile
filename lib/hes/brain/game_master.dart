@@ -1,0 +1,283 @@
+import 'dart:math';
+
+import 'package:flutter/services.dart';
+
+import '../engine/engine.dart';
+import '../engine/models.dart';
+import '../signals/phone_signals.dart';
+import 'actions.dart';
+
+/// What one review changed, after the limits.
+class GmOutcome {
+  final notices = <SystemNotice>[];
+  final done = <String>[]; // what changed, one line each
+  final refused = <String>[]; // what the limits stopped, and why
+  bool get acted => done.isNotEmpty;
+}
+
+/// The Game Master: every few hours (and first thing each HES day) an AI reviews the player's state, what happened
+/// and the phone signals, and may act with a few moves: a popup, a quest, a stat nudge, a title or class change, a note.
+/// The AI decides *what*; this class decides *how much*: every move is checked against hard limits and written to
+/// the event log (kind `gm`), which is also the ledger the limits read and the AI sees next time.
+class GameMaster {
+  final HesEngine e;
+  GameMaster(this.e);
+  HesState get s => e.s;
+
+  static const every = Duration(hours: 3);
+  static const maxMoves = 4;
+  static const questsPerDay = 2;
+  static const questMaxHours = 48;
+  static const statStep = 0.5;
+  static const statPerDay = 1.0;
+  static const identityEvery = Duration(days: 7);
+  static const noticeRepeat = Duration(hours: 20);
+  static const maxFacts = 60;
+
+  static const moves = {'notice', 'quest', 'stat', 'title', 'class', 'remember'};
+
+  DateTime get _now => e.clock.now();
+  int get _nowMs => _now.millisecondsSinceEpoch;
+
+  bool due() => s.gmLastRun == 0 || _nowMs - s.gmLastRun >= every.inMilliseconds;
+
+  /// The first review of this HES day (days start at 04:00).
+  bool get morning => s.gmLastRun == 0 || HesClock.dayKey(DateTime.fromMillisecondsSinceEpoch(s.gmLastRun)) != e.today;
+
+  void markRun() => s.gmLastRun = _nowMs;
+
+  Iterable<HesEvent> _ledger(String move, {Duration? within, bool today = false}) => s.events.where((ev) =>
+      ev.kind == 'gm' &&
+      ev.meta?['move'] == move &&
+      (within == null || _nowMs - ev.at < within.inMilliseconds) &&
+      (!today || HesClock.dayKey(DateTime.fromMillisecondsSinceEpoch(ev.at)) == e.today));
+
+  static String _cut(String v, int n) {
+    final t = v.trim().replaceAll(RegExp(r'\s+'), ' ');
+    return t.length <= n ? t : '${t.substring(0, n - 1)}…';
+  }
+
+  static StatId? _stat(String v) => StatId.values.where((x) => x.name == v.trim().toUpperCase()).firstOrNull;
+
+  /// Applies the AI's moves within the limits.
+  GmOutcome apply(List<BrainAction> actions) {
+    final out = GmOutcome();
+    var used = 0;
+    var noticed = false;
+    for (final a in actions) {
+      if (!moves.contains(a.type)) continue;
+      if (used >= maxMoves) {
+        out.refused.add('${a.type}: more than $maxMoves moves in one review');
+        continue;
+      }
+      final why = _cut(a.str('why'), 160);
+      String? refuse;
+      switch (a.type) {
+        case 'notice':
+          final title = _cut(a.str('title').toUpperCase(), 40);
+          final body = _cut(a.str('body'), 240);
+          if (title.isEmpty || body.isEmpty) {
+            refuse = 'a notice needs a title and a body';
+          } else if (noticed) {
+            refuse = 'one popup per review';
+          } else if (_ledger('notice', within: noticeRepeat).any((ev) => ev.meta?['title'] == title)) {
+            refuse = '"$title" was already shown in the last ${noticeRepeat.inHours} hours';
+          } else {
+            noticed = true;
+            final level = NoticeLevel.values.where((l) => l.name == a.str('level')).firstOrNull ?? NoticeLevel.info;
+            out.notices.add(SystemNotice('SYSTEM // GAME MASTER', title, body, level));
+            e.event('gm', 'Notice: $title — $body', meta: {'move': 'notice', 'title': title});
+            out.done.add('Notice: $title');
+          }
+        case 'quest':
+          final title = _cut(a.str('title'), 70);
+          final kind = a.str('kind', 'side') == 'urgent' ? QuestKind.urgent : QuestKind.side;
+          if (title.isEmpty) {
+            refuse = 'a quest needs a title';
+          } else if (_ledger('quest', today: true).length >= questsPerDay) {
+            refuse = 'already $questsPerDay Game Master quests today';
+          } else if (s.quests.any((q) => !q.completed && q.title.toLowerCase() == title.toLowerCase())) {
+            refuse = '"$title" is already open';
+          } else {
+            final hours = a.integer('hours', 24).clamp(1, questMaxHours);
+            final q = e.addQuest(
+              title: title,
+              kind: kind,
+              stat: _stat(a.str('stat')) ?? StatId.DSC,
+              target: a.dbl('target', 1).clamp(1, 1000).toDouble(),
+              unit: _cut(a.str('unit', 'done'), 16),
+              expiresIn: Duration(hours: hours),
+              source: 'gm',
+              note: why.isEmpty ? null : why,
+            );
+            out.notices.add(SystemNotice('SYSTEM // NEW QUEST', q.title.toUpperCase(), '${kind.name.toUpperCase()} · +${q.xp} XP · due in ${hours}h${why.isEmpty ? '' : ' · $why'}',
+                kind == QuestKind.urgent ? NoticeLevel.urgent : NoticeLevel.info));
+            e.event('gm', 'Quest: $title${why.isEmpty ? '' : ' ($why)'}', stat: q.stat, meta: {'move': 'quest', 'quest': q.id});
+            out.done.add('Quest: $title');
+          }
+        case 'stat':
+          final stat = _stat(a.str('stat'));
+          final want = a.dbl('delta');
+          if (stat == null) {
+            refuse = 'unknown stat "${a.str('stat')}"';
+          } else if (want == 0 || want.isNaN) {
+            refuse = 'no change';
+          } else if (why.isEmpty) {
+            refuse = 'a stat change needs a reason';
+          } else {
+            final spent = _ledger('stat', today: true).where((ev) => ev.stat == stat).fold(0.0, (t, ev) => t + ((ev.meta?['delta'] as num?)?.abs() ?? 0));
+            final room = max(0.0, statPerDay - spent);
+            final delta = (want.clamp(-statStep, statStep) * 100).round() / 100;
+            final applied = (delta.sign * min(delta.abs(), room) * 100).round() / 100;
+            if (applied == 0) {
+              refuse = '${stat.name} already moved ${spent.toStringAsFixed(1)} today';
+            } else {
+              final v = s.stats[stat] ?? 10;
+              s.stats[stat] = (max(0.0, v + applied) * 100).round() / 100;
+              final sign = applied > 0 ? '+' : '';
+              e.event('gm', '${stat.name} $sign${applied.toStringAsFixed(2)}: $why', stat: stat, meta: {'move': 'stat', 'delta': applied});
+              out.notices.add(SystemNotice('SYSTEM // STATUS', '${stat.name} $sign${applied.toStringAsFixed(1)}', why, applied > 0 ? NoticeLevel.gold : NoticeLevel.info));
+              out.done.add('${stat.name} $sign${applied.toStringAsFixed(2)}');
+            }
+          }
+        case 'title':
+          final title = _cut(a.str('title'), 32);
+          if (title.isEmpty) {
+            refuse = 'no title given';
+          } else if (_ledger('title', within: identityEvery).isNotEmpty) {
+            refuse = 'a title was already given this week';
+          } else if (s.profile.activeTitle == title) {
+            refuse = 'already wearing [$title]';
+          } else {
+            if (!s.profile.titles.contains(title)) s.profile.titles.add(title);
+            s.profile.activeTitle = title;
+            e.event('gm', 'Title: [$title]${why.isEmpty ? '' : ' — $why'}', meta: {'move': 'title', 'title': title});
+            out.notices.add(SystemNotice('SYSTEM // TITLE', 'TITLE ACQUIRED: $title', why.isEmpty ? 'The System has given you a new title.' : why, NoticeLevel.gold));
+            out.done.add('Title: $title');
+          }
+        case 'class':
+          final main = _cut(a.str('main'), 32);
+          final sub = _cut(a.str('sub'), 32);
+          if (main.isEmpty) {
+            refuse = 'no class given';
+          } else if (_ledger('class', within: identityEvery).isNotEmpty) {
+            refuse = 'the class already changed this week';
+          } else if (s.profile.mainClass == main && s.profile.subclass == sub) {
+            refuse = 'already $main';
+          } else {
+            final was = s.profile.mainClass;
+            s.profile.mainClass = main;
+            s.profile.subclass = sub;
+            e.event('gm', 'Class: $was → $main${sub.isEmpty ? '' : ' / $sub'}${why.isEmpty ? '' : ' — $why'}', meta: {'move': 'class', 'from': was});
+            out.notices.add(SystemNotice('SYSTEM // CLASS CHANGE', main.toUpperCase(), '${sub.isEmpty ? '' : 'Subclass: $sub. '}${why.isEmpty ? 'Your path has changed.' : why}', NoticeLevel.gold));
+            out.done.add('Class: $main');
+          }
+        case 'remember':
+          final fact = _cut(a.str('fact'), 200);
+          if (fact.isEmpty || s.facts.contains(fact)) {
+            refuse = 'nothing new to remember';
+          } else {
+            s.facts.add(fact);
+            if (s.facts.length > maxFacts) s.facts.removeRange(0, s.facts.length - maxFacts);
+            e.event('gm', 'Noted: $fact', meta: {'move': 'remember'});
+            out.done.add('Noted: $fact');
+          }
+      }
+      if (refuse != null) {
+        out.refused.add('${a.type}: $refuse');
+      } else {
+        used++;
+      }
+    }
+    return out;
+  }
+
+  /// What the AI reads: the player, today, recent events, its own ledger, and the phone signals.
+  String brief(List<DaySignals> days, {bool morning = false, Map<String, String> appLabels = const {}}) {
+    final lv = e.level;
+    final dailies = e.todaysDailies;
+    final open = e.openQuests.where((q) => q.kind != QuestKind.daily).take(8).toList();
+    final since = s.gmLastRun == 0 ? _nowMs - const Duration(hours: 24).inMilliseconds : s.gmLastRun;
+    final recent = s.events.where((ev) => ev.at >= since && ev.kind != 'gm').take(20).toList();
+    final ledger = s.events.where((ev) => ev.kind == 'gm' && _nowMs - ev.at < const Duration(days: 7).inMilliseconds).take(15).toList();
+    final meals = e.mealsToday();
+    String ago(int at) {
+      final m = (_nowMs - at) ~/ 60000;
+      return m < 90 ? '${m}m ago' : m < 48 * 60 ? '${m ~/ 60}h ago' : '${m ~/ 1440}d ago';
+    }
+
+    final b = StringBuffer()
+      ..writeln('${morning ? 'MORNING REVIEW' : 'CHECK-IN'} · ${_now.toIso8601String().substring(0, 16)} (${const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][_now.weekday - 1]})')
+      ..writeln()
+      ..writeln('PLAYER ${s.profile.name}: Lv ${lv.level} · Rank ${e.rank} · class ${s.profile.mainClass}${s.profile.subclass.isEmpty ? '' : ' / ${s.profile.subclass}'} · title [${s.profile.activeTitle}]')
+      ..writeln('Stats: ${s.stats.entries.map((x) => '${x.key.name} ${x.value.toStringAsFixed(1)}').join(' · ')}')
+      ..writeln('Streak ${s.streak} (best ${s.bestStreak}) · momentum ${(s.momentum * 100).round()}%${e.inPenaltyZone ? ' · IN PENALTY ZONE' : ''} · paths: ${s.profile.paths.map((p) => p.label).join(', ')}')
+      ..writeln('Today: dailies ${dailies.where((q) => q.completed).length}/${dailies.length} done${dailies.any((q) => !q.completed) ? ' (open: ${dailies.where((q) => !q.completed).map((q) => q.title).join('; ')})' : ''} · ${meals.calories}/${s.settings.caloriesTarget} kcal · ${meals.protein}/${s.settings.proteinTarget} g protein')
+      ..writeln('Open quests: ${open.isEmpty ? 'none' : open.map((q) => '${q.title} [${q.kind.name}]').join('; ')}');
+    if (s.facts.isNotEmpty) b.writeln('Known about the player: ${s.facts.reversed.take(10).join(' | ')}');
+    b
+      ..writeln()
+      ..writeln('SINCE YOUR LAST REVIEW:')
+      ..writeln(recent.isEmpty ? '- nothing logged' : recent.map((ev) => '- ${ago(ev.at)}: ${ev.summary}').join('\n'))
+      ..writeln()
+      ..writeln('YOUR LEDGER (last 7 days):')
+      ..writeln(ledger.isEmpty ? '- nothing yet' : ledger.map((ev) => '- ${ago(ev.at)}: ${ev.summary}').join('\n'))
+      ..writeln();
+    if (days.isEmpty) {
+      b.writeln('PHONE SIGNALS: not available (Usage Access is off).');
+    } else {
+      final facts = SignalDigest.facts(days);
+      b
+        ..writeln('PHONE SIGNALS (each row: the night ending on that date, then that day from 04:00; newest last, today is still running):')
+        ..write(SignalDigest.table(days, labels: appLabels))
+        ..writeln(facts.isEmpty ? 'Nothing stands out.' : facts.map((f) => '- $f').join('\n'));
+    }
+    final used = _ledger('quest', today: true).length;
+    b
+      ..writeln()
+      ..writeln('LIMITS LEFT TODAY: quests ${max(0, questsPerDay - used)} · title ${_ledger('title', within: identityEvery).isEmpty ? 'yes' : 'no'} · class ${_ledger('class', within: identityEvery).isEmpty ? 'yes' : 'no'}');
+    return b.toString();
+  }
+
+  /// When no AI is reachable: the few patterns that should never go unsaid.
+  static List<BrainAction> rules(List<DaySignals> days, {double sleepGoalH = 7}) {
+    final full = days.where((d) => d.complete).toList();
+    if (full.isEmpty) return const [];
+    final streak = SignalDigest.shortStreak(full, sleepGoalH: sleepGoalH);
+    final last = full.last;
+    if (streak >= 3) {
+      final nights = full.reversed.take(streak).toList().reversed.map((d) => SignalDigest.hm(d.sleepMin!)).join(', ');
+      return [
+        BrainAction('notice', {
+          'title': 'SLEEP DEBT',
+          'body': '$streak short nights in a row: $nights. Recovery tonight: phone down by 23:00.',
+          'level': 'urgent',
+        }),
+        const BrainAction('quest', {'title': 'Phone down by 23:00 tonight', 'kind': 'urgent', 'stat': 'VIT', 'hours': 22, 'why': 'Sleep debt'}),
+      ];
+    }
+    if (last.nightMin >= 60) {
+      return [
+        BrainAction('notice', {
+          'title': 'NIGHT SCROLL',
+          'body': '${last.nightMin} minutes on the phone between 00:00 and 05:00 last night. Put the phone across the room tonight.',
+          'level': 'info',
+        }),
+      ];
+    }
+    return const [];
+  }
+
+  static const _roleFallback = 'You are the GAME MASTER of HES. Review the player and answer one JSON object: '
+      '{"reply":"...","actions":[...]} with at most 4 moves of type notice, quest, stat, title, class or remember.';
+
+  static String? _role;
+  static Future<String> role([AssetBundle? bundle]) async {
+    if (_role != null) return _role!;
+    try {
+      return _role = await (bundle ?? rootBundle).loadString('assets/roles/game_master.md');
+    } catch (_) {
+      return _roleFallback;
+    }
+  }
+}
