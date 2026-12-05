@@ -5,16 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>HES Core</title>
 <style>
+  @font-face { font-family: 'Orbitron'; src: url('../fonts/Orbitron-700.ttf'); font-weight: 700; }
+  @font-face { font-family: 'Orbitron'; src: url('../fonts/Orbitron-800.ttf'); font-weight: 800; }
+  @font-face { font-family: 'JetBrainsMono'; src: url('../fonts/JetBrainsMono-600.ttf'); font-weight: 600; }
+  @font-face { font-family: 'JetBrainsMono'; src: url('../fonts/JetBrainsMono-700.ttf'); font-weight: 700; }
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
   #host { position: absolute; inset: 0; overflow: hidden; }
   #host > canvas { display: block; width: 100% !important; height: 100% !important; }
   .core-eye { position: absolute; left: 0; top: 0; pointer-events: none; }
   .core-eye svg { width: 100%; height: 100%; }
 </style>
-<!-- The exact VPS Assimilis Core (Elevedenbot assimilis-core.js + assimilis-eye.js + assimilis-logo-live.js). -->
-<script src="assimilis-eye.js"></script>
-<script src="assimilis-core.js"></script>
-<script src="assimilis-logo-live.js"></script>
+<!-- Default face: the HES HUD Core (hes-hud.js). The VPS Assimilis Core (assimilis-*.js) is kept, use core.html?core=vps. -->
+<script src="hes-hud.js"></script>
+<script>
+  if (/[?&]core=vps/.test(location.search)) {
+    document.write('<script src="assimilis-eye.js"><\/script><script src="assimilis-core.js"><\/script><script src="assimilis-logo-live.js"><\/script>');
+  }
+</script>
 </head>
 <body>
 <div id="host"></div>
@@ -23,9 +30,12 @@
     var view = null;
     function send(m) { try { HES.postMessage(JSON.stringify(m)); } catch (_) {} }
     function mount() {
-      if (!window.AssimilisCore) { send({ ready: false, error: 'core script missing' }); return; }
-      view = window.AssimilisCore.mount(document.getElementById('host'), { theme: 'cyan', interactive: true, bloom: true, label: 'HES Core' });
+      var vps = /[?&]core=vps/.test(location.search);
+      var lib = vps ? window.AssimilisCore : window.HesHud;
+      if (!lib) { send({ ready: false, error: 'core script missing' }); return; }
+      view = lib.mount(document.getElementById('host'), { theme: 'cyan', interactive: true, bloom: true, label: 'HES Core' });
       view.start && view.start();
+      window.hesView = view;
       send({ ready: true });
     }
     window.hesGraph = function (g) { try { view && view.setGraph(g); } catch (e) { send({ error: String(e) }); } };

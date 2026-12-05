@@ -19,11 +19,16 @@ class CoreView extends StatefulWidget {
   final String? caption;
   const CoreView({super.key, this.height = 260, this.listening, this.interactive = true, this.caption});
 
+  /// Screenshot tests have no web view: stills of the Core to show instead, by caption.
+  @visibleForTesting
+  static Map<String?, ImageProvider> debugStills = {};
+
   @override
   State<CoreView> createState() => _CoreViewState();
 }
 
 class _CoreViewState extends State<CoreView> {
+
   WebViewController? _web;
   bool _ready = false;
   final _subs = <Worker>[];
@@ -114,7 +119,9 @@ class _CoreViewState extends State<CoreView> {
       child: Stack(children: [
         Positioned.fill(
           child: web == null
-              ? const Center(child: Icon(Icons.blur_circular, size: 96, color: Hes.sys))
+              ? (CoreView.debugStills[widget.caption] != null
+                  ? Image(image: CoreView.debugStills[widget.caption]!, fit: BoxFit.cover)
+                  : const Center(child: Icon(Icons.blur_circular, size: 96, color: Hes.sys)))
               : IgnorePointer(ignoring: !widget.interactive, child: WebViewWidget(controller: web)),
         ),
         if (widget.caption != null)

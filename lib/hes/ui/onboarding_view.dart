@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../services/device_info_service.dart';
+import '../brain/brain_router.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../hes_controller.dart';
@@ -20,6 +22,7 @@ class _OnboardingViewState extends State<OnboardingView> {
   late final TextEditingController _name;
   late final TextEditingController _class;
   late final Set<MaxPath> _paths;
+  bool _installCore = true;
 
   HesController get hes => HesController.to;
 
@@ -30,6 +33,12 @@ class _OnboardingViewState extends State<OnboardingView> {
     _name = TextEditingController(text: p.name == 'Player' ? '' : p.name);
     _class = TextEditingController(text: p.mainClass);
     _paths = {...p.paths};
+  }
+
+  /// The offline brain that fits this phone: LFM2.5 1.2B under 8 GB of RAM, Qwen2.5 3B above.
+  static CoreModel get _coreModel {
+    final ram = Get.isRegistered<DeviceInfoService>() ? Get.find<DeviceInfoService>().totalRamGB.value : 0.0;
+    return CoreModel.recommended((ram * 1024).round());
   }
 
   static String _blurb(MaxPath p) => switch (p) {
@@ -63,6 +72,14 @@ class _OnboardingViewState extends State<OnboardingView> {
         Hes.toast('Next: turn on HES Phone Control so the shield and phone tasks work.');
       }
       await hes.reconcile();
+      if (_installCore) {
+        try {
+          if (!await HesBrain.instance.coreInstalled()) {
+            final r = await HesBrain.instance.installCore(_coreModel);
+            Hes.toast(r.startsWith('ERROR') ? 'System Core download failed. Retry in System > Brain.' : 'Installing the System Core. Progress is in System > Brain.');
+          }
+        } catch (_) {}
+      }
       hes.announce([
         SystemNotice('SYSTEM', 'PLAYER REGISTERED', 'Welcome, ${p.name}. Your daily quests are ready. Fail them and there will be a penalty.', NoticeLevel.gold),
       ]);
@@ -110,6 +127,25 @@ class _OnboardingViewState extends State<OnboardingView> {
               ]),
             ),
           ),
+        if (!widget.editing) ...[
+          const SysHeader('Offline brain'),
+          SysPanel(
+            accent: _installCore ? Hes.sys : AssimilisBrand.line,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            onTap: () => setState(() => _installCore = !_installCore),
+            child: Row(children: [
+              Icon(_installCore ? Icons.check_box : Icons.check_box_outline_blank, color: Hes.sys),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('INSTALL SYSTEM CORE · ${_coreModel.size}', style: AssimilisBrand.label(12, color: AssimilisBrand.text)),
+                  Text('${_coreModel.name}, picked for this phone. Lets HES think with no internet. Downloads in the background; Wi-Fi recommended.',
+                      style: AssimilisBrand.label(9)),
+                ]),
+              ),
+            ]),
+          ),
+        ],
         const SizedBox(height: 14),
         FilledButton(onPressed: _done, child: Text(widget.editing ? 'SAVE' : 'ACCEPT')),
       ]),

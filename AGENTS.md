@@ -21,15 +21,15 @@ Before making architectural, UI or feature changes, **read [`FOUNDER_VISION_AND_
 | `lib/hes/sync/snapshot.dart` + `HermesLink.uploadToWorkspace` | Dated folder snapshot, saved locally and uploaded to the Assimilis workspace. |
 | `lib/hes/voice/hes_voice.dart` | Fish Audio, then the Assimilis voice, then the phone voice. |
 | `lib/hes/tools/search_tools.dart` | YouTube and DuckDuckGo search without keys. |
-| `lib/hes/ui/` | Manhwa UI: `hes_shell.dart` (4 tabs, notices, alarm ring, home routing), `core_view.dart` (VPS Core in a web view: `assets/core/core.html`), tabs, Guard, Brain, System pages, `launcher_view.dart` (home screen + app drawer), onboarding. |
-| `assets/core/` | Exact VPS Core from Elevedenbot (`assimilis-core.js`, `assimilis-eye.js`, `assimilis-logo-live.js`). Do not replace it with a generic animation. |
+| `lib/hes/ui/` | Manhwa UI: `hes_shell.dart` (4 tabs, notices, alarm ring, home routing), `core_view.dart` (the Core in a web view: `assets/core/core.html`), tabs, Guard, Brain, System pages, `launcher_view.dart` (home screen + app drawer), onboarding. |
+| `assets/core/` | `hes-hud.js`: the HES HUD Core, the default face (founder's call, Dec 2026): tick and segment rings, XP band, six stat gauges, scanner, voice ring, "H.E.S. / ASSIMILIS". Data comes from `coreGraph(...)['hud']`. The VPS Core from Elevedenbot (`assimilis-core.js`, `assimilis-eye.js`, `assimilis-logo-live.js`) is kept unchanged and loads with `core.html?core=vps`. |
 | `lib/phone_agent`, `lib/workstation`, `lib/hub`, rest of `lib/` | The three agents (Shadow Army). HES reuses their services; keep them working. |
 
 ## Non-negotiable rules
 
 1. **Offline-first:** boot, UI, tracking, guard and alarms never need a server. Every cloud brain or voice degrades gracefully.
 2. **Privacy Vault stays local:** progress photos, measurements and biometrics are never uploaded. Meal photos go out only if the user turns that on.
-3. **Exact VPS Core face:** keep `assets/core/*.js` unchanged, and keep the canvas at 100% width and height in `core.html`.
+3. **Core face:** the HUD Core (`hes-hud.js`) is the face, at the detail level the founder asked for (a Jarvis-style holographic HUD, original artwork, reading H.E.S. / ASSIMILIS). Never swap it for a plain circle. Keep the VPS Core files unchanged, and keep the canvas at 100% width and height in `core.html`.
 4. **Google Maven mirror first** in `android/settings.gradle.kts` and `android/build.gradle.kts` (avoids CI HTTP 429).
 5. **Essentials are never blocked:** phone, messages, contacts, camera, settings, clock and emergency (`HesController.essential` and `HesGuard.essential`). The launcher must always offer a way out (Exit System opens the home picker).
 6. **No secrets in source or APK:** keys and passwords live in `flutter_secure_storage`, entered by the user.

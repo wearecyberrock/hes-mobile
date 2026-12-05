@@ -251,6 +251,9 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   void refreshApps() => _apps = const [];
 
+  @visibleForTesting
+  set debugApps(List<AppInfo> v) => _apps = v;
+
   /// App name ("tiktok", "spotify") → package, using known aliases then the installed app list.
   Future<({String package, String label})?> resolveApp(String name) async {
     final n = InstantParser.cleanApp(name);

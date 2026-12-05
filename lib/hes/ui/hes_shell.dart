@@ -178,7 +178,10 @@ class _NoticeCardState extends State<_NoticeCard> {
       builder: (_, v, child) => Opacity(opacity: v.clamp(0, 1), child: Transform.scale(scale: 0.9 + 0.1 * v, child: child)),
       child: Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: GestureDetector(
+        // The notices float above the Scaffold, so they need their own Material for text styles.
+        child: Material(
+          type: MaterialType.transparency,
+          child: GestureDetector(
           onTap: () => HesController.to.dismissNotice(widget.n),
           child: Container(
             width: double.infinity,
@@ -196,6 +199,7 @@ class _NoticeCardState extends State<_NoticeCard> {
               Text(widget.n.body, style: AssimilisBrand.body(12, color: AssimilisBrand.muted)),
             ]),
           ),
+        ),
         ),
       ),
     );
