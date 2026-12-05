@@ -107,14 +107,18 @@ class HesApi {
   }
 
   /// One request, trying the LAN address first and then the fallback. Throws a readable message.
-  Future<Map<String, dynamic>> _call(HesPairing p, String method, String path, [Map<String, dynamic>? body]) async {
+  Future<Map<String, dynamic>> _call(HesPairing p, String method, String path, [Map<String, dynamic>? body]) =>
+      _request(p, method, '/assimilis-api/v1/hes/$path', body);
+
+  Future<Map<String, dynamic>> _request(HesPairing p, String method, String fullPath, Map<String, dynamic>? body,
+      {Duration timeout = const Duration(seconds: 20)}) async {
     Object? last;
     for (final base in p.urls) {
-      final uri = Uri.parse('$base/assimilis-api/v1/hes/$path');
+      final uri = Uri.parse('$base$fullPath');
       try {
         final headers = {'Authorization': 'Bearer ${p.token}', if (body != null) 'Content-Type': 'application/json'};
         final r = await (method == 'GET' ? client.get(uri, headers: headers) : client.post(uri, headers: headers, body: jsonEncode(body ?? const {})))
-            .timeout(const Duration(seconds: 20));
+            .timeout(timeout);
         if (r.statusCode == 401) throw const HesApiError('Assimilis no longer knows this phone (device removed). Pair it again.', fatal: true);
         if (r.statusCode == 413) throw const HesApiError('Assimilis refused the upload as too large.');
         Map<String, dynamic> j;
@@ -123,7 +127,8 @@ class HesApi {
         } catch (_) {
           throw HesApiError('Assimilis answered HTTP ${r.statusCode} without JSON at $base (is the HES API on?).');
         }
-        if (r.statusCode >= 400) throw HesApiError('Assimilis: ${j['error'] ?? j['message'] ?? 'HTTP ${r.statusCode}'}');
+        final err = j['error'] is Map ? (j['error'] as Map)['message'] : j['error'];
+        if (r.statusCode >= 400) throw HesApiError('Assimilis: ${err ?? j['message'] ?? 'HTTP ${r.statusCode}'}');
         return j;
       } on HesApiError catch (e) {
         if (e.fatal) rethrow;
@@ -176,6 +181,38 @@ class HesApi {
     if (p == null) return;
     await _call(p, 'POST', 'popups/${Uri.encodeComponent(id)}/action', {'action': action});
   }
+
+  // ── The Assimilis Link: shared models (server: api/assimilis_link.py) ──
+
+  /// Where the Link's OpenAI-compatible API lives on every Assimilis (Desktop and VPS) and on a lending phone.
+  static const linkPath = '/assimilis-api/v1/link/v1';
+
+  /// The models your paired Assimilis lends to this phone ("assimilis" is its default model).
+  Future<List<String>> linkModels() async {
+    final p = await pairing;
+    if (p == null) throw const HesApiError('Not paired with Assimilis.');
+    final r = await _request(p, 'GET', '$linkPath/models', null);
+    return [for (final m in ((r['data'] as List?) ?? const []).whereType<Map>()) '${m['id']}'];
+  }
+
+  /// One turn on your paired Assimilis's own models: [messages] are OpenAI chat messages (system, history, user).
+  /// The phone's history and HES brief go with it, so the answer is the same as asking it on that machine.
+  Future<String> linkChat(List<Map<String, dynamic>> messages, {String model = 'assimilis'}) async {
+    final p = await pairing;
+    if (p == null) throw const HesApiError('Not paired with Assimilis.');
+    final r = await _request(p, 'POST', '$linkPath/chat/completions', {'model': model, 'messages': messages, 'temperature': 0.4},
+        timeout: const Duration(seconds: 120));
+    final choices = (r['choices'] as List?) ?? const [];
+    final first = choices.isEmpty ? null : choices.first;
+    final message = first is Map ? first['message'] : null;
+    final text = message is Map ? '${message['content'] ?? ''}' : '';
+    if (text.trim().isEmpty) throw const HesApiError('Assimilis gave an empty answer.');
+    return text;
+  }
+
+  /// The code that lets an Assimilis borrow this phone's on-phone Core: the same shape as a pairing code.
+  static String lendCode({required String url, required String token, required String deviceId}) =>
+      const JsonEncoder.withIndent('  ').convert({'server_url': url, 'fallback_url': '', 'device_id': deviceId, 'token': token, 'hmac_secret': ''});
 
   // ── Pure parts (tested) ──
 
