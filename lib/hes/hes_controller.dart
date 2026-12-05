@@ -185,6 +185,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
   // ── Assimilis HES API (telemetry up, reflex popups down) ──
 
   bool _apiBusy = false;
+  bool _watchArmed = false; // the background popup check is (re)armed once per app run
   DateTime _apiLast = DateTime(2000);
   final apiStatus = ''.obs;
 
@@ -215,6 +216,11 @@ class HesController extends GetxService with WidgetsBindingObserver {
           ..apiSleepThrough = b.sleepThrough;
         changed();
       }
+      if (!_watchArmed) {
+        final p = await HesApi.instance.pairing;
+        if (p != null) await HesNative.popupWatch(HesApi.watchJson(p));
+        _watchArmed = true;
+      }
       final pops = await HesApi.instance.pendingPopups();
       for (final p in pops) {
         var action = 'dismiss';
@@ -229,6 +235,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
         } catch (_) {}
       }
       if (pops.isNotEmpty) changed();
+      await HesNative.clearPopupNotes(); // shown here now: the background check's notifications can go
       final t = DateTime.now();
       return apiStatus.value = 'Synced ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')} · $sent records sent${pops.isEmpty ? '' : ' · ${pops.length} popup${pops.length == 1 ? '' : 's'}'}';
     } catch (err) {

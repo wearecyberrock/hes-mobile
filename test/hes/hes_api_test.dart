@@ -40,6 +40,17 @@ void main() {
     expect(HesApi.verify({...p, 'hmac_sig': null}, 's3cret'), isFalse);
   });
 
+  test('the background popup check gets only the addresses, token, device id and popup secret', () {
+    final p = HesPairing.parse('{"server_url":"192.168.1.20:8787/","fallback_url":"https://hes.example.org","device_id":"dev_1",'
+        '"token":"hes_abcdefghijklmnopqrstuv","hmac_secret":"s3cret"}');
+    final j = jsonDecode(HesApi.watchJson(p)) as Map<String, dynamic>;
+    expect(j.keys.toSet(), {'urls', 'token', 'device_id', 'hmac_secret'});
+    expect(j['urls'], ['http://192.168.1.20:8787', 'https://hes.example.org']); // LAN first, then the fallback
+    expect(j['token'], 'hes_abcdefghijklmnopqrstuv');
+    expect(j['device_id'], 'dev_1');
+    expect(j['hmac_secret'], 's3cret');
+  });
+
   test('telemetry: finished days once, sleep as soon as the night is over, no password managers', () {
     final days = [_day(3, sleep: 400), _day(4, sleep: 300), _day(5, sleep: 290)];
     final now = DateTime(2026, 12, 5, 9); // the 5th is still running

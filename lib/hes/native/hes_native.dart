@@ -92,6 +92,13 @@ class HesNative {
   static Future<void> scheduleAlarm({required String id, required DateTime at, required String label, List<int> weekdays = const []}) =>
       _call('scheduleAlarm', {'id': id, 'at': at.millisecondsSinceEpoch, 'label': label, 'days': weekdays.join(',')});
   static Future<void> cancelAlarm(String id) => _call('cancelAlarm', {'id': id});
+
+  // ── Assimilis popups while HES is closed (HesPopupWatch.kt) ──
+  /// Starts the 15-minute background check with [pairing] (`HesApi.watchJson`), or stops it with null.
+  static Future<void> popupWatch(String? pairing) => _call('popupWatch', {'pairing': pairing});
+
+  /// HES showed the popups itself: takes down the notifications the background check raised.
+  static Future<void> clearPopupNotes() => _call('clearPopupNotes');
   static Future<void> stopRinging() => _call('stopRinging');
 
   /// If HES was opened by a ringing alarm: {id, at}. Cleared once read.
