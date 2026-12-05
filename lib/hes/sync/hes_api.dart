@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+import '../native/hes_native.dart';
 import '../signals/phone_signals.dart';
 
 /// The pairing bundle Assimilis shows once under HES → Connect → Pair a device.
@@ -95,12 +96,14 @@ class HesApi {
     final me = devices.where((d) => d['id'] == p.deviceId).firstOrNull;
     if (debugPairing == null) await _secure.write(key: _kPairing, value: jsonEncode(p.toJson()));
     _cached = p;
+    if (debugPairing == null) await HesNative.popupWatch(watchJson(p));
     return 'Paired with Assimilis as ${me?['name'] ?? p.deviceId}.';
   }
 
   Future<void> unpair() async {
     _cached = null;
     await _secure.delete(key: _kPairing);
+    await HesNative.popupWatch(null);
   }
 
   /// One request, trying the LAN address first and then the fallback. Throws a readable message.
@@ -175,6 +178,11 @@ class HesApi {
   }
 
   // ── Pure parts (tested) ──
+
+  /// What the background popup check (Android, `HesPopupWatch.kt`) needs: the addresses in the order to try them,
+  /// the device token and the popup secret. Nothing else of the pairing goes to the native side.
+  static String watchJson(HesPairing p) =>
+      jsonEncode({'urls': p.urls, 'token': p.token, 'device_id': p.deviceId, 'hmac_secret': p.hmacSecret});
 
   /// The string Assimilis signs (organelle/hes/popups.py `canonical_popup_string`).
   static String canonical(Map<String, dynamic> p) {

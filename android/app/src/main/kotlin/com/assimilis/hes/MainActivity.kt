@@ -725,6 +725,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        HesPopupWatch.appVisible = true
+    }
+
+    override fun onPause() {
+        HesPopupWatch.appVisible = false
+        super.onPause()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

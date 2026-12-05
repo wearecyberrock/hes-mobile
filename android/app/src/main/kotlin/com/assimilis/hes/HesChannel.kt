@@ -78,6 +78,9 @@ object HesChannel {
                         )
                         result.success(true)
                     }
+                    // ── Assimilis popups while HES is closed (HesPopupWatch.kt) ──
+                    "popupWatch" -> { HesPopupWatch.configure(ctx, call.argument<String>("pairing")); result.success(true) }
+                    "clearPopupNotes" -> { HesPopupWatch.clearNotes(ctx); result.success(true) }
                     "cancelAlarm" -> { HesAlarms.cancel(ctx, call.argument<String>("id")!!); result.success(true) }
                     "stopRinging" -> { HesAlarms.stopRinging(ctx); result.success(true) }
                     "takeLaunchAlarm" -> result.success(HesAlarms.takeRinging(ctx))
