@@ -75,7 +75,7 @@ object HesAlarms {
             val at = o.optLong("at")
             val days = o.optString("days", "")
             val next = if (at > now) at else nextRepeat(at, days, now)
-            if (next != null) schedule(c, id, next, o.optString("label", "Wake up"), days)
+            if (next != null) schedule(c, id, next, o.optString("label", "Wake up"), days) else cancel(c, id) // a one-shot missed while off
         }
     }
 

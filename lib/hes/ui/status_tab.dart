@@ -208,7 +208,8 @@ class _ScreenTimeState extends State<_ScreenTime> {
               Expanded(child: Text(_labels[t.key] ?? t.key, style: AssimilisBrand.body(13), overflow: TextOverflow.ellipsis)),
               Text(
                 shielded[t.key]?.mode == GuardMode.dailyLimit ? '${t.value} / ${shielded[t.key]!.dailyLimitMin} min' : '${t.value} min',
-                style: AssimilisBrand.label(10, color: (shielded[t.key] != null && t.value >= shielded[t.key]!.dailyLimitMin) ? Hes.red : AssimilisBrand.muted),
+                style: AssimilisBrand.label(10,
+                    color: (shielded[t.key]?.mode == GuardMode.dailyLimit && t.value >= shielded[t.key]!.dailyLimitMin) ? Hes.red : AssimilisBrand.muted),
               ),
             ]),
           ),

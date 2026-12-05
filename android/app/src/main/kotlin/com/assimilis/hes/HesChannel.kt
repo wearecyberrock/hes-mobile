@@ -125,24 +125,46 @@ object HesChannel {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    /** Minutes in the foreground per package since 04:00 (HES day). Falls back to the guard's own count. */
+    /**
+     * Minutes in the foreground per package since 04:00 (HES day). Shielded apps report the guard's own count,
+     * which is what the Focus Shield enforces, so the drawer's locks and the "12 / 30 min" lines match the shield.
+     */
     private fun usageToday(c: Context): Map<String, Int> {
         val out = HashMap<String, Int>()
+        val now = System.currentTimeMillis()
         val start = Calendar.getInstance().apply {
             add(Calendar.HOUR_OF_DAY, -4)
-            set(Calendar.HOUR_OF_DAY, 4); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
+            set(Calendar.HOUR_OF_DAY, 4); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
         if (usageAccess(c)) {
             val usm = c.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-            for ((pkg, st) in usm.queryAndAggregateUsageStats(start, System.currentTimeMillis())) {
-                val m = (st.totalTimeInForeground / 60_000).toInt()
+            val raw = usm.queryEvents(start, now)
+            val evs = ArrayList<UsageTime.Ev>()
+            val e = android.app.usage.UsageEvents.Event()
+            while (raw.hasNextEvent()) {
+                raw.getNextEvent(e)
+                if (e.eventType == UsageTime.RESUMED || e.eventType == UsageTime.PAUSED) {
+                    evs.add(UsageTime.Ev(e.packageName, e.className ?: "", e.eventType, e.timeStamp))
+                }
+            }
+            for ((pkg, ms) in UsageTime.foregroundMs(evs, start, now)) {
+                val m = (ms / 60_000).toInt()
                 if (m > 0 && pkg != c.packageName) out[pkg] = m
             }
         }
-        if (out.isEmpty()) {
-            val prefs = HesGuard.prefs(c)
-            val prefix = "used:${HesGuard.dayKey()}:"
-            for ((k, v) in prefs.all) if (k.startsWith(prefix) && v is Long) out[k.removePrefix(prefix)] = (v / 60_000).toInt()
+        val prefs = HesGuard.prefs(c)
+        val shielded = HashSet<String>()
+        runCatching {
+            val rules = org.json.JSONObject(prefs.getString(HesGuard.KEY_CONFIG, "{}") ?: "{}").optJSONArray("rules")
+            for (i in 0 until (rules?.length() ?: 0)) rules?.optJSONObject(i)?.optString("packageName")?.let { shielded.add(it) }
+        }
+        val prefix = "used:${HesGuard.dayKey()}:"
+        for ((k, v) in prefs.all) {
+            if (!k.startsWith(prefix) || v !is Long) continue
+            val pkg = k.removePrefix(prefix)
+            val m = (v / 60_000).toInt()
+            if (pkg == c.packageName) continue
+            if (pkg in shielded) out[pkg] = m else if (m > (out[pkg] ?: 0)) out[pkg] = m
         }
         return out
     }
