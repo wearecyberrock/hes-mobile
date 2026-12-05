@@ -58,6 +58,13 @@ jobs:
         env:
           ASSIMILIS_ALLOW_DEBUG_RELEASE_SIGNING: "true"
         run: flutter build apk --release --target-platform android-arm64
+      - name: Android guard ladder and alarm tests (JVM)
+        # Runs after the build because Flutter generates android/gradlew there.
+        working-directory: android
+        env:
+          ASSIMILIS_ALLOW_DEBUG_RELEASE_SIGNING: "true"
+          HES_VULKAN: "false" # the debug variant's native build only needs the CPU backend
+        run: ./gradlew :app:testDebugUnitTest
       - name: Remove signing files
         if: always()
         run: rm -f android/key.properties "$RUNNER_TEMP/release.jks"
