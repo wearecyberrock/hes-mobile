@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../assimilis/links/hermes_link.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
+import '../signals/phone_signals.dart';
 
 /// One dated folder of everything HES recorded since the last send. Assimilis (or Drive, or anything) reads it:
 ///   HES/2026-12-05_210012/
@@ -19,6 +20,7 @@ import '../engine/models.dart';
 ///     quests.json       open and finished quests
 ///     meals.csv         meals since the last snapshot
 ///     screen-time.csv   minutes per app today (Usage Access)
+///     signals.json      the last days from the phone: sleep estimate, night use, pickups, unlocks, app minutes
 ///     state.json        the full HES state (secrets and private photos excluded)
 ///     photos/           meal photos, only if you allow it
 ///     MANIFEST.json     sent last: every file's size and sha256. No manifest = the folder is still arriving.
@@ -37,7 +39,8 @@ class HesSnapshot {
   }
 
   /// Pure: builds the files from state. [since] = epoch ms of the previous snapshot.
-  static HesSnapshot build(HesEngine e, {required int since, Map<String, int> screenMinutes = const {}, Map<String, String> appLabels = const {}}) {
+  static HesSnapshot build(HesEngine e,
+      {required int since, Map<String, int> screenMinutes = const {}, Map<String, String> appLabels = const {}, List<DaySignals> signals = const []}) {
     final s = e.s;
     final now = e.clock.now();
     final folder = 'HES/${stamp(now)}';
@@ -98,6 +101,14 @@ class HesSnapshot {
     }
     put('screen-time.csv', screen.toString());
 
+    if (signals.isNotEmpty) {
+      put('signals.json', enc.convert({
+        'note': 'Per date. sleep* = the night ending that date (screen off = phone down, an estimate); the rest = the day from 04:00.',
+        'days': signals.map((d) => d.toJson()).toList(),
+        'facts': SignalDigest.facts(signals),
+      }));
+    }
+
     // Full state minus anything that must stay on the phone.
     final shareable = s.toJson()
       ..['meals'] = s.meals.map((m) => (m.toJson()..remove('photoPath'))).toList();
@@ -126,6 +137,14 @@ class HesSnapshot {
         ..writeln('## Screen time today')
         ..writeln(entries.take(10).map((x) => '- ${appLabels[x.key] ?? x.key}: ${x.value} min').join('\n'));
     }
+    if (signals.isNotEmpty) {
+      md
+        ..writeln()
+        ..writeln('## Phone signals')
+        ..writeln()
+        ..writeln(SignalDigest.table(signals, labels: appLabels))
+        ..writeln(SignalDigest.facts(signals).map((f) => '- $f').join('\n'));
+    }
     if (s.facts.isNotEmpty) {
       md
         ..writeln()
@@ -142,6 +161,7 @@ Sent by the HES (Human Efficiency System) Android app. Plain files for any Assim
 - `journal.md` readable summary · `stats.json` level/rank/stats (+ `assimilisBranches`)
 - `events.jsonl` one JSON event per line since the previous snapshot · `quests.json`
 - `meals.csv` · `screen-time.csv` · `state.json` full HES state (no secrets, no private photos)
+- `signals.json` the last days from the phone: sleep estimate, night use, pickups, unlocks, minutes per app and category
 - `photos/` meal photos (only when the player allows it)
 - `MANIFEST.json` is uploaded last and lists every file with its size and sha256. A folder without it is still
   arriving (or the send broke and will resume): do not act on it yet.

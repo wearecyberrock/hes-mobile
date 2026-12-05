@@ -55,6 +55,19 @@ class HesNative {
     return m == null ? const {} : m.map((k, v) => MapEntry('$k', (v as num).toInt()));
   }
 
+  /// Sleep estimate, night use, pickups, unlocks and app/category minutes for the last [days] dates (oldest first).
+  /// Empty without Usage Access.
+  static Future<List<Map<String, dynamic>>> phoneSignals({int days = 7}) async {
+    final l = await _call<List>('phoneSignals', {'days': days});
+    return l == null ? const [] : l.whereType<Map>().map((m) => _plain(m) as Map<String, dynamic>).toList();
+  }
+
+  static Object? _plain(Object? v) => v is Map
+      ? {for (final e in v.entries) '${e.key}': _plain(e.value)}
+      : v is List
+          ? v.map(_plain).toList()
+          : v;
+
   static Future<bool> accessibilityOn() async => await _call<bool>('accessibilityOn') ?? false;
   static Future<bool> usageAccessOn() async => await _call<bool>('usageAccessOn') ?? false;
   static Future<void> openAccessibilitySettings() => _call('openAccessibilitySettings');

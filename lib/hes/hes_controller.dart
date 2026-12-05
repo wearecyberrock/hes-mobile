@@ -21,6 +21,7 @@ import 'brain/brain_router.dart';
 import 'engine/engine.dart';
 import 'engine/models.dart';
 import 'native/hes_native.dart';
+import 'signals/phone_signals.dart';
 import 'sync/snapshot.dart';
 import 'tools/search_tools.dart';
 import 'voice/hes_voice.dart';
@@ -462,6 +463,19 @@ class HesController extends GetxService with WidgetsBindingObserver {
     return ex.executeTask(goal);
   }
 
+  // ── Phone signals ──
+
+  /// The last week from the phone's usage log, cached for 15 minutes (reading it costs a few hundred ms).
+  Future<List<DaySignals>> phoneSignals({bool fresh = false}) async {
+    if (!fresh && _signals != null && DateTime.now().difference(_signalsAt).inMinutes < 15) return _signals!;
+    final raw = await HesNative.phoneSignals(days: 7);
+    _signalsAt = DateTime.now();
+    return _signals = raw.map(DaySignals.fromMap).toList();
+  }
+
+  List<DaySignals>? _signals;
+  DateTime _signalsAt = DateTime(2000);
+
   // ── Snapshot sync ──
 
   Future<void> autoSync() async {
@@ -478,7 +492,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     try {
       final usage = await HesNative.usageToday();
       final labels = {for (final a in await apps()) a.packageName: a.name};
-      final snap = HesSnapshot.build(e, since: state.lastSnapshotAt, screenMinutes: usage, appLabels: labels);
+      final snap = HesSnapshot.build(e, since: state.lastSnapshotAt, screenMinutes: usage, appLabels: labels, signals: await phoneSignals());
       await snap.addPhotos(state, since: state.lastSnapshotAt);
       await snap.saveLocally();
       state.lastSnapshotAt = DateTime.now().millisecondsSinceEpoch;
