@@ -1,0 +1,291 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:get/get.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../assimilis/links/chatgpt_auth.dart';
+import '../../assimilis/links/hermes_link.dart';
+import '../../assimilis/links/shared_providers.dart';
+import '../../services/download_service.dart';
+import '../../services/inference_service.dart';
+import '../engine/engine.dart';
+import '../engine/models.dart';
+import 'actions.dart';
+
+/// Where HES thinks. Auto tries them in this order and falls through on failure:
+/// 1. your connected Assimilis (any model it has, incl. your GPT / Claude / Antigravity logins there)
+/// 2. your ChatGPT account (signed in on the phone)
+/// 3. an API key (optional, under Advanced)
+/// 4. the on-phone System Core model (llama.cpp GGUF) — works with no internet
+enum BrainSource { auto, assimilis, chatgpt, apiKey, local }
+
+extension BrainSourceInfo on BrainSource {
+  String get label => const {
+        BrainSource.auto: 'Auto',
+        BrainSource.assimilis: 'My Assimilis',
+        BrainSource.chatgpt: 'ChatGPT account',
+        BrainSource.apiKey: 'API key',
+        BrainSource.local: 'On-phone Core',
+      }[this]!;
+}
+
+/// The two local models HES offers as its built-in "System Core" (both from the PrivateLM catalog).
+class CoreModel {
+  final String name;
+  final String filename;
+  final String url;
+  final String size;
+  final int minRamGb;
+  const CoreModel(this.name, this.filename, this.url, this.size, this.minRamGb);
+
+  static const strong = CoreModel(
+    'Qwen2.5 3B (strong)',
+    'qwen2.5-3b-instruct-q4_k_m.gguf',
+    'https://huggingface.co/bartowski/Qwen2.5-3B-Instruct-GGUF/resolve/main/Qwen2.5-3B-Instruct-Q4_K_M.gguf',
+    '2.1 GB',
+    8,
+  );
+  static const light = CoreModel(
+    'LFM2.5 1.2B (fast)',
+    'lfm2.5-1.2b-instruct-q4_k_m.gguf',
+    'https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main/LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
+    '731 MB',
+    0,
+  );
+  static const all = [strong, light];
+
+  /// Pick by phone RAM: the 3B model needs ~8 GB phones to stay smooth.
+  static CoreModel recommended(int ramMb) => ramMb >= 7500 ? strong : light;
+}
+
+class HesBrain {
+  HesBrain._();
+  static final HesBrain instance = HesBrain._();
+
+  static const _kSource = 'hes_brain_source';
+  static const _kCore = 'hes_core_model';
+
+  final status = ''.obs; // last route used / error, shown under the chat bar
+  final thinking = false.obs;
+
+  Future<BrainSource> get source async {
+    final p = await SharedPreferences.getInstance();
+    final v = p.getString(_kSource);
+    return BrainSource.values.firstWhere((s) => s.name == v, orElse: () => BrainSource.auto);
+  }
+
+  Future<void> setSource(BrainSource s) async => (await SharedPreferences.getInstance()).setString(_kSource, s.name);
+
+  Future<String?> get coreFilename async => (await SharedPreferences.getInstance()).getString(_kCore);
+
+  // ── System prompt ──────────────────────────────────────────────
+
+  static String systemPrompt(HesEngine e) {
+    final s = e.s;
+    final open = e.openQuests.take(8).map((q) => '- [${q.kind.name}] ${q.title} (${q.stat.name}) ${q.progress.toStringAsFixed(0)}/${q.target.toStringAsFixed(0)} ${q.unit}').join('\n');
+    final meals = e.mealsToday();
+    final persona = switch (s.settings.persona) {
+      VoicePersona.solo => 'cold, clinical Solo Leveling [SYSTEM] voice. Short sentences.',
+      VoicePersona.constellation => 'dramatic Omniscient Reader "constellation" commentator, witty but helpful.',
+      VoicePersona.jarvis => 'calm, sharp tactical coach like JARVIS. Address the player as "sir" sparingly.',
+    };
+    return '''
+You are HES, the Human Efficiency System: ${s.profile.name}'s real-life manhwa [SYSTEM] and personal Jarvis on their Android phone.
+Speak as a $persona Keep replies under 80 words. Push them to improve (looksmaxing, moneymaxing, personalitymaxing, physique, mind, discipline) with concrete next steps.
+
+PLAYER: Lv ${e.level.level} · Rank ${e.rank} · ${s.coins} coins · ${s.ap} AP · streak ${s.streak} · momentum ${(s.momentum * 100).round()}%${e.inPenaltyZone ? ' · IN PENALTY ZONE' : ''}
+Class: ${s.profile.mainClass}${s.profile.subclass.isEmpty ? '' : ' / ${s.profile.subclass}'} · Paths: ${s.profile.paths.map((p) => p.label).join(', ')}
+Stats: ${s.stats.entries.map((x) => '${x.key.name} ${x.value.toStringAsFixed(1)}').join(' · ')}
+Today: ${meals.calories}/${s.settings.caloriesTarget} kcal, ${meals.protein}/${s.settings.proteinTarget} g protein
+Open quests:
+${open.isEmpty ? '- none' : open}
+Guarded apps: ${s.guardRules.where((r) => r.enabled).map((r) => '${r.label} (${r.mode.name}${r.mode == GuardMode.dailyLimit ? ' ${r.dailyLimitMin}m' : ''})').join(', ')}
+
+ANSWER FORMAT: one JSON object, nothing else:
+{"reply": "what you say out loud", "actions": [ ... ]}
+Use actions only when the player asks for something to happen or reports something done. Never log XP for small talk.
+Action types:
+{"type":"log","summary":"did 50 push-ups","stat":"STR|VIT|INT|WIS|CHA|DSC","xp":20,"coins":10,"amount":50}
+{"type":"meal","label":"rice and chicken","calories":650,"protein":45,"carbs":70,"fat":15}
+{"type":"quest","title":"...","kind":"side|urgent|boss|dungeon","stat":"INT","target":1,"unit":"done","hours":24}
+{"type":"complete_quest","match":"words from the quest title"}
+{"type":"daily","title":"...","stat":"CHA","target":1,"unit":"done"}
+{"type":"guard","app":"tiktok","minutes":20,"mode":"dailyLimit|untilQuestsDone|bedtime|always"}
+{"type":"unguard","app":"tiktok"}
+{"type":"alarm","hour":6,"minute":30,"days":[1,2,3,4,5],"label":"Gym"}
+{"type":"calendar","title":"Study COMP2140","start":"2026-12-06T18:00:00","minutes":90}
+{"type":"open_app","app":"spotify"}  {"type":"close_app","app":"tiktok"}
+{"type":"phone_task","goal":"multi-step job to do on the phone screen"}
+{"type":"youtube","query":"..."}  {"type":"web_search","query":"..."}
+{"type":"remember","fact":"..."}
+{"type":"addon","name":"...","domain":"gym|nutrition|study|sleep|looksmax|money|social|custom","description":"...","items":["checklist item", "..."]}
+Now (local time): ${DateTime.now().toIso8601String()}''';
+  }
+
+  // ── Routing ────────────────────────────────────────────────────
+
+  /// Understand one message. Instant commands never wait for a model.
+  Future<BrainResult> think(String input, HesEngine e, {List<Map<String, String>> history = const [], String? imagePath}) async {
+    if (imagePath == null) {
+      final instant = InstantParser.parse(input);
+      if (instant != null) {
+        status.value = 'Instant';
+        return instant;
+      }
+    }
+    thinking.value = true;
+    try {
+      final chosen = await source;
+      final order = chosen == BrainSource.auto ? [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey, BrainSource.local] : [chosen];
+      final errors = <String>[];
+      final sys = systemPrompt(e);
+      for (final src in order) {
+        if (!await available(src)) continue;
+        try {
+          final raw = await _ask(src, sys, input, history, imagePath);
+          if (raw.trim().isEmpty) throw Exception('empty answer');
+          status.value = src.label;
+          return BrainResult.parse(raw, src.name, (s) => jsonDecode(s) as Map<String, dynamic>);
+        } catch (err) {
+          errors.add('${src.label}: ${_short(err)}');
+          debugPrint('[HES brain] ${src.label} failed: $err');
+        }
+      }
+      status.value = errors.isEmpty ? 'No brain connected' : errors.join(' · ');
+      return BrainResult(
+        errors.isEmpty
+            ? 'My brain is offline. Pair your Assimilis, sign in to ChatGPT, or install the on-phone Core in System → Brain. Commands like "lock tiktok", "alarm 6:30" or "ate 600 cal" still work.'
+            : 'I could not reach any brain just now (${errors.first}). Commands like "lock tiktok" or "alarm 6:30" still work offline.',
+        const [],
+        'offline',
+      );
+    } finally {
+      thinking.value = false;
+    }
+  }
+
+  static String _short(Object e) {
+    final s = '$e'.replaceFirst('Exception: ', '');
+    return s.length > 90 ? '${s.substring(0, 90)}…' : s;
+  }
+
+  Future<bool> available(BrainSource s) async {
+    switch (s) {
+      case BrainSource.auto:
+        return true;
+      case BrainSource.assimilis:
+        return HermesLink.instance.configured;
+      case BrainSource.chatgpt:
+        return ChatGptAuth.instance.signedIn;
+      case BrainSource.apiKey:
+        return (await _apiKeyProvider()) != null;
+      case BrainSource.local:
+        if (!Get.isRegistered<InferenceService>()) return false;
+        final inf = Get.find<InferenceService>();
+        if (!inf.supportsLocalInference) return false;
+        return inf.isModelLoaded.value || (await _coreFile()) != null;
+    }
+  }
+
+  Future<String> _ask(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath) async {
+    switch (src) {
+      case BrainSource.assimilis:
+        // Hermes has its own persona; prepend the HES brief to this turn only.
+        HermesLink.instance.newConversation();
+        return HermesLink.instance.chat('[HES MOBILE — answer as described]\n$sys\n\nPLAYER SAYS: $input');
+      case BrainSource.chatgpt:
+        return ChatGptAuth.instance.chat([...history, {'role': 'user', 'content': input}], system: sys);
+      case BrainSource.apiKey:
+        return _openAiCompatible(sys, input, history, imagePath);
+      case BrainSource.local:
+        return _local(sys, input, history, imagePath);
+      case BrainSource.auto:
+        throw StateError('auto is not a concrete source');
+    }
+  }
+
+  // ── API key (OpenAI-compatible) ────────────────────────────────
+
+  Future<({String base, String key, String model})?> _apiKeyProvider() async {
+    final keys = await SharedProviders.load();
+    final preferred = await SharedProviders.agentDefault();
+    for (final id in [preferred, ...SharedProviders.all.map((p) => p.id)]) {
+      final p = SharedProviders.all.where((x) => x.id == id && !x.isHermes).firstOrNull;
+      final k = keys[id]?['key'] ?? '';
+      if (p == null || k.isEmpty) continue;
+      final m = keys[id]?['model'] ?? '';
+      return (base: p.baseUrl, key: k, model: m.isEmpty ? p.defaultModel : m);
+    }
+    return null;
+  }
+
+  Future<String> _openAiCompatible(String sys, String input, List<Map<String, String>> history, String? imagePath) async {
+    final p = (await _apiKeyProvider())!;
+    final Object content = imagePath == null
+        ? input
+        : [
+            {'type': 'text', 'text': input.isEmpty ? 'Analyze this photo. If it is food, log a meal with calories and macros.' : input},
+            {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,${base64Encode(await File(imagePath).readAsBytes())}'}},
+          ];
+    final r = await http
+        .post(Uri.parse('${p.base}/chat/completions'),
+            headers: {'Authorization': 'Bearer ${p.key}', 'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'model': p.model,
+              'messages': [
+                {'role': 'system', 'content': sys},
+                ...history,
+                {'role': 'user', 'content': content},
+              ],
+              'temperature': 0.4,
+            }))
+        .timeout(const Duration(seconds: 90));
+    if (r.statusCode >= 400) throw Exception('HTTP ${r.statusCode}');
+    return '${(jsonDecode(r.body) as Map)['choices']?[0]?['message']?['content'] ?? ''}';
+  }
+
+  // ── On-phone System Core (llama.cpp) ───────────────────────────
+
+  Future<String?> _coreFile() async {
+    if (!Get.isRegistered<DownloadService>()) return null;
+    final dl = Get.find<DownloadService>();
+    final chosen = await coreFilename;
+    for (final f in [?chosen, ...CoreModel.all.map((m) => m.filename)]) {
+      if (await dl.isModelDownloaded(f)) return dl.modelPath(f);
+    }
+    return null;
+  }
+
+  Future<String> _local(String sys, String input, List<Map<String, String>> history, String? imagePath) async {
+    final inf = Get.find<InferenceService>();
+    if (!inf.isModelLoaded.value) {
+      final path = await _coreFile();
+      if (path == null) throw Exception('System Core not installed');
+      final r = await inf.loadModel(path, modelName: path.split('/').last);
+      if (r.startsWith('ERROR')) throw Exception(r.substring(6).trim());
+    }
+    return inf.generate(
+      prompt: input,
+      systemPrompt: sys,
+      conversationHistory: history,
+      source: 'hes',
+      imagePath: imagePath,
+      maxTokens: 400,
+    );
+  }
+
+  /// Starts downloading the System Core in the background (Android download manager, resumable).
+  Future<String> installCore(CoreModel m) async {
+    await (await SharedPreferences.getInstance()).setString(_kCore, m.filename);
+    final dl = Get.find<DownloadService>();
+    if (await dl.isModelDownloaded(m.filename)) return 'System Core already installed.';
+    final r = await dl.downloadModel(url: m.url, filename: m.filename);
+    return r.startsWith('ERROR') ? r : 'Installing ${m.name} (${m.size}). It keeps downloading in the background.';
+  }
+
+  Future<bool> coreInstalled() async => (await _coreFile()) != null;
+}

@@ -1,0 +1,65 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:hes/hes/engine/engine.dart';
+import 'package:hes/hes/engine/models.dart';
+import 'package:hes/hes/hes_controller.dart';
+import 'package:hes/hes/ui/guard_view.dart';
+import 'package:hes/hes/ui/hes_ui.dart';
+import 'package:hes/hes/ui/launcher_view.dart';
+import 'package:hes/hes/ui/onboarding_view.dart';
+import 'package:hes/hes/ui/quests_tab.dart';
+import 'package:hes/hes/ui/status_tab.dart';
+import 'package:hes/hes/ui/system_tab.dart';
+
+/// Renders every HES screen on a phone-sized surface: catches overflow and build errors without a device.
+void main() {
+  late HesController hes;
+
+  setUp(() {
+    Get.testMode = true;
+    hes = HesController();
+    final s = HesEngine.newPlayer(name: 'Player One', paths: [MaxPath.looksmax, MaxPath.moneymax, MaxPath.physiquemax]);
+    s.profile.onboarded = true;
+    s.profile.titles.add('Early Riser');
+    s.profile.activeTitle = 'Early Riser';
+    hes.state = s;
+    final e = HesEngine(s);
+    e.rollover();
+    e.addQuest(title: 'Ship the landing page', kind: QuestKind.urgent, stat: StatId.INT, expiresIn: const Duration(hours: 5));
+    e.addQuest(title: 'Boss: 5K under 25 min', kind: QuestKind.boss, stat: StatId.STR, target: 5, unit: 'km');
+    e.logMeal('Chicken rice bowl', 650, protein: 45);
+    e.addSkill('Spanish', StatId.INT);
+    e.addAlarm(6, 30, weekdays: [1, 2, 3, 4, 5]);
+    s.addons.add({'id': 'a1', 'name': 'Skincare', 'description': 'AM/PM routine', 'items': [{'label': 'Cleanser', 'done': true}, {'label': 'SPF', 'done': false}]});
+    s.ap = 3;
+    Get.put(hes);
+  });
+
+  tearDown(Get.reset);
+
+  Future<void> show(WidgetTester t, Widget w, {bool scaffold = true}) async {
+    t.view.physicalSize = const Size(1080, 2340);
+    t.view.devicePixelRatio = 2.75;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(GetMaterialApp(theme: Hes.theme(), home: scaffold ? Scaffold(body: w) : w));
+    await t.pump(const Duration(milliseconds: 50));
+    expect(t.takeException(), isNull);
+  }
+
+  testWidgets('Status tab', (t) => show(t, const StatusTab()));
+  testWidgets('Quests tab', (t) => show(t, const QuestsTab()));
+  testWidgets('System tab', (t) => show(t, const SystemTab()));
+  testWidgets('Focus Shield', (t) => show(t, const GuardView(), scaffold: false));
+  testWidgets('Alarms', (t) => show(t, const AlarmsView(), scaffold: false));
+  testWidgets('Shop', (t) => show(t, const ShopView(), scaffold: false));
+  testWidgets('Skills', (t) => show(t, const SkillsView(), scaffold: false));
+  testWidgets('Addons', (t) => show(t, const AddonsView(), scaffold: false));
+  testWidgets('Settings', (t) => show(t, const SettingsView(), scaffold: false));
+  testWidgets('Sync', (t) => show(t, const SyncView(), scaffold: false));
+  testWidgets('Onboarding', (t) => show(t, const OnboardingView(), scaffold: false));
+  testWidgets('Home screen (classic)', (t) async {
+    hes.state.settings.launcherClassic = true;
+    await show(t, const HomeScreen(preview: true), scaffold: false);
+  });
+}

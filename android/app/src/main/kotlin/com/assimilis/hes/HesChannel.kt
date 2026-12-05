@@ -1,0 +1,229 @@
+package com.assimilis.hes
+
+import android.app.Activity
+import android.app.AppOpsManager
+import android.app.usage.UsageStatsManager
+import android.content.ComponentName
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Process
+import android.provider.CalendarContract
+import android.provider.Settings
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.util.Calendar
+import java.util.TimeZone
+
+/** `com.assimilis.hes/system`: guard, alarms, calendar, usage and home-screen mode for the Dart side. */
+object HesChannel {
+    const val NAME = "com.assimilis.hes/system"
+    private const val HOME_ALIAS = "com.assimilis.hes.HesHome"
+    var channel: MethodChannel? = null
+    var launchedAsHome = false
+
+    fun register(engine: FlutterEngine, activity: Activity) {
+        val ctx = activity.applicationContext
+        val ch = MethodChannel(engine.dartExecutor.binaryMessenger, NAME)
+        channel = ch
+        ch.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    // ── Guard ──
+                    "pushGuard" -> {
+                        HesGuard.prefs(ctx).edit().putString(HesGuard.KEY_CONFIG, call.argument<String>("config") ?: "{}").apply()
+                        result.success(true)
+                    }
+                    "drainGuardReports" -> result.success(HesGuard.drainReports(ctx))
+                    "usageToday" -> result.success(usageToday(ctx))
+                    "accessibilityOn" -> result.success(AgentAccessibilityService.isRunning())
+                    "usageAccessOn" -> result.success(usageAccess(ctx))
+                    "openAccessibilitySettings" -> { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); result.success(true) }
+                    "openUsageAccessSettings" -> { activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)); result.success(true) }
+                    "openBatterySettings" -> {
+                        val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
+                        runCatching { activity.startActivity(i) }.onFailure { activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                        result.success(true)
+                    }
+                    "closeApp" -> {
+                        val g = AgentAccessibilityService.instance?.guard
+                        result.success(g?.close(call.argument<String>("package") ?: "") ?: false)
+                    }
+                    // ── Alarms ──
+                    "canExactAlarm" -> result.success(HesAlarms.canExact(ctx))
+                    "openExactAlarmSettings" -> {
+                        if (Build.VERSION.SDK_INT >= 31) {
+                            activity.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}")))
+                        }
+                        result.success(true)
+                    }
+                    "scheduleAlarm" -> {
+                        HesAlarms.schedule(
+                            ctx, call.argument<String>("id")!!, (call.argument<Number>("at")!!).toLong(),
+                            call.argument<String>("label") ?: "Wake up", call.argument<String>("days") ?: "",
+                        )
+                        result.success(true)
+                    }
+                    "cancelAlarm" -> { HesAlarms.cancel(ctx, call.argument<String>("id")!!); result.success(true) }
+                    "stopRinging" -> { HesAlarms.stopRinging(ctx); result.success(true) }
+                    "takeLaunchAlarm" -> result.success(HesAlarms.takeRinging(ctx))
+                    // ── Calendar ──
+                    "calendarEvents" -> result.success(events(ctx, call.argument<Int>("days") ?: 7))
+                    "addCalendarEvent" -> result.success(
+                        addEvent(
+                            ctx, call.argument<String>("title") ?: "HES", (call.argument<Number>("start")!!).toLong(),
+                            (call.argument<Number>("end")!!).toLong(), call.argument<String>("description"),
+                        ),
+                    )
+                    // ── Home screen ──
+                    "homeModeEnabled" -> result.success(
+                        ctx.packageManager.getComponentEnabledSetting(ComponentName(ctx, HOME_ALIAS)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    )
+                    "setHomeMode" -> {
+                        val on = call.argument<Boolean>("on") == true
+                        ctx.packageManager.setComponentEnabledSetting(
+                            ComponentName(ctx, HOME_ALIAS),
+                            if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP,
+                        )
+                        result.success(true)
+                    }
+                    "isDefaultHome" -> {
+                        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                        val res = ctx.packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY)
+                        result.success(res?.activityInfo?.packageName == ctx.packageName)
+                    }
+                    "openHomePicker" -> {
+                        val i = Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { activity.startActivity(i) }.onFailure { activity.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                        result.success(true)
+                    }
+                    "launchedAsHome" -> result.success(launchedAsHome)
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("HES_NATIVE", e.message ?: e.toString(), null)
+            }
+        }
+    }
+
+    fun isHomeIntent(i: Intent?) = i?.action == Intent.ACTION_MAIN && i.hasCategory(Intent.CATEGORY_HOME)
+
+    // ── Usage ──
+
+    private fun usageAccess(c: Context): Boolean {
+        val ops = c.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val mode = if (Build.VERSION.SDK_INT >= 29) {
+            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), c.packageName)
+        } else {
+            @Suppress("DEPRECATION")
+            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), c.packageName)
+        }
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    /**
+     * Minutes in the foreground per package since 04:00 (HES day). Shielded apps report the guard's own count,
+     * which is what the Focus Shield enforces, so the drawer's locks and the "12 / 30 min" lines match the shield.
+     */
+    private fun usageToday(c: Context): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        val now = System.currentTimeMillis()
+        val start = Calendar.getInstance().apply {
+            add(Calendar.HOUR_OF_DAY, -4)
+            set(Calendar.HOUR_OF_DAY, 4); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        if (usageAccess(c)) {
+            val usm = c.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val raw = usm.queryEvents(start, now)
+            val evs = ArrayList<UsageTime.Ev>()
+            val e = android.app.usage.UsageEvents.Event()
+            while (raw.hasNextEvent()) {
+                raw.getNextEvent(e)
+                if (e.eventType == UsageTime.RESUMED || e.eventType == UsageTime.PAUSED) {
+                    evs.add(UsageTime.Ev(e.packageName, e.className ?: "", e.eventType, e.timeStamp))
+                }
+            }
+            for ((pkg, ms) in UsageTime.foregroundMs(evs, start, now)) {
+                val m = (ms / 60_000).toInt()
+                if (m > 0 && pkg != c.packageName) out[pkg] = m
+            }
+        }
+        val prefs = HesGuard.prefs(c)
+        val shielded = HashSet<String>()
+        runCatching {
+            val rules = org.json.JSONObject(prefs.getString(HesGuard.KEY_CONFIG, "{}") ?: "{}").optJSONArray("rules")
+            for (i in 0 until (rules?.length() ?: 0)) rules?.optJSONObject(i)?.optString("packageName")?.let { shielded.add(it) }
+        }
+        val prefix = "used:${HesGuard.dayKey()}:"
+        for ((k, v) in prefs.all) {
+            if (!k.startsWith(prefix) || v !is Long) continue
+            val pkg = k.removePrefix(prefix)
+            val m = (v / 60_000).toInt()
+            if (pkg == c.packageName) continue
+            if (pkg in shielded) out[pkg] = m else if (m > (out[pkg] ?: 0)) out[pkg] = m
+        }
+        return out
+    }
+
+    // ── Calendar ──
+
+    private fun hasCalendar(c: Context, write: Boolean) =
+        c.checkSelfPermission(if (write) android.Manifest.permission.WRITE_CALENDAR else android.Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    private fun events(c: Context, days: Int): List<Map<String, Any?>> {
+        if (!hasCalendar(c, false)) return emptyList()
+        val now = System.currentTimeMillis()
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
+            android.content.ContentUris.appendId(it, now)
+            android.content.ContentUris.appendId(it, now + days * 86_400_000L)
+        }.build()
+        val out = ArrayList<Map<String, Any?>>()
+        c.contentResolver.query(
+            uri,
+            arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY),
+            null, null, "${CalendarContract.Instances.BEGIN} ASC",
+        )?.use { cur ->
+            while (cur.moveToNext() && out.size < 60) {
+                out.add(mapOf("title" to cur.getString(0), "start" to cur.getLong(1), "end" to cur.getLong(2), "allDay" to (cur.getInt(3) == 1)))
+            }
+        }
+        return out
+    }
+
+    /** Returns null on success, else the reason. */
+    private fun addEvent(c: Context, title: String, start: Long, end: Long, description: String?): String? {
+        if (!hasCalendar(c, true)) return "Allow Calendar access for HES first."
+        var calId = -1L
+        c.contentResolver.query(
+            CalendarContract.Calendars.CONTENT_URI,
+            arrayOf(CalendarContract.Calendars._ID, CalendarContract.Calendars.IS_PRIMARY, CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL),
+            null, null, null,
+        )?.use { cur ->
+            while (cur.moveToNext()) {
+                if (cur.getInt(2) < CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR) continue
+                if (calId < 0 || cur.getInt(1) == 1) calId = cur.getLong(0)
+            }
+        }
+        if (calId < 0) return "No writable calendar on this phone. Add a Google account calendar first."
+        val v = ContentValues().apply {
+            put(CalendarContract.Events.CALENDAR_ID, calId)
+            put(CalendarContract.Events.TITLE, title)
+            put(CalendarContract.Events.DTSTART, start)
+            put(CalendarContract.Events.DTEND, end)
+            put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
+            if (description != null) put(CalendarContract.Events.DESCRIPTION, description)
+        }
+        val uri = c.contentResolver.insert(CalendarContract.Events.CONTENT_URI, v) ?: return "The calendar refused the event."
+        val id = uri.lastPathSegment?.toLongOrNull() ?: return null
+        c.contentResolver.insert(CalendarContract.Reminders.CONTENT_URI, ContentValues().apply {
+            put(CalendarContract.Reminders.EVENT_ID, id)
+            put(CalendarContract.Reminders.MINUTES, 10)
+            put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
+        })
+        return null
+    }
+}
