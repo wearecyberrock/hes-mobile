@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hes/assimilis/links/chatgpt_auth.dart';
+import 'package:hes/assimilis/settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 String _jwt(Map<String, dynamic> claims) {
@@ -57,6 +58,8 @@ void main() {
     var issued = 0;
     var refreshes = 0;
     var lastBody = '';
+    final asked = <String>[];
+    var catalogAsks = <String>[];
     String access(int n) => _jwt({
           'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600,
           'https://api.openai.com/auth': {'chatgpt_account_id': 'acct-9'},
@@ -117,11 +120,29 @@ void main() {
             refreshes++;
             liveToken = access(++issued);
             return json(200, {'access_token': liveToken, 'expires_in': 3600}); // no new refresh token: keep r1
+          case '/codex/models':
+            expect(req.headers.value('authorization'), 'Bearer $liveToken');
+            expect(req.headers.value('chatgpt-account-id'), 'acct-9');
+            catalogAsks.add(req.uri.queryParameters['client_version'] ?? '');
+            // As the real backend: the newest client version sees the account's whole list.
+            if (req.uri.queryParameters['client_version'] != '99.0.0') return json(200, {'models': []});
+            return json(200, {
+              'models': [
+                {'slug': 'gpt-5.4', 'priority': 5, 'visibility': 'list'},
+                {'slug': 'gpt-5.6-sol', 'priority': 1, 'visibility': 'list'},
+                {'slug': 'codex-auto-review', 'priority': 0, 'visibility': 'hide'},
+              ],
+            });
           case '/codex/responses':
             lastBody = body;
             if (req.headers.value('authorization') != 'Bearer $liveToken') return json(401, {'error': 'expired'});
             expect(req.headers.value('chatgpt-account-id'), 'acct-9');
-            expect(jsonDecode(body)['model'], 'gpt-5.5');
+            final model = '${jsonDecode(body)['model']}';
+            asked.add(model);
+            if (model == 'gpt-6-sol') {
+              return json(400, {'detail': "The 'gpt-6-sol' model is not supported when using Codex with a ChatGPT account."});
+            }
+            expect(model, anyOf('gpt-5.5', 'gpt-5.6-sol'));
             req.response.headers.contentType = ContentType('text', 'event-stream', charset: 'utf-8');
             req.response.write('data: {"type":"response.output_text.delta","delta":"Hi "}\n\n'
                 'data: {"type":"response.output_text.delta","delta":"Jin ✓"}\n\ndata: {"type":"response.completed"}\n\n');
@@ -132,6 +153,7 @@ void main() {
       final base = 'http://127.0.0.1:${server.port}';
       ChatGptAuth.issuerUrl = base;
       ChatGptAuth.responsesUrl = '$base/codex/responses';
+      ChatGptAuth.modelsUrl = '$base/codex/models';
       ChatGptAuth.pollFloor = const Duration(milliseconds: 50);
       ChatGptAuth.launch = (u) async {
         log.add('open ${u.path}');
@@ -186,5 +208,41 @@ void main() {
       ]);
       expect(jsonEncode(input.last), contains('data:image/jpeg;base64,AQID'));
     });
+
+    test('a model the account does not have moves to the account\'s own best model, and stays there', () async {
+      final settings = await AssimilisSettings.get();
+      await settings.setBlob('chatgpt_model', 'gpt-6-sol');
+      // An old list from before: the picked model looks allowed, so the first try is the refused one.
+      await settings.setBlob('chatgpt_models', jsonEncode({'at': DateTime.now().millisecondsSinceEpoch ~/ 1000, 'models': ['gpt-6-sol', 'gpt-5.5']}));
+      asked.clear();
+      catalogAsks = [];
+      expect(await ChatGptAuth.instance.chat([{'role': 'user', 'content': 'hi'}]), 'Hi Jin ✓');
+      expect(asked, ['gpt-6-sol', 'gpt-5.6-sol']);
+      expect(catalogAsks, ['99.0.0']);
+      expect(settings.blob('chatgpt_model'), 'gpt-5.6-sol');
+      expect(await ChatGptAuth.instance.accountModels(), ['gpt-5.6-sol', 'gpt-5.4']);
+
+      asked.clear();
+      expect(await ChatGptAuth.instance.chat([{'role': 'user', 'content': 'again'}]), 'Hi Jin ✓');
+      expect(asked, ['gpt-5.6-sol']);
+    });
+  });
+
+  test('catalog ranking and refused-model detection', () {
+    expect(
+        ChatGptAuth.rankModels([
+          {'slug': 'b', 'priority': 2},
+          {'slug': 'a', 'priority': 2},
+          {'slug': 'top', 'priority': 0},
+          {'slug': 'hidden', 'priority': -1, 'visibility': 'hide'},
+          {'slug': 'top', 'priority': 9},
+          'junk',
+          {'slug': 'none'},
+        ]),
+        ['top', 'a', 'b', 'none']);
+    expect(ChatGptAuth.rankModels(null), isEmpty);
+    expect(ChatGptAuth.modelRefused(400, '{"detail":"The \'gpt-6-sol\' model is not supported when using Codex with a ChatGPT account."}'), isTrue);
+    expect(ChatGptAuth.modelRefused(400, '{"detail":"Invalid input: messages"}'), isFalse);
+    expect(ChatGptAuth.modelRefused(500, 'model not supported'), isFalse);
   });
 }

@@ -30,8 +30,12 @@ class ChatGptAuth {
   static Future<bool> Function(Uri) launch = (u) => launchUrl(u, mode: LaunchMode.externalApplication);
   @visibleForTesting
   static Duration pollFloor = const Duration(seconds: 3);
-  // The slugs the ChatGPT (Codex) backend accepts with a subscription, as Hermes lists them; others answer 400.
-  static const models = ['gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4-mini', 'gpt-5.4'];
+  @visibleForTesting
+  static String modelsUrl = 'https://chatgpt.com/backend-api/codex/models';
+  // Used only until the account's own list is fetched (or when it cannot be). Which models a ChatGPT account may use
+  // depends on its plan, so the safest widely-available one comes first; a model the account lacks answers 400.
+  static const models = ['gpt-5.6-sol', 'gpt-5.5', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-6-sol', 'gpt-6-luna'];
+  static const _kModels = 'chatgpt_models'; // {"at": unix seconds, "models": [...]}: the account's own list
   static const _ua = 'HESMobile/1.0';
   static const _originator = 'hes_mobile';
 
@@ -251,16 +255,96 @@ class ChatGptAuth {
     };
   }
 
-  /// The model picked in settings, or the first one.
-  static Future<String> pickedModel() async {
-    final m = (await AssimilisSettings.get()).blob('chatgpt_model');
-    return m != null && models.contains(m) ? m : models.first;
+  /// The models this ChatGPT account may use, best first: asked from the ChatGPT backend the way Hermes and the Codex
+  /// CLI ask (newest client version first, then the ungated one), kept for a day. [models] when it cannot be asked.
+  Future<List<String>> accountModels({bool refresh = false}) async {
+    final s = await AssimilisSettings.get();
+    List<String>? kept;
+    var at = 0;
+    try {
+      final j = jsonDecode(s.blob(_kModels) ?? '') as Map;
+      kept = [for (final m in (j['models'] as List)) '$m'];
+      at = (j['at'] as num).toInt();
+    } catch (_) {}
+    if (!refresh && kept != null && kept.isNotEmpty && _now() - at < 86400) return kept;
+    try {
+      final token = await _accessToken();
+      final headers = {'Authorization': 'Bearer $token', 'originator': _originator, 'User-Agent': _ua, ...accountHeaders(await _load())};
+      for (final v in const ['99.0.0', '0.0.0']) {
+        final r = await _http.get(Uri.parse('$modelsUrl?client_version=$v'), headers: headers).timeout(const Duration(seconds: 15));
+        if (r.statusCode != 200) continue;
+        final found = rankModels((jsonDecode(utf8.decode(r.bodyBytes)) as Map)['models']);
+        if (found.isEmpty) continue;
+        await s.setBlob(_kModels, jsonEncode({'at': _now(), 'models': found}));
+        return found;
+      }
+    } catch (e) {
+      debugPrint('[ChatGPT] could not list the account\'s models: $e');
+    }
+    return kept != null && kept.isNotEmpty ? kept : models;
   }
+
+  /// Pure, for tests: the visible slugs of a Codex models catalog, by priority (as Hermes ranks them).
+  @visibleForTesting
+  static List<String> rankModels(Object? entries) {
+    final rows = <(int, String)>[];
+    for (final e in entries is List ? entries : const []) {
+      if (e is! Map) continue;
+      final slug = '${e['slug'] ?? ''}'.trim();
+      final vis = '${e['visibility'] ?? ''}'.trim().toLowerCase();
+      if (slug.isEmpty || vis == 'hide' || vis == 'hidden') continue;
+      final p = e['priority'];
+      rows.add((p is num ? p.toInt() : 10000, slug));
+    }
+    rows.sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
+    final out = <String>[];
+    for (final r in rows) {
+      if (!out.contains(r.$2)) out.add(r.$2);
+    }
+    return out;
+  }
+
+  /// The model picked in settings when this account has it, else the account's best one.
+  Future<String> pickedModel() async {
+    final m = (await AssimilisSettings.get()).blob('chatgpt_model');
+    final have = await accountModels();
+    return m != null && have.contains(m) ? m : have.first;
+  }
+
+  /// A 400 that says the model is not available to this account ("The 'gpt-6-sol' model is not supported when using
+  /// Codex with a ChatGPT account").
+  @visibleForTesting
+  static bool modelRefused(int status, String body) =>
+      status == 400 && RegExp(r'model', caseSensitive: false).hasMatch(body) && RegExp(r'not (supported|available|found)|does not exist|unsupported|access', caseSensitive: false).hasMatch(body);
 
   /// One reply from the ChatGPT subscription (Responses API, streamed and collected).
   /// [image] (jpeg bytes) is attached to the last user message.
+  /// With no [model], it uses the picked one; when the account does not have that model it asks for the account's own
+  /// list once, moves to the best model there and remembers it, so one refused model does not take the brain down.
   Future<String> chat(List<Map<String, String>> messages, {String system = '', String? model, void Function(String)? onDelta, Uint8List? image}) async {
-    model ??= await pickedModel();
+    if (model != null) return _chat(messages, system, model, onDelta, image);
+    final tried = <String>{};
+    var next = await pickedModel();
+    var refreshed = false;
+    while (true) {
+      tried.add(next);
+      try {
+        final out = await _chat(messages, system, next, onDelta, image);
+        final s = await AssimilisSettings.get();
+        if (s.blob('chatgpt_model') != next) await s.setBlob('chatgpt_model', next);
+        return out;
+      } on ModelRefused catch (e) {
+        final list = await accountModels(refresh: !refreshed);
+        refreshed = true;
+        final other = list.where((m) => !tried.contains(m)).firstOrNull;
+        if (other == null || tried.length >= 4) throw Exception('ChatGPT refused the model $next for this account (${e.message}). Pick another model in Links.');
+        debugPrint('[ChatGPT] $next is not available to this account; trying $other');
+        next = other;
+      }
+    }
+  }
+
+  Future<String> _chat(List<Map<String, String>> messages, String system, String model, void Function(String)? onDelta, Uint8List? image) async {
     final sid = _b64url(List.generate(16, (_) => Random.secure().nextInt(256)));
     Future<http.StreamedResponse> send(String token) async {
       final req = http.Request('POST', Uri.parse(responsesUrl))
@@ -303,6 +387,7 @@ class ChatGptAuth {
     if (res.statusCode >= 400) {
       final body = await res.stream.bytesToString();
       if (res.statusCode == 429) throw Exception('ChatGPT usage limit reached for now.');
+      if (modelRefused(res.statusCode, body)) throw ModelRefused(body.length > 160 ? body.substring(0, 160) : body);
       throw Exception('ChatGPT returned ${res.statusCode}: ${body.length > 200 ? body.substring(0, 200) : body}');
     }
     return readStream(res.stream.transform(utf8.decoder).transform(const LineSplitter()), onDelta: onDelta).timeout(const Duration(minutes: 4));
@@ -346,4 +431,12 @@ class ChatGptAuth {
     if (text.trim().isEmpty) throw Exception('The ChatGPT stream closed before the reply.');
     return text.trim();
   }
+}
+
+/// The ChatGPT backend does not let this account use the model asked for.
+class ModelRefused implements Exception {
+  final String message;
+  const ModelRefused(this.message);
+  @override
+  String toString() => 'ModelRefused: $message';
 }

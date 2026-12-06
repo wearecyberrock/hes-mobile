@@ -190,7 +190,21 @@ class _BrainViewState extends State<BrainView> {
             const SizedBox(height: 8),
             FilledButton(onPressed: _fish, child: const Text('SET FISH AUDIO VOICE')),
             const SizedBox(height: 6),
-            OutlinedButton(onPressed: () => HesVoice.instance.say('System online. All functions nominal.'), child: const Text('TEST VOICE')),
+            OutlinedButton(
+                onPressed: () async {
+                  if ((await HesVoice.instance.fishConfig()).key.isEmpty) {
+                    await HesVoice.instance.say('System online. All functions nominal.');
+                    return;
+                  }
+                  Hes.toast(await HesVoice.instance.testFish());
+                },
+                child: const Text('TEST VOICE')),
+            Obx(() => HesVoice.instance.fishError.value.isEmpty
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('Fish Audio: ${HesVoice.instance.fishError.value}', style: AssimilisBrand.label(9, color: Hes.red)),
+                  )),
           ]),
         ),
         const SysHeader('Advanced', color: AssimilisBrand.faint),
@@ -254,7 +268,7 @@ class _BrainViewState extends State<BrainView> {
           const SizedBox(height: 8),
           TextField(controller: ref, decoration: const InputDecoration(labelText: 'Voice reference id')),
           const SizedBox(height: 8),
-          TextField(controller: model, decoration: const InputDecoration(labelText: 'Model')),
+          TextField(controller: model, decoration: InputDecoration(labelText: 'Model', helperText: HesVoice.models.join(' · '))),
         ]),
         actions: [
           TextButton(onPressed: () => Get.back(result: false), child: const Text('CANCEL')),
@@ -264,7 +278,8 @@ class _BrainViewState extends State<BrainView> {
     ));
     if (ok != true) return;
     await HesVoice.instance.saveFish(key: key.text.trim().isEmpty ? cfg.key : key.text.trim(), reference: ref.text.trim(), model: model.text.trim());
-    Hes.toast('Voice saved.');
+    Hes.toast('Voice saved. Testing it…');
+    Hes.toast(await HesVoice.instance.testFish());
   }
 }
 

@@ -155,7 +155,10 @@ ${Addons(e).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra'
       final sys = systemPrompt(e, extra: extra) + BrainSkill.section(skills, playbooks);
       if (playbooks.isNotEmpty) debugPrint('[HES brain] skills: ${playbooks.map((k) => k.name).join(', ')}');
       for (final src in order) {
-        if (!await available(src)) continue;
+        if (!await available(src)) {
+          if (src == BrainSource.local && (chosen == BrainSource.local || errors.isNotEmpty)) errors.add('${src.label}: ${await _localMissing()}');
+          continue;
+        }
         try {
           final raw = await _ask(src, sys, input, history, imagePath);
           if (raw.trim().isEmpty) throw Exception('empty answer');
@@ -170,7 +173,7 @@ ${Addons(e).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra'
       return BrainResult(
         errors.isEmpty
             ? 'My brain is offline. Pair your Assimilis, sign in to ChatGPT, or install the on-phone Core in System → Brain. Commands like "lock tiktok", "alarm 6:30" or "ate 600 cal" still work.'
-            : 'I could not reach any brain just now (${errors.first}). Commands like "lock tiktok" or "alarm 6:30" still work offline.',
+            : 'I could not reach any brain just now (${errors.join('; ')}). Commands like "lock tiktok" or "alarm 6:30" still work offline.',
         const [],
         'offline',
       );
@@ -219,6 +222,12 @@ ${Addons(e).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra'
         if (!inf.supportsLocalInference) return false;
         return inf.isModelLoaded.value || (await _coreFile()) != null;
     }
+  }
+
+  /// Why the on-phone model cannot think right now, in words the player can act on.
+  Future<String> _localMissing() async {
+    if (!Get.isRegistered<InferenceService>() || !Get.find<InferenceService>().supportsLocalInference) return 'this phone cannot run a local model';
+    return 'no model downloaded (install the System Core in System → Brain)';
   }
 
   Future<String> _ask(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath, {String lead = 'PLAYER SAYS'}) async {
@@ -297,6 +306,8 @@ ${Addons(e).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra'
 
   // ── On-phone System Core (llama.cpp) ───────────────────────────
 
+  /// The on-phone model to think with: the System Core picked in Brain, else either Core model, else any chat model
+  /// already downloaded on this phone (Chat & Models and the Workstation share one folder), newest first.
   Future<String?> _coreFile() async {
     if (!Get.isRegistered<DownloadService>()) return null;
     final dl = Get.find<DownloadService>();
@@ -304,7 +315,22 @@ ${Addons(e).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra'
     for (final f in [?chosen, ...CoreModel.all.map((m) => m.filename)]) {
       if (await dl.isModelDownloaded(f)) return dl.modelPath(f);
     }
-    return null;
+    final dir = await dl.modelsDir;
+    final any = pickChatModel([
+      for (final name in await dl.getDownloadedModels())
+        (name: name, modified: File('$dir/$name').statSync().modified),
+    ]);
+    return any == null ? null : '$dir/$any';
+  }
+
+  /// Pure, for tests: the newest downloaded file that is a chat model (GGUF or LiteRT), not a vision projector,
+  /// an embedding, speech or image model.
+  @visibleForTesting
+  static String? pickChatModel(List<({String name, DateTime modified})> files) {
+    final skip = RegExp(r'mmproj|embed|whisper|tts|vae|clip|diffusion|realistic|sd[-_]?\d|flux|rerank', caseSensitive: false);
+    final ok = files.where((f) => RegExp(r'\.(gguf|litertlm)$', caseSensitive: false).hasMatch(f.name) && !skip.hasMatch(f.name)).toList()
+      ..sort((a, b) => b.modified.compareTo(a.modified));
+    return ok.firstOrNull?.name;
   }
 
   Future<String> _local(String sys, String input, List<Map<String, String>> history, String? imagePath) async {
