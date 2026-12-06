@@ -246,6 +246,9 @@ class GameMaster {
     if (s.facts.isNotEmpty) b.writeln('Known about the player: ${s.facts.reversed.take(10).join(' | ')}');
     final addons = Addons(e).brief().trim();
     if (addons.isNotEmpty) b.writeln(addons.replaceFirst(RegExp(r'\(log with[^\n]*\)'), ''));
+    // What the player actually entered, so the review can judge the trend, not just the tracker's name.
+    final data = Addons(e).dataBrief(recent: 2, budget: 2500).trim();
+    if (data.isNotEmpty) b.writeln(data.replaceFirst(RegExp(r'\(what the player entered[^\n]*\)'), ''));
     b
       ..writeln()
       ..writeln('SINCE YOUR LAST REVIEW:')
