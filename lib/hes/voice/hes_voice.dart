@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
@@ -16,17 +16,41 @@ class HesVoice {
   static final HesVoice instance = HesVoice._();
   static const _secure = FlutterSecureStorage();
   static const defaultReference = 'e13fa398a7f445a685316a3de6089ce7'; // Assimilis JARVIS voice
-  static const defaultModel = 's3-pro';
+  // The Fish models Assimilis uses (server/api/world_voice.py FISH_MODELS), best first. A model the key's plan does
+  // not include answers 400 or 402, so the next one is tried, as the server does.
+  static const models = ['drama-3', 's2.1-pro', 's2.1-pro-free'];
+  static const defaultModel = 's2.1-pro-free';
+  static const _retired = {'s3-pro'}; // an old default that Fish does not take: saved settings move to the default
+  @visibleForTesting
+  static http.Client client = http.Client();
+  @visibleForTesting
+  static String api = 'https://api.fish.audio';
 
   final speaking = false.obs;
+  /// Why Fish Audio did not speak last time (empty when it did). Shown under the voice settings.
+  final fishError = ''.obs;
   late final _player = AudioPlayer();
   final _cache = <String, Uint8List>{};
 
   Future<({String key, String reference, String model})> fishConfig() async => (
         key: await _secure.read(key: 'hes_fish_key') ?? '',
         reference: await _secure.read(key: 'hes_fish_ref') ?? defaultReference,
-        model: await _secure.read(key: 'hes_fish_model') ?? defaultModel,
+        model: _model(await _secure.read(key: 'hes_fish_model')),
       );
+
+  static String _model(String? saved) {
+    final m = (saved ?? '').trim();
+    return m.isEmpty || _retired.contains(m) ? defaultModel : m;
+  }
+
+  /// The models to try, in order: the chosen one, then (for one of Assimilis's) the cheaper ones after it, as the
+  /// server's _fish_model_chain does; a custom model falls back to all of them.
+  @visibleForTesting
+  static List<String> modelChain(String preferred) {
+    final m = _model(preferred);
+    final i = models.indexOf(m);
+    return i >= 0 ? models.sublist(i) : [m, ...models];
+  }
 
   Future<void> saveFish({required String key, String? reference, String? model}) async {
     await _secure.write(key: 'hes_fish_key', value: key.trim());
@@ -49,14 +73,19 @@ class HesVoice {
     try {
       final fish = await fishConfig();
       if (fish.key.isNotEmpty) {
+        Uint8List? bytes;
         try {
-          final bytes = _cache[clean] ?? await _fish(clean, fish.key, fish.reference, fish.model);
+          bytes = _cache[clean] ?? await fishSpeech(clean, fish.key, fish.reference, fish.model);
+          fishError.value = '';
+        } catch (e) {
+          fishError.value = '$e'.replaceFirst('Exception: ', '');
+          debugPrint('[HES voice] Fish Audio failed, using the backup voice: $e');
+        }
+        if (bytes != null) {
           if (_cache.length > 60) _cache.remove(_cache.keys.first);
           _cache[clean] = bytes;
           await _play(bytes);
           return;
-        } catch (_) {
-          // Fall back to the Jarvis chain below.
         }
       }
       await JarvisVoice.instance.speak(clean);
@@ -65,14 +94,54 @@ class HesVoice {
     }
   }
 
-  Future<Uint8List> _fish(String text, String key, String reference, String model) async {
-    final r = await http
-        .post(Uri.parse('https://api.fish.audio/v1/tts'),
-            headers: {'Authorization': 'Bearer $key', 'Content-Type': 'application/json', 'model': model},
-            body: jsonEncode({'text': text, 'reference_id': reference, 'format': 'mp3', 'normalize': true, 'latency': 'balanced'}))
-        .timeout(const Duration(seconds: 25));
-    if (r.statusCode >= 400 || r.bodyBytes.length < 200) throw Exception('Fish ${r.statusCode}');
-    return r.bodyBytes;
+  /// MP3 of [text] in the Fish voice [reference]. Throws a message that says what to fix.
+  @visibleForTesting
+  Future<Uint8List> fishSpeech(String text, String key, String reference, String model) async {
+    final body = jsonEncode({'text': text, 'reference_id': reference, 'format': 'mp3', 'mp3_bitrate': 128, 'normalize': true, 'latency': 'balanced'});
+    var why = '';
+    for (final m in modelChain(model)) {
+      final http.Response r;
+      try {
+        r = await client
+            .post(Uri.parse('$api/v1/tts'),
+                headers: {'Authorization': 'Bearer $key', 'Content-Type': 'application/json', 'Accept': 'audio/mpeg', 'model': m}, body: body)
+            .timeout(const Duration(seconds: 25));
+      } on TimeoutException {
+        throw Exception('Fish Audio did not answer in time');
+      } catch (e) {
+        throw Exception('Could not reach Fish Audio ($e)');
+      }
+      if (r.statusCode < 400 && r.bodyBytes.length >= 200) {
+        if (m != _model(model)) await _secure.write(key: 'hes_fish_model', value: m); // remember the one that works
+        return r.bodyBytes;
+      }
+      final detail = utf8.decode(r.bodyBytes, allowMalformed: true).trim();
+      why = 'HTTP ${r.statusCode}${detail.isEmpty ? '' : ': ${detail.length > 120 ? detail.substring(0, 120) : detail}'}';
+      if (r.statusCode == 401 || r.statusCode == 403) throw Exception('Fish Audio refused the API key ($why). Check the key in System → Brain → Fish Audio voice');
+      if (r.statusCode == 400 || r.statusCode == 402 || r.statusCode == 404) continue; // that model is not on this plan: try the next
+      throw Exception('Fish Audio failed ($why)');
+    }
+    throw Exception('Fish Audio refused every model (${modelChain(model).join(', ')}; last $why). Check the voice reference id and your Fish plan');
+  }
+
+  /// Speaks a test line with Fish Audio only. Returns what happened, for the settings screen.
+  Future<String> testFish() async {
+    final fish = await fishConfig();
+    if (fish.key.isEmpty) return 'No Fish Audio key saved on this phone yet.';
+    try {
+      final bytes = await fishSpeech('System online. Voice check complete.', fish.key, fish.reference, fish.model);
+      fishError.value = '';
+      speaking.value = true;
+      try {
+        await _play(bytes);
+      } finally {
+        speaking.value = false;
+      }
+      return 'Fish Audio works (${(await fishConfig()).model}).';
+    } catch (e) {
+      fishError.value = '$e'.replaceFirst('Exception: ', '');
+      return fishError.value;
+    }
   }
 
   Future<void> _play(Uint8List bytes) async {

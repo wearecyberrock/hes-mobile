@@ -30,6 +30,7 @@ class _LinksViewState extends State<LinksView> {
   bool _gptIn = false;
   String? _gptEmail;
   String _gptModel = ChatGptAuth.models.first;
+  List<String> _gptModels = ChatGptAuth.models;
   String? _gptMsg;
   final _keys = <String, TextEditingController>{};
   final _models = <String, TextEditingController>{};
@@ -56,7 +57,9 @@ class _LinksViewState extends State<LinksView> {
     _hModel = await HermesLink.instance.model;
     _gptIn = await ChatGptAuth.instance.signedIn;
     _gptEmail = await ChatGptAuth.instance.email;
-    _gptModel = s.blob('chatgpt_model') ?? ChatGptAuth.models.first;
+    _gptModels = _gptIn ? await ChatGptAuth.instance.accountModels() : ChatGptAuth.models;
+    _gptModel = _gptIn ? await ChatGptAuth.instance.pickedModel() : (s.blob('chatgpt_model') ?? _gptModels.first);
+    if (!_gptModels.contains(_gptModel)) _gptModels = [_gptModel, ..._gptModels];
     final keys = await SharedProviders.load();
     for (final p in SharedProviders.all) {
       if (p.isHermes) continue;
@@ -155,7 +158,7 @@ class _LinksViewState extends State<LinksView> {
             DropdownButtonFormField<String>(
               value: _gptModel,
               decoration: const InputDecoration(labelText: 'Model'),
-              items: [for (final m in ChatGptAuth.models) DropdownMenuItem(value: m, child: Text(m))],
+              items: [for (final m in _gptModels) DropdownMenuItem(value: m, child: Text(m))],
               onChanged: (v) async {
                 _gptModel = v!;
                 await (await AssimilisSettings.get()).setBlob('chatgpt_model', v);
