@@ -38,6 +38,9 @@ class BrainAction {
     'remember', // {fact}
     'addon', // {name, domain, description, fields, goal, views, log_words, skill, html?}  creates or evolves a tracker
     'track', // {addon, values:{field: value}, note?}  logs into an installed addon
+    'block_site', // {site}
+    'unblock_site', // {site}
+    'read', // {addon, days} or {what: events|meals|quests|facts, days}: the brain asks to see data (handled in HesBrain.think)
   };
 }
 

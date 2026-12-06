@@ -596,6 +596,93 @@ class Addons {
     return b.toString();
   }
 
+  static const _numeric = {'number', 'count', 'duration', 'rating', 'check'};
+
+  static String _when(Object? at) {
+    final t = DateTime.fromMillisecondsSinceEpoch((at as num?)?.toInt() ?? 0);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
+  }
+
+  static String _entryLine(Map<String, dynamic> addon, Map en) {
+    final v = (en['v'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final note = '${en['note'] ?? ''}'.trim();
+    return '${_when(en['at'])} ${describe(addon, v)}${note.isEmpty ? '' : ' "$note"'}';
+  }
+
+  /// What the brain knows about the addons' DATA, not only their design: per addon today's totals, the last 7 days of
+  /// every number field, the goal and streak, the newest entries (text answers included) and what its own screen
+  /// saved. Kept under [budget] characters so a small on-phone model still has room to think; the brain can ask for
+  /// everything with a "read" action.
+  String dataBrief({int recent = 3, int budget = 5000}) {
+    if (s.addons.isEmpty) return '';
+    final b = StringBuffer('\nADDON DATA (what the player entered; dates are local time; ask for more with {"type":"read","addon":"<name>","days":30}):\n');
+    for (final a in s.addons) {
+      final fs = ((a['fields'] as List?) ?? const []).whereType<Map>().toList();
+      final entries = ((a['entries'] as List?) ?? const []).whereType<Map>().toList();
+      final one = StringBuffer('- ${a['name']}: ${entries.length} entr${entries.length == 1 ? 'y' : 'ies'}');
+      final nums = fs.where((f) => _numeric.contains('${f['kind']}')).toList();
+      if (nums.isNotEmpty && entries.isNotEmpty) {
+        one.write(' · today ${nums.map((f) => '${f['label']} ${fmt(dayTotal(a, '${f['key']}', e.today))}${f['unit'] == null ? '' : ' ${f['unit']}'}').join(', ')}');
+        one.write(' · last 7 days (oldest→today) ${nums.map((f) => '${f['key']} ${series(a, '${f['key']}').map((d) => fmt(d.value)).join('/')}').join('; ')}');
+      }
+      final g = goalStatus(a);
+      if (g != null) one.write(' · goal: ${g.line}${streak(a) > 0 ? ' streak ${streak(a)}d' : ''}');
+      if (entries.isNotEmpty) {
+        one.write('\n    latest: ${entries.reversed.take(recent).map((en) => _entryLine(a, en)).join(' | ')}');
+      }
+      final store = a['store'];
+      if (store is Map && store.isNotEmpty) {
+        final j = jsonEncode(store);
+        one.write('\n    its screen saved: ${j.length > 240 ? '${j.substring(0, 240)}…' : j}');
+      }
+      if (b.length + one.length > budget) {
+        b.writeln('- (${s.addons.length - s.addons.indexOf(a)} more addons: read them by name)');
+        break;
+      }
+      b.writeln(one);
+    }
+    return b.toString();
+  }
+
+  /// Everything one addon holds for the last [days] days, for the brain's "read" action: design, every entry (newest
+  /// last), daily totals and the custom screen's saved data. Capped at [budget] characters (oldest entries dropped).
+  String readData(String name, {int days = 30, int budget = 9000}) {
+    final a = find(name);
+    if (a == null) return 'No addon called "$name". Installed: ${s.addons.map((x) => x['name']).join(', ')}.';
+    days = days.clamp(1, 365);
+    final since = HesClock.dayStart(e.today).subtract(Duration(days: days - 1)).millisecondsSinceEpoch;
+    final fs = ((a['fields'] as List?) ?? const []).whereType<Map>().toList();
+    final head = StringBuffer('ADDON ${a['name']} [${a['domain']}] ${a['description'] ?? ''}\n')
+      ..writeln('fields: ${fs.map((f) => '${f['key']} (${f['label']}, ${f['kind']}${f['unit'] == null ? '' : ', ${f['unit']}'})').join('; ')}');
+    final g = goalStatus(a);
+    if (g != null) head.writeln('goal: ${g.line} streak ${streak(a)} days');
+    final nums = fs.where((f) => _numeric.contains('${f['kind']}')).toList();
+    if (nums.isNotEmpty) {
+      for (final f in nums) {
+        head.writeln('daily ${f['key']} (oldest→today): ${series(a, '${f['key']}', days: days.clamp(1, 60)).map((d) => '${d.day.substring(5)}=${fmt(d.value)}').join(' ')}');
+      }
+    }
+    final store = a['store'];
+    if (store is Map && store.isNotEmpty) {
+      final j = jsonEncode(store);
+      head.writeln('its screen saved: ${j.length > 2500 ? '${j.substring(0, 2500)}…' : j}');
+    }
+    final lines = [
+      for (final en in ((a['entries'] as List?) ?? const []).whereType<Map>())
+        if (((en['at'] as num?) ?? 0) >= since) _entryLine(a, en),
+    ];
+    var shown = lines;
+    while (shown.isNotEmpty && head.length + shown.join('\n').length > budget) {
+      shown = shown.sublist((shown.length / 4).ceil());
+    }
+    head.writeln('entries in the last $days days: ${lines.length}${shown.length < lines.length ? ' (newest ${shown.length} shown)' : ''}');
+    for (final l in shown) {
+      head.writeln('  $l');
+    }
+    return head.toString();
+  }
+
   /// What a custom screen may read: the spec without its code, and recent entries.
   Map<String, dynamic> bridgeData(Map<String, dynamic> addon, {List<DaySignals> phone = const [], Map<String, String> labels = const {}}) {
     final g = goalStatus(addon);

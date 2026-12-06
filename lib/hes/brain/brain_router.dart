@@ -88,7 +88,7 @@ class HesBrain {
 
   // ── System prompt ──────────────────────────────────────────────
 
-  static String systemPrompt(HesEngine e, {String extra = ''}) {
+  static String systemPrompt(HesEngine e, {String extra = '', bool compact = false}) {
     final s = e.s;
     final open = e.openQuests.take(8).map((q) => '- [${q.kind.name}] ${q.title} (${q.stat.name}) ${q.progress.toStringAsFixed(0)}/${q.target.toStringAsFixed(0)} ${q.unit}').join('\n');
     final meals = e.mealsToday();
@@ -129,8 +129,83 @@ Action types:
 {"type":"remember","fact":"..."}
 {"type":"addon","name":"Sugar Tracker","domain":"nutrition","description":"...","fields":[{"key":"sugar","label":"Sugar","kind":"number","unit":"g"}],"goal":{"field":"sugar","op":"max","value":25,"per":"day"},"views":[{"kind":"today"},{"kind":"bars","field":"sugar","days":7},{"kind":"list"}],"log_words":["sugar","soda"],"skill":"how to estimate it"}  (see SKILL forge_addon)
 {"type":"track","addon":"Sugar Tracker","values":{"sugar":35},"note":"can of coke"}
+{"type":"read","addon":"Sugar Tracker","days":30}  or  {"type":"read","what":"events|meals|quests|facts","days":7}  (when you need data that is not below: HES sends it back and asks you again)
 Addons can be any tool, not only trackers: fields the phone fills ("auto":"sleep_hours|screen_minutes|pickups|app:TikTok"), daily automations ("rules"), and an "html" screen with its own storage, quests, notices and AI questions (planners, timers, flashcards, budgets). Build what the player asks for.
-${Addons(e).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra''';
+${Addons(e).brief()}${Addons(e).dataBrief(recent: compact ? 1 : 3, budget: compact ? 1200 : 5000)}${selfBrief(e, compact: compact)}${compact ? '' : manual}Now (local time): ${DateTime.now().toIso8601String()}$extra''';
+  }
+
+  /// How HES itself works, so the System can answer questions about its own screens and rules.
+  static const manual = '''
+HOW HES WORKS (you are this app; answer questions about it from here and point to the right screen):
+- STATUS tab: level, rank, class, title, the six stats (STR VIT INT WIS CHA DSC) with AP to spend, maxing paths, fuel today (calories and protein), screen time today.
+- QUESTS tab: daily quests (cleared / total), active quests (side, urgent, boss, dungeon), cleared ones. XP from quests and logs raises stats and level; coins buy rewards.
+- CORE tab: this chat. The player can talk, send a food photo, or use instant commands that work offline ("lock tiktok", "alarm 6:30", "ate 600 cal").
+- SYSTEM tab: Focus Shield (guarded apps: daily limits, bedtime, until-quests-done, always; a warning ladder, then HES closes the app; Pacts cannot be loosened for 24 hours), Alarms (wake quests that ring through Do Not Disturb), Brain & Voice (Assimilis, ChatGPT account, API key, the on-phone System Core, Fish Audio voice), Sync to Assimilis, Home screen launcher, System Shop, Skills (rust after 21 days without practice), Addons (trackers and tools you design; the player opens each one), Log (everything recorded), Permissions, Updates & backup, Settings (profile, paths, persona, calorie and protein targets, Fog of War, what the System remembers).
+- Fog of War (when on) unlocks the Shop, Skills, Addons and Log as the streak grows.
+- Missing dailies lowers momentum (the XP multiplier) and can put the player in the PENALTY ZONE; a clean day raises it and the streak.
+- The Game Master (when on) reviews the player every 3 hours and may add a quest, a notice, or move a stat within limits.
+- Adult websites are always blocked; other sites can be blocked or unblocked.
+''';
+
+  static String _hm(int ms) {
+    final t = DateTime.fromMillisecondsSinceEpoch(ms);
+    return '${t.month}/${t.day} ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+
+  /// The rest of the player's System that the chat brief does not show: what to remember, dailies, the recent log,
+  /// alarms, shop, skills, titles, pacts, blocked sites and settings.
+  static String selfBrief(HesEngine e, {bool compact = false}) {
+    final s = e.s;
+    final b = StringBuffer();
+    if (s.facts.isNotEmpty) {
+      b.writeln('\nMEMORY (the player asked you to remember; use it):');
+      for (final f in s.facts.reversed.take(compact ? 10 : 40).toList().reversed) {
+        b.writeln('- $f');
+      }
+    }
+    final dailies = e.todaysDailies;
+    if (dailies.isNotEmpty) {
+      b.writeln('DAILIES TODAY: ${dailies.map((q) => '${q.title} ${q.completed ? 'done' : '${q.progress.toStringAsFixed(0)}/${q.target.toStringAsFixed(0)} ${q.unit}'}').join(' · ')}');
+    }
+    final recent = s.events.take(compact ? 5 : 15).toList().reversed; // events are kept newest first
+    if (recent.isNotEmpty) b.writeln('RECENT LOG (oldest first): ${recent.map((v) => '${_hm(v.at)} ${v.kind}: ${v.summary}').join(' | ')}');
+    if (compact) return b.toString();
+    final alarms = s.alarms.where((a) => a.enabled).toList();
+    if (alarms.isNotEmpty) b.writeln('ALARMS: ${alarms.map((a) => '${a.timeLabel} ${a.label}${a.weekdays.isEmpty ? ' (once)' : ' days ${a.weekdays.join(',')}'}').join(' · ')}');
+    if (s.shop.isNotEmpty) b.writeln('SHOP: ${s.shop.map((x) => '${x.name} ${x.cost} coins').join(' · ')}');
+    if (s.skills.isNotEmpty) b.writeln('SKILLS: ${s.skills.map((x) => '${x.name} Lv ${x.level}').join(' · ')}');
+    if (s.profile.titles.isNotEmpty) b.writeln('TITLES: ${s.profile.titles.join(', ')} (active: ${s.profile.activeTitle})');
+    final pacts = s.guardRules.where((r) => r.enabled && r.pact).map((r) => r.label).toList();
+    if (pacts.isNotEmpty) b.writeln('PACTS (locked 24 h): ${pacts.join(', ')}');
+    if (s.settings.blockedSites.isNotEmpty) b.writeln('BLOCKED SITES: ${s.settings.blockedSites.join(', ')}');
+    b.writeln('SETTINGS: voice ${s.settings.voiceOn ? 'on' : 'off'} · Game Master ${s.settings.gameMaster ? 'on' : 'off'} · '
+        'addons ${s.settings.addonAutoInstall ? 'install themselves' : 'wait for the player'} · Fog of War ${s.settings.fogOfWar ? 'on' : 'off'} · '
+        'targets ${s.settings.caloriesTarget} kcal / ${s.settings.proteinTarget} g protein · best streak ${s.bestStreak}');
+    return b.toString();
+  }
+
+  /// The data a "read" action asks for, as text for the brain's second look.
+  static String readFor(HesEngine e, BrainAction a) {
+    final days = a.integer('days', 7).clamp(1, 365);
+    final addon = a.str('addon', a.str('name'));
+    if (addon.isNotEmpty) return Addons(e).readData(addon, days: days);
+    final since = DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch;
+    final s = e.s;
+    switch (a.str('what')) {
+      case 'meals':
+        final ms = s.meals.where((m) => m.at >= since).toList()..sort((a, b) => a.at.compareTo(b.at));
+        return 'MEALS (last $days days, ${ms.length}):\n${ms.map((m) => '${_hm(m.at)} ${m.label}: ${m.calories} kcal, P${m.protein} C${m.carbs} F${m.fat}').join('\n')}';
+      case 'quests':
+        final done = s.quests.where((q) => q.completed).toList();
+        final qs = [...s.quests.where((q) => !q.completed), ...done.sublist(done.length > 30 ? done.length - 30 : 0)];
+        return 'QUESTS (open, then the last ${qs.length - s.quests.where((q) => !q.completed).length} cleared):\n${qs.map((q) => '[${q.kind.name}] ${q.title} ${q.completed ? 'done' : '${q.progress.toStringAsFixed(0)}/${q.target.toStringAsFixed(0)} ${q.unit}'}').join('\n')}';
+      case 'facts':
+        return 'MEMORY (${s.facts.length}):\n${s.facts.join('\n')}';
+      default:
+        final ev = s.events.where((v) => v.at >= since).toList().reversed.toList(); // oldest first
+        final shown = ev.length > 200 ? ev.sublist(ev.length - 200) : ev;
+        return 'LOG (last $days days, ${ev.length} events${shown.length < ev.length ? ', newest 200' : ''}):\n${shown.map((v) => '${_hm(v.at)} ${v.kind}: ${v.summary}${v.xp == 0 ? '' : ' +${v.xp} XP'}').join('\n')}';
+    }
   }
 
   // ── Routing ────────────────────────────────────────────────────
@@ -152,7 +227,7 @@ ${Addons(e).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra'
       final errors = <String>[];
       final skills = [...await BrainSkill.load(), ...BrainSkill.fromAddons(e.s.addons)];
       final playbooks = BrainSkill.pick(skills, input, photo: imagePath != null);
-      final sys = systemPrompt(e, extra: extra) + BrainSkill.section(skills, playbooks);
+      final skillText = BrainSkill.section(skills, playbooks);
       if (playbooks.isNotEmpty) debugPrint('[HES brain] skills: ${playbooks.map((k) => k.name).join(', ')}');
       for (final src in order) {
         if (!await available(src)) {
@@ -160,10 +235,19 @@ ${Addons(e).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra'
           continue;
         }
         try {
+          // The on-phone model has a small window (2048 tokens by default): it gets the short brief.
+          final sys = systemPrompt(e, extra: extra, compact: src == BrainSource.local) + skillText;
           final raw = await _ask(src, sys, input, history, imagePath);
           if (raw.trim().isEmpty) throw Exception('empty answer');
           status.value = src.label;
-          return BrainResult.parse(raw, src.name, (s) => jsonDecode(s) as Map<String, dynamic>);
+          final first = BrainResult.parse(raw, src.name, (s) => jsonDecode(s) as Map<String, dynamic>);
+          final reads = first.actions.where((a) => a.type == 'read').take(3).toList();
+          if (reads.isEmpty) return first;
+          // The brain asked to see data first: send it and ask once more (a second "read" is not followed).
+          final data = reads.map((a) => readFor(e, a)).join('\n\n');
+          debugPrint('[HES brain] ${src.label} read ${reads.map((a) => a.args).join(', ')}');
+          final again = await _ask(src, sys, '$input\n\nDATA YOU ASKED FOR:\n$data\n\nNow answer the player with this data (no more "read" actions).', history, imagePath);
+          return followUp(first, BrainResult.parse(again, src.name, (s) => jsonDecode(s) as Map<String, dynamic>));
         } catch (err) {
           errors.add('${src.label}: ${_short(err)}');
           debugPrint('[HES brain] ${src.label} failed: $err');
@@ -200,6 +284,16 @@ ${Addons(e).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra'
     }
     return null;
   }
+
+  /// Pure, for tests: the answer after a "read": the second reply (or the first when it is empty), both turns'
+  /// actions except the reads, the second turn's cards.
+  @visibleForTesting
+  static BrainResult followUp(BrainResult first, BrainResult second) => BrainResult(
+        second.reply.trim().isNotEmpty ? second.reply : first.reply,
+        [...first.actions.where((a) => a.type != 'read'), ...second.actions.where((a) => a.type != 'read')],
+        second.source,
+        cards: second.cards.isNotEmpty ? second.cards : first.cards,
+      );
 
   static String _short(Object e) {
     final s = '$e'.replaceFirst('Exception: ', '');
