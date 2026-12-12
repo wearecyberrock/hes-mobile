@@ -1,0 +1,211 @@
+import 'dart:async';
+
+import 'package:android_intent_plus/android_intent.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_contacts/flutter_contacts.dart';
+
+import '../../phone_agent/services/screen_automation_service.dart';
+import '../native/hes_native.dart';
+
+/// Texting without the screen-reading agent: HES finds the contact, opens the chat with the message already typed
+/// (WhatsApp's own "send to number" link), then taps Send through Phone Control. SMS goes out directly.
+/// The old way (an AI reading the screen step by step) broke on every WhatsApp layout change and needed an API key.
+class HesMessenger {
+  HesMessenger._();
+  static final HesMessenger instance = HesMessenger._();
+
+  static const whatsapp = 'com.whatsapp';
+  static const whatsappBusiness = 'com.whatsapp.w4b';
+
+  /// Which app a word means.
+  static String appFor(String raw) {
+    final a = raw.toLowerCase().trim();
+    if (a.contains('business')) return 'whatsapp_business';
+    if (a.contains('whats') || a == 'wa') return 'whatsapp';
+    if (a.contains('telegram')) return 'telegram';
+    if (a.contains('insta') || a == 'ig') return 'instagram';
+    if (a.contains('messenger') || a.contains('facebook')) return 'messenger';
+    if (a.contains('snap')) return 'snapchat';
+    if (a.contains('sms') || a.contains('text') || a.contains('message') || a.isEmpty) return 'sms';
+    return a;
+  }
+
+  /// A phone number as WhatsApp wants it: digits only, with the country code. Numbers saved without one are taken
+  /// as North American (+1, which includes Jamaica's 876): 7 digits get 1876, 10 digits get 1.
+  static String? normalize(String raw, {String localArea = '876'}) {
+    final plus = raw.trim().startsWith('+') || raw.trim().startsWith('00');
+    var d = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (raw.trim().startsWith('00')) d = d.substring(2);
+    if (d.length < 7) return null;
+    if (plus) return d;
+    if (d.length == 7) return '1$localArea$d';
+    if (d.length == 10) return '1$d';
+    return d;
+  }
+
+  /// Best contact for [name]: exact name first, then names that start with it, then any that contain it.
+  /// Pure, for tests: takes (name, numbers) pairs.
+  static ({String name, String number})? pickContact(String name, List<({String name, List<String> numbers})> all) {
+    final n = name.toLowerCase().trim();
+    if (n.isEmpty) return null;
+    final withNumber = all.where((c) => c.numbers.isNotEmpty).toList();
+    for (final test in <bool Function(String)>[(x) => x == n, (x) => x.startsWith(n), (x) => x.split(RegExp(r'\s+')).contains(n), (x) => x.contains(n)]) {
+      final hits = withNumber.where((c) => test(c.name.toLowerCase().trim())).toList();
+      if (hits.isNotEmpty) return (name: hits.first.name, number: hits.first.numbers.first);
+    }
+    return null;
+  }
+
+  /// Several people match: the names, so HES can ask which one.
+  static List<String> matches(String name, List<({String name, List<String> numbers})> all) {
+    final n = name.toLowerCase().trim();
+    return all.where((c) => c.numbers.isNotEmpty && c.name.toLowerCase().contains(n)).map((c) => c.name).toSet().take(6).toList();
+  }
+
+  Future<List<({String name, List<String> numbers})>> _contacts() async {
+    if (!await FlutterContacts.requestPermission(readonly: true)) throw Exception('Allow Contacts for HES so I can find people.');
+    final list = await FlutterContacts.getContacts(withProperties: true);
+    return [for (final c in list) (name: c.displayName, numbers: c.phones.map((p) => p.number).toList())];
+  }
+
+  /// Resolves "mom", "Sam Brown" or "876 555 1234" to a name and a number.
+  Future<({String name, String number})> resolve(String to) async {
+    final digits = to.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length >= 7 && digits.length >= to.replaceAll(RegExp(r'[\s+()\-]'), '').length - 1) return (name: to.trim(), number: to.trim());
+    final all = await _contacts();
+    final exact = all.where((c) => c.name.toLowerCase().trim() == to.toLowerCase().trim() && c.numbers.isNotEmpty).toList();
+    if (exact.isEmpty) {
+      final m = matches(to, all);
+      if (m.length > 1) throw Exception('Which ${to.trim()}? ${m.join(', ')}.');
+    }
+    final hit = pickContact(to, all);
+    if (hit == null) throw Exception('I could not find "${to.trim()}" in your contacts.');
+    return hit;
+  }
+
+  /// Sends [text] to [to] on [app]. [send] false only opens the chat with the text typed in, for the player to check.
+  /// Returns a line for the chat. Apps without a direct link (Instagram, Messenger, Snapchat...) return null:
+  /// the caller hands those to the phone agent with [playbook].
+  Future<String?> send({required String app, required String to, required String text, bool send = true}) async {
+    final which = appFor(app);
+    if (text.trim().isEmpty) return 'What should the message say?';
+    switch (which) {
+      case 'whatsapp' || 'whatsapp_business':
+        final c = await resolve(to);
+        final number = normalize(c.number);
+        if (number == null) return '${c.name}\'s number (${c.number}) does not look like a phone number.';
+        final pkg = which == 'whatsapp' ? whatsapp : whatsappBusiness;
+        try {
+          await AndroidIntent(
+            action: 'action_view',
+            data: Uri.https('api.whatsapp.com', '/send', {'phone': number, 'text': text}).toString(),
+            package: pkg,
+          ).launch();
+        } catch (err) {
+          return 'WhatsApp did not open ($err). Is it installed?';
+        }
+        if (!send) return 'WhatsApp is open on ${c.name} with your message typed. Tap send when it looks right.';
+        if (!await HesNative.accessibilityOn()) {
+          return 'WhatsApp is open on ${c.name} with the message typed. Turn on HES Phone Control (System → Permissions) and I will press Send myself next time.';
+        }
+        final sent = await tapSend(pkg, const ['Send']);
+        return sent ? 'Sent to ${c.name} on WhatsApp: "$text"' : 'WhatsApp is open on ${c.name} with the message typed, but I could not press Send (did you deny it?). Tap it to finish.';
+      case 'sms':
+        final c = await resolve(to);
+        final err = await HesNative.sendSms(c.number, text);
+        if (err == null) return 'Texted ${c.name}: "$text"';
+        // No SMS permission: open the messages app with it typed and press Send there.
+        try {
+          await AndroidIntent(action: 'action_sendto', data: 'smsto:${c.number}', arguments: {'sms_body': text}).launch();
+        } catch (_) {
+          return 'I could not text ${c.name}: $err';
+        }
+        if (await HesNative.accessibilityOn() && await tapSend(null, const ['Send', 'Send message', 'SMS', 'MMS'])) return 'Texted ${c.name}: "$text"';
+        return 'Your messages app is open on ${c.name} with the text typed ($err). Tap send.';
+      case 'telegram':
+        try {
+          await AndroidIntent(action: 'action_view', data: Uri.https('t.me', '/share/url', {'url': ' ', 'text': text}).toString(), package: 'org.telegram.messenger').launch();
+        } catch (_) {
+          return null;
+        }
+        return 'Telegram is open with your message: pick ${to.trim()} and send.';
+    }
+    return null;
+  }
+
+  /// Waits for [pkg] to come to the front, then presses the first of [labels] (a button's text or its icon label).
+  /// Tries for about 8 seconds: chats take a moment to open on slow phones.
+  Future<bool> tapSend(String? pkg, List<String> labels) async {
+    final screen = ScreenAutomationService();
+    for (var i = 0; i < 16; i++) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      try {
+        if (pkg != null && await screen.getCurrentPackage() != pkg) continue;
+        for (final l in labels) {
+          if (await screen.clickByText(l)) return true;
+        }
+      } catch (err) {
+        debugPrint('[HES messenger] $err');
+      }
+    }
+    return false;
+  }
+}
+
+/// What the screen agent should know about the apps people most often ask HES to drive: where the buttons are and
+/// what they are called. Added to the agent's task so it does not guess.
+class AppPlaybooks {
+  static const _guides = <String, String>{
+    'youtube': '''YOUTUBE (com.google.android.youtube):
+- Search: tap the magnifier ("Search"), type, press_enter, then tap the video title.
+- Like: under the video, the thumbs-up button; its label starts with "like this video" (click_text "like this video"). It is pressed when the label says "remove like".
+- Subscribe: the "Subscribe" button under the video, beside the channel name. "Subscribed" means it is already done: do not tap it again (that unsubscribes).
+- Comment: tap "Comments" under the video (scroll down once if not visible), tap "Add a comment...", type_text the comment, then click_text "Send" (or "Comment").
+- Share: "Share" under the video. Save: "Save".''',
+    'instagram': '''INSTAGRAM (com.instagram.android):
+- Like a post: click_text "Like" (the heart under the post). It is liked when the label says "Unlike".
+- Comment: click_text "Comment", type_text, then click_text "Post".
+- Follow: the "Follow" button on the profile or post header; "Following" means done.
+- Direct message: the paper plane ("Messenger" / "Direct"), search the name, open the chat, type_text, click_text "Send".''',
+    'tiktok': '''TIKTOK (com.zhiliaoapp.musically):
+- Like: the heart on the right side (click_text "Like"); double-tapping the video also likes it.
+- Comment: the speech bubble on the right ("Comment"), tap "Add comment...", type_text, then click_text "Post" or "Send".
+- Follow: the "+" under the creator's picture or "Follow" on the profile.''',
+    'whatsapp': '''WHATSAPP (com.whatsapp):
+- Open a chat: tap the search icon ("Search"), type the name, tap the chat.
+- Send: tap the message box ("Message"), type_text, then click_text "Send" (the green arrow's label is "Send").
+- React to a message: long-press is not available; open the chat and reply instead.''',
+    'facebook': '''FACEBOOK (com.facebook.katana):
+- Like: click_text "Like" under the post. Comment: click_text "Comment", type_text, click_text "Post" or "Send".''',
+    'x': '''X / TWITTER (com.twitter.android):
+- Like: click_text "Like" under the post. Reply: click_text "Reply", type_text, click_text "Reply" or "Post". Follow: "Follow".''',
+  };
+
+  /// The guides that fit a goal ("like the latest MrBeast video and comment fire" → YouTube's).
+  static String forGoal(String goal) {
+    final g = goal.toLowerCase();
+    final hits = <String>[];
+    if (g.contains('youtube') || g.contains('subscribe') || g.contains('video')) hits.add(_guides['youtube']!);
+    if (g.contains('insta') || g.contains(' ig ') || g.contains('reel')) hits.add(_guides['instagram']!);
+    if (g.contains('tiktok') || g.contains('tik tok')) hits.add(_guides['tiktok']!);
+    if (g.contains('whatsapp') || g.contains('whats app')) hits.add(_guides['whatsapp']!);
+    if (g.contains('facebook') || g.contains(' fb ')) hits.add(_guides['facebook']!);
+    if (g.contains('twitter') || RegExp(r'\bx\b').hasMatch(g) || g.contains('tweet')) hits.add(_guides['x']!);
+    return hits.isEmpty ? '' : 'APP GUIDE (how these apps are laid out; follow it):\n${hits.join('\n')}';
+  }
+
+  /// A deep link that skips the menus: a YouTube search or video, an Instagram or TikTok profile.
+  static ({String url, String package})? shortcut(String app, String target) {
+    final t = target.trim();
+    final a = app.toLowerCase();
+    if (t.startsWith('http')) {
+      final pkg = t.contains('youtu') ? 'com.google.android.youtube' : t.contains('instagram') ? 'com.instagram.android' : t.contains('tiktok') ? 'com.zhiliaoapp.musically' : '';
+      return (url: t, package: pkg);
+    }
+    if (t.isEmpty) return null;
+    if (a.contains('youtube')) return (url: Uri.https('www.youtube.com', '/results', {'search_query': t}).toString(), package: 'com.google.android.youtube');
+    if (a.contains('insta') && !t.contains(' ')) return (url: 'https://www.instagram.com/${t.replaceAll('@', '')}/', package: 'com.instagram.android');
+    if (a.contains('tiktok') && !t.contains(' ')) return (url: 'https://www.tiktok.com/@${t.replaceAll('@', '')}', package: 'com.zhiliaoapp.musically');
+    return null;
+  }
+}

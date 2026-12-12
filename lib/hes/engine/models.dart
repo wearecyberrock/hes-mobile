@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 // HES core data model. Plain Dart with JSON round-trips so the whole state is one file on the phone
 // (`hes_state.json`) and the same JSON goes into the Assimilis snapshot folder.
 
@@ -592,6 +594,9 @@ class HesState {
   int updateNotified; // newest build the player was told about
   List<Map<String, dynamic>> addonSuggestions; // addons the System designed and is waiting to be allowed to install
   HesSettings settings;
+  /// Newer subsystems keep their small saved data here (custom skills, auto-reply rules, security options, the step
+  /// counter's baseline, addon usage...), so backups carry it without a schema change. Each key belongs to one module.
+  Map<String, dynamic> ext;
 
   HesState({
     required this.profile,
@@ -622,8 +627,10 @@ class HesState {
     this.updateNotified = 0,
     List<Map<String, dynamic>>? addonSuggestions,
     required this.settings,
+    Map<String, dynamic>? ext,
   })  : facts = facts ?? [],
-        addonSuggestions = addonSuggestions ?? [];
+        addonSuggestions = addonSuggestions ?? [],
+        ext = ext ?? {};
 
   Map<String, dynamic> toJson() => {
         'schema': schema,
@@ -655,6 +662,7 @@ class HesState {
         'updateNotified': updateNotified,
         'addonSuggestions': addonSuggestions,
         'settings': settings.toJson(),
+        'ext': ext,
       };
 
   static List<T> _list<T>(Object? raw, T Function(Map<String, dynamic>) f) =>
@@ -691,6 +699,7 @@ class HesState {
       updateNotified: (j['updateNotified'] as num?)?.toInt() ?? 0,
       addonSuggestions: [for (final x in (j['addonSuggestions'] as List? ?? const [])) if (x is Map) x.cast<String, dynamic>()],
       settings: HesSettings.fromJson(((j['settings'] as Map?) ?? const {}).cast<String, dynamic>()),
+      ext: j['ext'] is Map ? (jsonDecode(jsonEncode(j['ext'])) as Map).cast<String, dynamic>() : null,
     );
   }
 }

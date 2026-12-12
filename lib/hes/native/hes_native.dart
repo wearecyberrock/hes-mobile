@@ -128,4 +128,70 @@ class HesNative {
   static Future<bool> isDefaultHome() async => await _call<bool>('isDefaultHome') ?? false;
   static Future<void> openHomePicker() => _call('openHomePicker');
   static Future<bool> launchedAsHome() async => await _call<bool>('launchedAsHome') ?? false;
+
+  static bool get _android => defaultTargetPlatform == TargetPlatform.android && !kIsWeb;
+
+  static Map<String, dynamic>? _obj(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final j = jsonDecode(raw);
+      return j is Map ? j.cast<String, dynamic>() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static List<Map<String, dynamic>> _list(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      return (jsonDecode(raw) as List).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  // ── Texting ──
+  /// Sends an SMS straight away. Null when it went, else why not ("SMS permission is off"...).
+  static Future<String?> sendSms(String to, String text) async {
+    if (!_android) return 'Texting works on Android only.';
+    final r = await _call<String>('sendSms', {'to': to, 'text': text});
+    return r == 'sent' ? null : (r ?? 'SMS is not available on this phone.');
+  }
+
+  // ── Senses (HesSensors.kt) ──
+  /// One reading of everything the phone senses (about a second). Null off Android.
+  static Future<Map<String, dynamic>?> sensors({int ms = 1200}) async => _obj(await _call<String>('sensorSnapshot', {'ms': ms}));
+
+  /// Every hardware sensor on the phone.
+  static Future<List<Map<String, dynamic>>> sensorList() async => _list(await _call<String>('sensorList'));
+
+  /// A fresh location fix (up to 20 s), or the last known one. Null without the Location permission.
+  static Future<Map<String, dynamic>?> currentLocation() async => _obj(await _call<String>('currentLocation'));
+
+  // ── Notifications (HesNotificationListener.kt) ──
+  static Future<bool> notificationAccessOn() async => await _call<bool>('notificationAccessOn') ?? false;
+  static Future<void> openNotificationAccess() => _call('openNotificationAccess');
+
+  /// The newest [limit] notifications, oldest first: {key, pkg, app, at, title, text, sender, group, canReply}.
+  static Future<List<Map<String, dynamic>>> notifications({int limit = 100}) async => _list(await _call<String>('recentNotifications', {'limit': limit}));
+
+  /// Messages waiting for an AI auto-reply (rules with mode "ai").
+  static Future<List<Map<String, dynamic>>> drainReplyQueue() async => _list(await _call<String>('drainReplyQueue'));
+
+  /// Answers a notification through its own Reply button. Null when sent, else why not.
+  static Future<String?> replyNotification(String key, String text) async {
+    if (!_android) return 'Replies work on Android only.';
+    final r = await _call<String>('replyNotification', {'key': key, 'text': text});
+    return r == 'sent' ? null : (r ?? 'Reply is not available.');
+  }
+
+  static Future<void> pushAutoReply(Map<String, dynamic> config) => _call('pushAutoReply', {'config': jsonEncode(config)});
+
+  // ── Security (HesSecurity.kt) ──
+  static Future<void> pushSecurity(Map<String, dynamic> config) => _call('pushSecurity', {'config': jsonEncode(config)});
+  static Future<List<Map<String, dynamic>>> drainSecurityReports() async => _list(await _call<String>('drainSecurityReports'));
+  static Future<bool> adminOn() async => await _call<bool>('adminOn') ?? false;
+  static Future<void> requestAdmin() => _call('requestAdmin');
+  static Future<bool> lockNow() async => await _call<bool>('lockNow') ?? false;
+  static Future<void> theftAlarm(bool on, {int seconds = 90}) => _call('theftAlarm', {'on': on, 'seconds': seconds});
 }

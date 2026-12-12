@@ -1,14 +1,22 @@
 import 'dart:convert';
 
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../engine/addon_builder.dart';
 import '../engine/addons.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../hes_controller.dart';
+import '../phone/senses.dart';
+import '../voice/hes_voice.dart';
 import 'cards.dart';
 import 'hes_ui.dart';
 
@@ -31,6 +39,23 @@ class AddonsView extends StatelessWidget {
     ].join(' · ');
   }
 
+  /// "What should I build?": goes to the Core with the app-builder skill, so it designs the brief properly.
+  static Future<void> buildDialog() async {
+    final c = TextEditingController();
+    final t = await Get.dialog<String>(AlertDialog(
+      title: const Text('Build anything'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        TextField(controller: c, autofocus: true, minLines: 2, maxLines: 5, decoration: const InputDecoration(hintText: 'Chess against the computer · blackjack · a maths helper that teaches fractions step by step · a Pomodoro timer · a quiz on my biology notes…')),
+        const SizedBox(height: 6),
+        Text('The more you say, the better it gets. You can change it later.', style: AssimilisBrand.label(9)),
+      ]),
+      actions: [TextButton(onPressed: Get.back, child: const Text('CANCEL')), FilledButton(onPressed: () => Get.back(result: c.text), child: const Text('BUILD'))],
+    ));
+    if (t == null || t.trim().isEmpty) return;
+    Hes.toast('The Core is designing it. Watch for the EVOLUTION notice.');
+    await HesController.to.send(t.trim(), skill: 'build_app', shown: '/build ${t.trim()}');
+  }
+
   @override
   Widget build(BuildContext context) {
     final hes = HesController.to;
@@ -44,21 +69,57 @@ class AddonsView extends StatelessWidget {
         final sugs = x.pending;
         return ListView(padding: const EdgeInsets.all(14), children: [
           if (list.isEmpty && sugs.isEmpty)
-            const HudNote('No addons yet. Tell the Core what you need: "I need to watch my sugar", "track my water", "a study planner with '
-                'a 25-minute timer", "flashcards for my Spanish words". It designs the tool (fields, goal, reminders, even its own screen) '
-                'and keeps evolving it when you ask. Or let it look at your phone data and suggest some.'),
+            const HudNote('No addons yet. HES builds whatever you ask for: "make me chess", "a card game", "teach me algebra the easy way", '
+                '"track my sugar", "a study planner with a 25-minute timer". It writes the whole app, keeps every version, and changes '
+                'it when you ask. Or let it look at your phone data and suggest some.'),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: FilledButton.icon(
+              icon: const Icon(Icons.construction, size: 18),
+              onPressed: () => buildDialog(),
+              label: const Text('BUILD ANYTHING: AN APP, A GAME, A TUTOR'),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Row(children: [
               Expanded(
-                child: FilledButton.icon(
+                child: OutlinedButton.icon(
                   icon: const Icon(Icons.auto_awesome, size: 18),
                   onPressed: hes.suggesting.value ? null : () async => Hes.toast(await hes.suggestAddons()),
-                  label: Text(hes.suggesting.value ? 'THINKING…' : 'SUGGEST FROM MY DATA'),
+                  label: Text(hes.suggesting.value ? 'THINKING…' : 'SUGGEST'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.content_paste, size: 18),
+                  onPressed: () async {
+                    final clip = (await Clipboard.getData('text/plain'))?.text ?? '';
+                    if (!clip.contains('hesAddon')) {
+                      Hes.toast('Copy a shared HES addon (SHARE DESIGN on someone\'s addon) first.');
+                      return;
+                    }
+                    Hes.toast(hes.importAddon(clip));
+                  },
+                  label: const Text('PASTE ADDON'),
                 ),
               ),
             ]),
           ),
+          for (final b in hes.building.entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: SysPanel(
+                title: b.key,
+                accent: Hes.gold,
+                child: Row(children: [
+                  const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text('BUILDING · ${b.value}', style: AssimilisBrand.label(10, color: Hes.gold))),
+                ]),
+              ),
+            ),
           SwitchListTile(
             dense: true,
             contentPadding: EdgeInsets.zero,
@@ -123,7 +184,7 @@ class AddonsView extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
-                        '${((a['entries'] as List?) ?? const []).length} entries · v${a['version'] ?? 1}${x.streak(a) > 0 ? ' · streak ${x.streak(a)}d' : ''}${'${a['html'] ?? ''}'.isNotEmpty ? ' · custom screen' : ''}${((a['fields'] as List?) ?? const []).any((f) => f is Map && f['auto'] != null) ? ' · auto' : ''}${((a['rules'] as List?) ?? const []).isNotEmpty ? ' · ${(a['rules'] as List).length} automations' : ''}',
+                        '${Addons.brokenWith(a) != null ? 'NEEDS A FIX · ' : ''}${a['kind'] == 'app' ? 'app · ' : ''}${((a['entries'] as List?) ?? const []).length} entries · v${a['version'] ?? 1}${x.streak(a) > 0 ? ' · streak ${x.streak(a)}d' : ''}${'${a['html'] ?? ''}'.isNotEmpty ? ' · custom screen' : ''}${((a['fields'] as List?) ?? const []).any((f) => f is Map && f['auto'] != null) ? ' · auto' : ''}${((a['rules'] as List?) ?? const []).isNotEmpty ? ' · ${(a['rules'] as List).length} automations' : ''}',
                         style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
                   ),
                 ]),
@@ -220,6 +281,71 @@ class _AddonViewState extends State<AddonView> {
 
   HesController get hes => HesController.to;
   Map<String, dynamic>? get _a => hes.state.addons.where((a) => a['id'] == widget.id).firstOrNull;
+
+  @override
+  void initState() {
+    super.initState();
+    final a = _a;
+    if (a != null) {
+      hes.addonOpened(a);
+      final sc = a['screen'];
+      if (sc is Map && sc['fullscreen'] == true && '${a['html'] ?? ''}'.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => Get.to(() => AddonPlay(id: widget.id)));
+      }
+    }
+  }
+
+  Future<void> _export(Map<String, dynamic> a, String how) async {
+    final name = Addons.slug('${a['name']}');
+    switch (how) {
+      case 'csv' || 'json':
+        final dir = await getTemporaryDirectory();
+        final f = File('${dir.path}/$name.${how == 'csv' ? 'csv' : 'json'}');
+        await f.writeAsString(how == 'csv' ? Addons.exportCsv(a) : const JsonEncoder.withIndent(' ').convert(Addons.exportData(a)));
+        await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: '${a['name']} data from HES'));
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: jsonEncode(Addons.exportData(a))));
+        Hes.toast('Data copied');
+      case 'design':
+        final j = jsonEncode(Addons.shareable(a));
+        await Clipboard.setData(ClipboardData(text: j));
+        await SharePlus.instance.share(ShareParams(text: j, subject: '${a['name']} (HES addon)'));
+    }
+  }
+
+  void _versions(Map<String, dynamic> a) {
+    final h = ((a['history'] as List?) ?? const []).whereType<Map>().toList();
+    Get.bottomSheet(
+      Theme(
+        data: Hes.theme(),
+        child: SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(padding: const EdgeInsets.all(14), child: Text('[ VERSIONS ] now v${a['version'] ?? 1}', style: AssimilisBrand.label(12, color: Hes.sysSoft))),
+            if (h.isEmpty) const Padding(padding: EdgeInsets.fromLTRB(14, 0, 14, 20), child: Text('No older versions yet. Every change keeps the one before.')),
+            for (var i = 0; i < h.length; i++)
+              ListTile(
+                dense: true,
+                title: Text('v${h[i]['v']} · ${_AddonViewState._date((h[i]['at'] as num?)?.toInt() ?? 0)}'),
+                subtitle: Text('${h[i]['note'] ?? ''}${'${h[i]['note'] ?? ''}'.isEmpty ? '' : ' · '}${(('${h[i]['html']}').length / 1024).ceil()} KB', maxLines: 2),
+                trailing: TextButton(
+                  onPressed: () {
+                    Get.back();
+                    Hes.toast(hes.rollbackAddon(a, i));
+                  },
+                  child: const Text('GO BACK'),
+                ),
+              ),
+          ]),
+        ),
+      ),
+      backgroundColor: AssimilisBrand.panel,
+    );
+  }
+
+  static String _date(int ms) {
+    final t = DateTime.fromMillisecondsSinceEpoch(ms);
+    return '${t.day}/${t.month} ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
 
   @override
   void dispose() {
@@ -331,6 +457,29 @@ class _AddonViewState extends State<AddonView> {
         title: '${a['name']}',
         subtitle: 'ADDON · v${a['version'] ?? 1} · ${'${a['domain'] ?? 'custom'}'.toUpperCase()}',
         actions: [
+          if (hasHtml)
+            IconButton(tooltip: 'Play full screen', icon: const Icon(Icons.fullscreen, size: 22), onPressed: () => Get.to(() => AddonPlay(id: widget.id))),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert, size: 20),
+            onSelected: (v) {
+              switch (v) {
+                case 'code':
+                  Get.to(() => AddonCodePage(id: widget.id));
+                case 'versions':
+                  _versions(a);
+                default:
+                  _export(a, v);
+              }
+            },
+            itemBuilder: (_) => [
+              if (hasHtml) const PopupMenuItem(value: 'code', child: Text('View / edit code')),
+              const PopupMenuItem(value: 'versions', child: Text('Versions')),
+              const PopupMenuItem(value: 'csv', child: Text('Export data (CSV)')),
+              const PopupMenuItem(value: 'json', child: Text('Export everything (JSON)')),
+              const PopupMenuItem(value: 'copy', child: Text('Copy data')),
+              const PopupMenuItem(value: 'design', child: Text('Share design')),
+            ],
+          ),
           IconButton(
             tooltip: 'Remove addon',
             icon: const Icon(Icons.delete_outline, size: 20),
@@ -349,6 +498,32 @@ class _AddonViewState extends State<AddonView> {
           ),
         ],
         body: ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 40), children: [
+          if (hes.building[a['name']] case final job?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(children: [
+                const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 8),
+                Text('BUILDER: $job', style: AssimilisBrand.label(10, color: Hes.gold)),
+              ]),
+            ),
+          if (Addons.brokenWith(a) case final err?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: SysPanel(
+                title: 'THIS SCREEN CRASHED',
+                accent: Hes.red,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text(err, style: AssimilisBrand.body(12, color: Hes.red)),
+                  const SizedBox(height: 6),
+                  FilledButton.icon(
+                    icon: const Icon(Icons.build, size: 16),
+                    onPressed: hes.building.containsKey(a['name']) ? null : () => Hes.toast(hes.startEdit(a, 'Fix this error so the app works.', error: err)),
+                    label: const Text('FIX IT'),
+                  ),
+                ]),
+              ),
+            ),
           if (hasHtml) Padding(padding: const EdgeInsets.only(bottom: 10), child: AddonScreen(addon: a)),
           if ((panel['sections'] as List).isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: HesCard(panel)),
           if (fs.isNotEmpty)
@@ -418,7 +593,7 @@ class _AddonViewState extends State<AddonView> {
             title: 'EVOLVE',
             accent: Hes.gold,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('Tell the System how this addon should change: a new field, another goal, a reminder, a chart, its own screen.', style: AssimilisBrand.label(10)),
+              Text(hasHtml ? 'Tell the builder what to change: new features, a different look, harder levels, a fix.' : 'Tell the System how this addon should change: a new field, another goal, a reminder, a chart, its own screen.', style: AssimilisBrand.label(10)),
               const SizedBox(height: 6),
               TextField(controller: _evolve, decoration: const InputDecoration(hintText: 'e.g. also track the time of day', isDense: true)),
               const SizedBox(height: 8),
@@ -427,8 +602,12 @@ class _AddonViewState extends State<AddonView> {
                   final t = _evolve.text.trim();
                   if (t.isEmpty) return;
                   _evolve.clear();
-                  hes.send('Evolve my "${a['name']}" addon: $t');
-                  Hes.toast('Sent to the Core. Watch for the EVOLUTION notice.');
+                  if (hasHtml) {
+                    Hes.toast(hes.startEdit(a, t));
+                  } else {
+                    hes.send('Evolve my "${a['name']}" addon: $t');
+                    Hes.toast('Sent to the Core. Watch for the EVOLUTION notice.');
+                  }
                 },
                 child: const Text('EVOLVE'),
               ),
@@ -442,35 +621,55 @@ class _AddonViewState extends State<AddonView> {
 
 /// An AI-written screen for one addon, in a web view with no network: a content policy blocks every load and
 /// navigation is refused. Its only way out is the `HESAddon` bridge, each call checked and limited:
-/// `hesLog(values, note)` (same checks as the form), `hesSave(data)` (its own storage, 32 KB),
-/// `hesQuest(title, hours)` (2 a day), `hesNotify(title, body)` (3 a day), `hesAsk(question, callback)` (the AI, 20 a day).
+/// `hesLog(values, note)` (same checks as the form), `hesSave(data)` (its own storage, 256 KB),
+/// `hesQuest(title, hours)` (3 a day), `hesNotify(title, body)` (5 a day), `hesAsk(question, callback)` (the AI, 60 a day),
+/// `hesCopy`, `hesShare`, `hesSpeak`, `hesVibrate`, `hesSensors(cb)`, `hesData(addonName, cb)`, `hesFullscreen()`.
 class AddonScreen extends StatefulWidget {
   final Map<String, dynamic> addon;
-  const AddonScreen({super.key, required this.addon});
+  final bool fill; // full screen: take all the room instead of sizing to the content
+  const AddonScreen({super.key, required this.addon, this.fill = false});
 
   /// JSON that is safe inside a <script> block: no "</script>" or "<!--" can close it.
   static String safeJson(Object? data) => jsonEncode(data).replaceAll('<', r'\u003c').replaceAll('\u2028', r'\u2028').replaceAll('\u2029', r'\u2029');
 
-  /// The page the web view loads: a strict content policy, the data, the bridge, then the AI's HTML.
+  static const _csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src \'none\'; form-action \'none\'">';
+
+  /// The bridge, before any of the addon's own code runs.
+  static String _prelude(String json) => '$_csp'
+      '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">'
+      '<style>html,body{margin:0;background:#0b0d12;color:#e6edf3;font-family:monospace;-webkit-tap-highlight-color:transparent}</style>'
+      '<script>window.HES=$json;'
+      'function __hesPost(m){HESAddon.postMessage(JSON.stringify(m))}'
+      'function hesLog(v,n){__hesPost({log:v||{},note:n||""})}'
+      'function hesSave(d){window.HES.store=d;__hesPost({save:d===undefined?null:d})}'
+      'function hesQuest(t,h){__hesPost({quest:String(t||""),hours:h||12})}'
+      'function hesNotify(t,b){__hesPost({notify:String(t||""),body:String(b||"")})}'
+      'var __hesCb={},__hesN=0;'
+      'function __hesAsk(m,cb){var id=++__hesN;__hesCb[id]=cb;m.id=id;__hesPost(m)}'
+      'function hesAsk(q,cb){__hesAsk({ask:String(q||"")},cb)}'
+      'function hesSensors(cb){__hesAsk({sensors:1},cb)}'
+      'function hesData(name,cb){__hesAsk({data:String(name||"")},cb)}'
+      'function hesCopy(t){__hesPost({copy:String(t==null?"":t)})}'
+      'function hesShare(t){__hesPost({share:String(t==null?"":t)})}'
+      'function hesSpeak(t){__hesPost({speak:String(t==null?"":t)})}'
+      'function hesVibrate(ms){__hesPost({vibrate:ms||40})}'
+      'function hesFullscreen(){__hesPost({fullscreen:1})}'
+      'function __hesReply(id,t){var c=__hesCb[id];delete __hesCb[id];if(typeof c==="function")c(t)}'
+      'window.addEventListener("error",function(e){HESAddon.postMessage(JSON.stringify({error:String(e.message)+(e.lineno?" (line "+e.lineno+")":"")}))});'
+      'window.addEventListener("unhandledrejection",function(e){HESAddon.postMessage(JSON.stringify({error:"Promise: "+String(e.reason)}))});'
+      'window.addEventListener("load",function(){try{if(typeof hesRender==="function")hesRender(window.HES)}catch(e){HESAddon.postMessage(JSON.stringify({error:String(e)}))}'
+      ';setTimeout(function(){HESAddon.postMessage(JSON.stringify({height:document.documentElement.scrollHeight}))},60)});'
+      '</script>';
+
+  /// The page the web view loads: a strict content policy, the data, the bridge, then the addon's HTML. A whole
+  /// document (what the builder writes) gets the bridge as the first thing in its <head>; a fragment is wrapped.
   static String page(Map<String, dynamic> data, String html) {
-    final json = safeJson(data);
-    return '<!DOCTYPE html><html><head><meta charset="utf-8">'
-        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; img-src data:; font-src data:; connect-src \'none\'; form-action \'none\'">'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        '<style>html,body{margin:0;background:#0b0d12;color:#e6edf3;font-family:monospace}</style>'
-        '<script>window.HES=$json;'
-        'function __hesPost(m){HESAddon.postMessage(JSON.stringify(m))}'
-        'function hesLog(v,n){__hesPost({log:v||{},note:n||""})}'
-        'function hesSave(d){window.HES.store=d;__hesPost({save:d===undefined?null:d})}'
-        'function hesQuest(t,h){__hesPost({quest:String(t||""),hours:h||12})}'
-        'function hesNotify(t,b){__hesPost({notify:String(t||""),body:String(b||"")})}'
-        'var __hesCb={},__hesN=0;'
-        'function hesAsk(q,cb){var id=++__hesN;__hesCb[id]=cb;__hesPost({ask:String(q||""),id:id})}'
-        'function __hesReply(id,t){var c=__hesCb[id];delete __hesCb[id];if(typeof c==="function")c(t)}'
-        'window.addEventListener("error",function(e){HESAddon.postMessage(JSON.stringify({error:String(e.message)}))});'
-        'window.addEventListener("load",function(){try{if(typeof hesRender==="function")hesRender(window.HES)}catch(e){HESAddon.postMessage(JSON.stringify({error:String(e)}))}'
-        ';setTimeout(function(){HESAddon.postMessage(JSON.stringify({height:document.documentElement.scrollHeight}))},60)});'
-        '</script></head><body>$html</body></html>';
+    final pre = _prelude(safeJson(data));
+    final head = RegExp(r'<head(\s[^>]*)?>', caseSensitive: false).firstMatch(html);
+    if (head != null) return html.replaceRange(head.end, head.end, pre);
+    final root = RegExp(r'<html(\s[^>]*)?>', caseSensitive: false).firstMatch(html);
+    if (root != null) return html.replaceRange(root.end, root.end, '<head><meta charset="utf-8">$pre</head>');
+    return '<!DOCTYPE html><html><head><meta charset="utf-8">$pre</head><body>$html</body></html>';
   }
 
   @override
@@ -482,6 +681,7 @@ class _AddonScreenState extends State<AddonScreen> {
   double _height = 320;
   String _error = '';
   String _sig = '';
+  bool _reported = false;
 
   /// Changes only when this addon's own data does: other activity in HES must not reset a running screen.
   String get _now {
@@ -510,6 +710,8 @@ class _AddonScreenState extends State<AddonScreen> {
 
   Future<void> _load() async {
     _sig = _now;
+    _reported = false;
+    if (mounted && _error.isNotEmpty) setState(() => _error = '');
     final data = await hes.addonBridge(widget.addon);
     if (!mounted) return;
     await _web?.loadHtmlString(AddonScreen.page(data, '${widget.addon['html']}'));
@@ -521,13 +723,28 @@ class _AddonScreenState extends State<AddonScreen> {
     await _web?.runJavaScript('window.HES=${AddonScreen.safeJson(data)};if(typeof hesRender==="function")hesRender(window.HES)');
   }
 
+  void _reply(int id, Object? value) => _web?.runJavaScript('__hesReply($id,${AddonScreen.safeJson(value)})');
+
+  /// Another addon's data, for hesData (entries, totals, its saved data; never its code).
+  Map<String, dynamic>? _other(String name) {
+    final o = Addons(hes.e).find(name);
+    if (o == null) return null;
+    final d = Addons(hes.e).bridgeData(o);
+    return {'addon': d['addon'], 'entries': d['entries'], 'today': d['today'], 'week': d['week'], 'store': o['store']};
+  }
+
   void _message(JavaScriptMessage m) {
     try {
       final j = (jsonDecode(m.message) as Map).cast<String, dynamic>();
+      final id = (j['id'] as num?)?.toInt();
       if (j['height'] is num) {
-        setState(() => _height = (j['height'] as num).toDouble().clamp(160, 900));
+        if (!widget.fill) setState(() => _height = (j['height'] as num).toDouble().clamp(160, 900));
       } else if (j['error'] != null) {
         setState(() => _error = '${j['error']}');
+        if (!_reported) {
+          _reported = true;
+          hes.addonError(widget.addon, '${j['error']}');
+        }
       } else if (j['log'] is Map) {
         Hes.toast(hes.addonLog(widget.addon, (j['log'] as Map).cast<String, dynamic>(), note: '${j['note'] ?? ''}'));
         _rerender();
@@ -541,11 +758,25 @@ class _AddonScreenState extends State<AddonScreen> {
       } else if (j['notify'] != null) {
         hes.announce([Addons(hes.e).screenNotice(widget.addon, '${j['notify']}', '${j['body'] ?? ''}')], speak: false);
         hes.changed();
-      } else if (j['ask'] != null && j['id'] is num) {
-        final id = (j['id'] as num).toInt();
-        hes.addonAsk(widget.addon, '${j['ask']}').then((answer) {
-          _web?.runJavaScript('__hesReply($id,${AddonScreen.safeJson(answer)})');
-        });
+      } else if (j['ask'] != null && id != null) {
+        hes.addonAsk(widget.addon, '${j['ask']}').then((answer) => _reply(id, answer));
+      } else if (j['sensors'] != null && id != null) {
+        HesSenses.instance.read(maxAge: const Duration(seconds: 5)).then((s) => _reply(id, s ?? const {}));
+      } else if (j['data'] != null && id != null) {
+        _reply(id, _other('${j['data']}'));
+      } else if (j['copy'] != null) {
+        Clipboard.setData(ClipboardData(text: '${j['copy']}'));
+        Hes.toast('Copied');
+      } else if (j['share'] != null) {
+        SharePlus.instance.share(ShareParams(text: '${j['share']}'));
+      } else if (j['speak'] != null) {
+        final t = '${j['speak']}';
+        HesVoice.instance.say(t.length > 600 ? t.substring(0, 600) : t);
+      } else if (j['vibrate'] != null) {
+        final ms = (j['vibrate'] as num?)?.toInt() ?? 40;
+        ms > 120 ? HapticFeedback.vibrate() : (ms > 50 ? HapticFeedback.mediumImpact() : HapticFeedback.lightImpact());
+      } else if (j['fullscreen'] != null && !widget.fill) {
+        Get.to(() => AddonPlay(id: '${widget.addon['id']}'));
       }
     } catch (err) {
       Hes.toast('$err'.replaceFirst('Invalid argument(s): ', ''));
@@ -556,13 +787,166 @@ class _AddonScreenState extends State<AddonScreen> {
   Widget build(BuildContext context) {
     if (_web == null) return const SizedBox.shrink();
     if (_sig != _now) WidgetsBinding.instance.addPostFrameCallback((_) => mounted && _sig != _now ? _load() : null);
+    final view = WebViewWidget(controller: _web!);
+    final err = _error.isEmpty
+        ? null
+        : Padding(
+            padding: const EdgeInsets.all(4),
+            child: Row(children: [
+              Expanded(child: Text('Screen error: $_error', maxLines: 2, overflow: TextOverflow.ellipsis, style: AssimilisBrand.label(9, color: Hes.red))),
+              TextButton(
+                onPressed: hes.building.containsKey(widget.addon['name']) ? null : () => Hes.toast(hes.startEdit(widget.addon, 'Fix this error so the app works.', error: _error)),
+                child: const Text('FIX'),
+              ),
+            ]),
+          );
+    if (widget.fill) return Column(children: [Expanded(child: view), ?err]);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      ClipRRect(borderRadius: BorderRadius.circular(6), child: SizedBox(height: _height, child: WebViewWidget(controller: _web!))),
-      if (_error.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text('Screen error: $_error. Ask the Core to fix it in EVOLVE.', style: AssimilisBrand.label(9, color: Hes.red)),
-        ),
+      ClipRRect(borderRadius: BorderRadius.circular(6), child: SizedBox(height: _height, child: view)),
+      ?err,
     ]);
+  }
+}
+
+/// An addon's screen alone, edge to edge: games and apps. Back (or the ✕) returns.
+class AddonPlay extends StatefulWidget {
+  final String id;
+  const AddonPlay({super.key, required this.id});
+  @override
+  State<AddonPlay> createState() => _AddonPlayState();
+}
+
+class _AddonPlayState extends State<AddonPlay> {
+  HesController get hes => HesController.to;
+  Map<String, dynamic>? get _a => hes.state.addons.where((a) => a['id'] == widget.id).firstOrNull;
+
+  @override
+  void initState() {
+    super.initState();
+    final o = (_a?['screen'] as Map?)?['orientation'];
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    if (o == 'landscape') SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    if (o == 'portrait') SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  }
+
+  @override
+  void dispose() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations(const []);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = _a;
+    return Scaffold(
+      backgroundColor: const Color(0xFF0B0D12),
+      body: a == null
+          ? const Center(child: Text('This addon was removed.'))
+          : Stack(children: [
+              SafeArea(child: AddonScreen(addon: a, fill: true)),
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 2,
+                right: 2,
+                child: IconButton(
+                  onPressed: Get.back,
+                  icon: Icon(Icons.close, color: Colors.white.withValues(alpha: 0.45), size: 20),
+                  tooltip: 'Close',
+                ),
+              ),
+            ]),
+    );
+  }
+}
+
+/// The addon's code: read it, change it by hand, save as a new version (the old one is kept).
+class AddonCodePage extends StatefulWidget {
+  final String id;
+  const AddonCodePage({super.key, required this.id});
+  @override
+  State<AddonCodePage> createState() => _AddonCodePageState();
+}
+
+class _AddonCodePageState extends State<AddonCodePage> {
+  late final TextEditingController _code;
+  List<String> _problems = const [];
+  HesController get hes => HesController.to;
+  Map<String, dynamic>? get _a => hes.state.addons.where((a) => a['id'] == widget.id).firstOrNull;
+
+  @override
+  void initState() {
+    super.initState();
+    _code = TextEditingController(text: '${_a?['html'] ?? ''}');
+  }
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final a = _a;
+    if (a == null) return;
+    final html = _code.text;
+    final p = AddonBuilder.problems(html);
+    setState(() => _problems = p);
+    if (AddonBuilder.fatal(p)) {
+      Hes.toast('Not saved: ${p.join('; ')}');
+      return;
+    }
+    if (html == '${a['html'] ?? ''}') {
+      Hes.toast('No changes.');
+      return;
+    }
+    final f = Addons(hes.e).forge({'name': a['name'], 'html': html, 'why': 'edited by hand'}, exact: true);
+    hes.changed();
+    Hes.toast('Saved as v${f.addon['version']}. The old version is in Versions.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = _a;
+    return HesPage(
+      title: 'Code',
+      subtitle: a == null ? '' : '${a['name']} · v${a['version'] ?? 1} · ${(_code.text.length / 1024).ceil()} KB',
+      actions: [
+        IconButton(
+          tooltip: 'Copy all',
+          icon: const Icon(Icons.copy, size: 20),
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: _code.text));
+            Hes.toast('Code copied');
+          },
+        ),
+        IconButton(tooltip: 'Save', icon: const Icon(Icons.save_outlined, size: 20), onPressed: _save),
+      ],
+      body: Column(children: [
+        if (_problems.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            child: Text(_problems.join(' · '), style: AssimilisBrand.label(9, color: Hes.gold)),
+          ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: TextField(
+              controller: _code,
+              maxLines: null,
+              expands: true,
+              keyboardType: TextInputType.multiline,
+              autocorrect: false,
+              enableSuggestions: false,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 11, height: 1.35, color: Color(0xFFE6EDF3)),
+              decoration: const InputDecoration(border: OutlineInputBorder(), contentPadding: EdgeInsets.all(8)),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          child: Text('Or describe the change in EVOLVE and the builder writes it.', style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
+        ),
+      ]),
+    );
   }
 }

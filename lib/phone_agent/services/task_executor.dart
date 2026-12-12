@@ -66,7 +66,7 @@ Respond with ONLY a JSON object (no markdown, no code fences):
 }
 
 Available actions:
-- click_text: {"text": "exact text to click"} - Click an element by its visible text
+- click_text: {"text": "exact text to click"} - Click an element by its visible text or its icon label (content description, e.g. "like this video", "Send", "Search")
 - click_at: {"x": 540, "y": 960} - Click at screen coordinates (use bounds from screen dump)
 - type_text: {"text": "hello", "field_hint": "optional hint"} - Type into the focused/first edit field
 - press_enter: {} - Press the Enter/Search key on the keyboard to submit a search/form
@@ -112,7 +112,8 @@ Rules:
   }
 
   /// Execute a multi-step task with LLM guidance
-  Future<String> executeTask(String userGoal) async {
+  /// [hints] = extra guidance for this job (how the target app is laid out), added under the task.
+  Future<String> executeTask(String userGoal, {String hints = ''}) async {
     await ScreenAutomationService.logToNative(
       "[TaskExecutor] executeTask() CALLED with goal: $userGoal",
     );
@@ -267,7 +268,7 @@ Rules:
 
       // 2. Build the prompt (system prompt is sent separately via sendTaskMessage)
       final prompt =
-          '''TASK: $userGoal
+          '''TASK: $userGoal${hints.isEmpty ? '' : '\n\n$hints'}
 
 CURRENT SCREEN TEXT DUMP:
 $screenContent$prevResultStr$failureHint
