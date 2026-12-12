@@ -11,7 +11,17 @@ class AiResponse {
 }
 
 class AiService {
-  static const String _defaultBaseUrl = 'https://api.deepseek.com';
+  /// HES: when this agent has no API key of its own it borrows the HES brain chain (your Assimilis, ChatGPT account,
+  /// HES API key or the on-phone System Core), so phone tasks and the agents work with whatever brain HES already
+  /// uses instead of failing on "API Key is not configured". Set by `HesController` at start-up.
+  static Future<String> Function(String system, List<Map<String, String>> messages)? sharedBrain;
+
+  static String _stripThink(String s) => s.replaceAll(RegExp(r'<think>.*?</think>', dotAll: true), '').trim();
+
+  /// Rough token count for brains that do not report usage (about 4 characters a token).
+  static int estimateTokens(String text) => (text.length / 4).ceil();
+
+  static String _defaultBaseUrl = 'https://api.deepseek.com';
   static const String _defaultModel = 'deepseek-chat';
   static const String nvidiaBaseUrl = 'https://integrate.api.nvidia.com/v1';
   static const String nvidiaDefaultModel = 'z-ai/glm-5.2';
@@ -173,7 +183,11 @@ Answer questions, explain concepts, brainstorm, write emails/messages, and chat 
     await prefs.setBool('api_use_system_prompt', useSystemPrompt);
   }
 
-  bool get isConfigured => _apiKey != null && _apiKey!.isNotEmpty;
+  /// This agent's own key (Settings → API key).
+  bool get hasOwnKey => _apiKey != null && _apiKey!.isNotEmpty;
+
+  /// It can think: its own key, or the HES brain it borrows.
+  bool get isConfigured => hasOwnKey || sharedBrain != null;
   String get baseUrl => _baseUrl;
   String get model => _model;
   String get apiKey => _apiKey ?? '';
@@ -209,8 +223,12 @@ Answer questions, explain concepts, brainstorm, write emails/messages, and chat 
 
   /// Send a message to the AI and get a response.
   Future<String> sendMessage(String message, {bool isAgentMode = true}) async {
-    if (_apiKey == null || _apiKey!.isEmpty) {
-      throw Exception('API Key is not configured. Please go to Settings.');
+    if (!hasOwnKey) {
+      if (sharedBrain == null) throw Exception('API Key is not configured. Please go to Settings.');
+      addHistoryMessage('user', message);
+      final reply = _stripThink(await sharedBrain!(isAgentMode ? _systemPrompt : _chatSystemPrompt, List.of(_conversationHistory)));
+      addHistoryMessage('assistant', reply);
+      return reply;
     }
 
     // Add ONLY the text to the persistent conversation history to save tokens.
@@ -324,8 +342,9 @@ Answer questions, explain concepts, brainstorm, write emails/messages, and chat 
     String message, {
     bool isAgentMode = true,
   }) async* {
-    if (_apiKey == null || _apiKey!.isEmpty) {
-      throw Exception('API Key is not configured. Please go to Settings.');
+    if (!hasOwnKey) {
+      yield await sendMessage(message, isAgentMode: isAgentMode);
+      return;
     }
 
     _conversationHistory.add({'role': 'user', 'content': message});
@@ -470,8 +489,13 @@ Answer questions, explain concepts, brainstorm, write emails/messages, and chat 
   /// Send a task execution message — no conversation history, low temperature, limited tokens.
   /// This is much faster and cheaper than sendMessage.
   Future<AiResponse> sendTaskMessage(String systemPrompt, String prompt) async {
-    if (_apiKey == null || _apiKey!.isEmpty) {
-      throw Exception('API Key is not configured. Please go to Settings.');
+    if (!hasOwnKey) {
+      if (sharedBrain == null) throw Exception('API Key is not configured. Please go to Settings.');
+      final content = _stripThink(await sharedBrain!(systemPrompt, [
+        {'role': 'user', 'content': prompt},
+      ]));
+      if (content.isEmpty) throw Exception('The HES brain gave an empty answer.');
+      return AiResponse(content, estimateTokens(systemPrompt) + estimateTokens(prompt) + estimateTokens(content));
     }
 
     int maxRetries = 4;

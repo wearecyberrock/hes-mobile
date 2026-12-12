@@ -10,7 +10,39 @@ class BrainSkill {
   final String body;
   const BrainSkill(this.name, this.when, this.triggers, this.photo, this.body);
 
-  static const files = ['food_scan', 'workout', 'looksmax_scan', 'sleep_coach', 'life_review', 'forge_addon'];
+  static const files = ['food_scan', 'workout', 'looksmax_scan', 'sleep_coach', 'life_review', 'forge_addon', 'build_app', 'phone_control'];
+
+  /// The playbooks the Core taught itself (the "skill" action) or the player wrote, kept in `state.ext['skills']`.
+  static List<BrainSkill> custom(Map<String, dynamic> ext) => [
+        for (final k in (ext['skills'] as List? ?? const []))
+          if (k is Map && '${k['name'] ?? ''}'.isNotEmpty)
+            BrainSkill('${k['name']}', '${k['when'] ?? ''}', [for (final t in (k['triggers'] as List? ?? const [])) '$t'.toLowerCase()], false, '${k['body'] ?? ''}'),
+      ];
+
+  /// Adds or replaces a custom skill. Returns a line for the chat.
+  static String saveCustom(Map<String, dynamic> ext, Map<String, dynamic> args) {
+    final name = '${args['name'] ?? ''}'.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_').replaceAll(RegExp(r'^_+|_+$'), '');
+    if (name.isEmpty) return 'A skill needs a name.';
+    final list = [for (final k in (ext['skills'] as List? ?? const [])) if (k is Map && k['name'] != name) Map<String, dynamic>.from(k)];
+    if (args['remove'] == true) {
+      ext['skills'] = list;
+      return 'Skill /$name removed.';
+    }
+    final body = '${args['body'] ?? ''}'.trim();
+    if (body.isEmpty) return 'Skill /$name needs a playbook (body).';
+    list.add({
+      'name': name,
+      'when': '${args['when'] ?? ''}'.trim(),
+      'triggers': [for (final t in (args['triggers'] as List? ?? const [])) if ('$t'.trim().isNotEmpty) '$t'.trim().toLowerCase()].take(12).toList(),
+      'body': body.length > 4000 ? body.substring(0, 4000) : body,
+      'at': DateTime.now().millisecondsSinceEpoch,
+    });
+    while (list.length > 40) {
+      list.removeAt(0);
+    }
+    ext['skills'] = list;
+    return 'New skill learned: /$name.';
+  }
 
   /// Each installed addon brings its own playbook: its words route messages to it ("had a coke" → Sugar Tracker).
   static List<BrainSkill> fromAddons(List<Map<String, dynamic>> addons) => [

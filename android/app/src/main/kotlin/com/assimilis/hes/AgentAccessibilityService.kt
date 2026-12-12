@@ -66,6 +66,7 @@ class AgentAccessibilityService : AccessibilityService() {
         if (event == null) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             guard?.onForeground(event.packageName?.toString())
+            HesSecurity.onForeground(this, event.packageName?.toString())
         }
         val pkg = event.packageName?.toString()
         if (pkg != null && guard != null && isBrowser(pkg) && (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||

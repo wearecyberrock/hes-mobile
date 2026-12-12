@@ -114,7 +114,7 @@ void main() {
     Addons(e()).forge(BrainResult.parse(_answer, 'x', (x) => jsonDecode(x) as Map<String, dynamic>).actions.first.args);
     final sys = HesBrain.systemPrompt(e());
     expect(sys, contains('INSTALLED ADDONS'));
-    expect(sys, contains('- Sugar Tracker [nutrition]: sugar:number(g), source:text · 0/25 g today, 25 g left.'));
+    expect(sys, contains('- Sugar Tracker [nutrition] v1: sugar:number(g), source:text · 0/25 g today, 25 g left.'));
     final skills = BrainSkill.fromAddons(s.addons);
     final picked = BrainSkill.pick(skills, 'just had a coke and some candy');
     expect(picked.single.name, 'addon: Sugar Tracker');
@@ -258,10 +258,11 @@ void main() {
     expect(() => Addons(e()).save(a, 'x' * (Addons.maxStoreBytes + 1)), throwsArgumentError);
     expect(Addons(e()).screenQuest(a, 'Read 20 pages'), 'Quest added: Read 20 pages');
     Addons(e()).screenQuest(a, 'Gym');
+    Addons(e()).screenQuest(a, 'Stretch');
     expect(() => Addons(e()).screenQuest(a, 'One more'), throwsArgumentError);
-    expect(Addons(e()).bridgeData(a)['limits'], {'quest': 0, 'notify': 3, 'ask': 20});
+    expect(Addons(e()).bridgeData(a)['limits'], {'quest': 0, 'notify': 5, 'ask': 60});
     clock.t = clock.t.add(const Duration(days: 1));
-    expect(Addons(e()).bridgeData(a)['limits'], {'quest': 2, 'notify': 3, 'ask': 20}); // a new day
+    expect(Addons(e()).bridgeData(a)['limits'], {'quest': 3, 'notify': 5, 'ask': 60}); // a new day
     final page = AddonScreen.page(Addons(e()).bridgeData(a, phone: [day('2026-12-05', sleep: 400)]), '');
     for (final fn in ['hesSave', 'hesQuest', 'hesNotify', 'hesAsk', 'hesLog']) {
       expect(page, contains('function $fn('));

@@ -20,6 +20,7 @@ import 'guard_view.dart';
 import 'hes_ui.dart';
 import 'launcher_view.dart';
 import 'onboarding_view.dart';
+import 'phone_views.dart';
 
 /// SYSTEM: everything else, in one calm list. Fog of War hides what is not unlocked yet.
 class SystemTab extends StatelessWidget {
@@ -64,10 +65,13 @@ class SystemTab extends StatelessWidget {
         tile(Icons.home_outlined, 'Home screen', 'Make HES your phone\'s home, with every app in the drawer', () => const LauncherSettingsView(), f: HesFeature.launcher),
         tile(Icons.storefront_outlined, 'System Shop', '${hes.state.coins} coins', () => const ShopView(), f: HesFeature.shop, color: Hes.gold),
         tile(Icons.auto_graph, 'Skills', '${hes.state.skills.length} learned · rust after 21 days', () => const SkillsView(), f: HesFeature.skills),
-        tile(Icons.extension_outlined, 'Addons', 'Trackers the Core forged for you', () => const AddonsView(), f: HesFeature.addons),
+        tile(Icons.extension_outlined, 'Addons', '${hes.state.addons.length} built · apps, games, tutors, trackers${hes.building.isEmpty ? '' : ' · building ${hes.building.length}'}', () => const AddonsView(), f: HesFeature.addons),
         tile(Icons.history, 'Log', 'Everything the System recorded', () => const LogView(), f: HesFeature.analytics),
         tile(Icons.groups_outlined, 'Shadow Army', 'PrivateLM · PocketStrike · PrivateAgent', () => const HubView(), color: Hes.purple),
-        tile(Icons.verified_user_outlined, 'Permissions', 'Phone Control, usage, alarms, calendar, battery', () => const PermissionsView()),
+        tile(Icons.sensors, 'Senses', 'Steps, motion, compass, light, battery, signal, location', () => const SensesView(), color: Hes.green),
+        tile(Icons.mark_chat_unread_outlined, 'Messages & auto-reply', 'Notification feed · HES answers WhatsApp for you', () => const AutoReplyView()),
+        tile(Icons.lock_outline, 'Security', 'App locks, seals, anti-theft · confidence ${hes.ownerConfidence.value}/100', () => const SecurityView(), color: hes.ownerConfidence.value < 70 ? Hes.red : Hes.sysSoft),
+        tile(Icons.verified_user_outlined, 'Permissions', 'Phone Control, usage, notifications, contacts, SMS, location', () => const PermissionsView()),
         tile(Icons.system_update, 'Updates & backup', hes.update.value == null ? 'Install new builds in place · back up your System' : 'HES ${hes.update.value!.label} is ready', () => const UpdatesView(),
             color: hes.update.value == null ? Hes.sysSoft : Hes.gold),
         tile(Icons.tune, 'Settings', 'Profile, paths, persona, targets, Fog of War', () => const SettingsView()),
@@ -487,6 +491,12 @@ class _PermissionsViewState extends State<PermissionsView> with WidgetsBindingOb
       'notif': await Permission.notification.isGranted,
       'mic': await Permission.microphone.isGranted,
       'battery': await Permission.ignoreBatteryOptimizations.isGranted,
+      'nl': await HesNative.notificationAccessOn(),
+      'contacts': await Permission.contacts.isGranted,
+      'sms': await Permission.sms.isGranted,
+      'loc': await Permission.locationWhenInUse.isGranted,
+      'act': await Permission.activityRecognition.isGranted,
+      'admin': await HesNative.adminOn(),
     };
     if (mounted) setState(() => _ok.addAll(m));
   }
@@ -520,6 +530,12 @@ class _PermissionsViewState extends State<PermissionsView> with WidgetsBindingOb
         row('cal', 'Calendar', 'Read your day and add dungeons', () async => Permission.calendarFullAccess.request()),
         row('mic', 'Microphone', 'Talk to the Core', () async => Permission.microphone.request()),
         row('battery', 'No battery limits', 'Keeps the shield and alarms alive in the background', HesNative.openBatterySettings),
+        row('nl', 'Notification Access', 'Message feed, WhatsApp auto-reply, theft commands', HesNative.openNotificationAccess),
+        row('contacts', 'Contacts', 'Text people by name ("text Mom…")', () async => Permission.contacts.request()),
+        row('sms', 'SMS', 'Send texts straight away', () async => Permission.sms.request()),
+        row('loc', 'Location', 'Where you are, speed, and Find-my-phone', () async => Permission.locationWhenInUse.request()),
+        row('act', 'Physical activity', 'Count your steps', () async => Permission.activityRecognition.request()),
+        row('admin', 'Instant lock', 'Lock the screen at once and spot failed unlocks', HesNative.requestAdmin),
         const SizedBox(height: 8),
         Text('HES is sideloaded, so Android may hide "Phone Control" at first. If it is greyed out: Settings → Apps → HES → ⋮ → Allow restricted settings, then try again.',
             style: AssimilisBrand.label(9)),

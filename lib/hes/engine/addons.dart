@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../signals/phone_signals.dart';
+import 'addon_builder.dart';
 import 'engine.dart';
 import 'models.dart';
 
@@ -14,22 +15,22 @@ import 'models.dart';
 class Addons {
   static const kinds = {'number', 'count', 'duration', 'rating', 'check', 'choice', 'text'};
   static const viewKinds = {'today', 'bars', 'list', 'streak', 'checklist', 'html'};
-  static const domains = {'gym', 'nutrition', 'study', 'sleep', 'looksmax', 'money', 'social', 'mind', 'health', 'custom'};
+  static const domains = {'gym', 'nutrition', 'study', 'sleep', 'looksmax', 'money', 'social', 'mind', 'health', 'games', 'tools', 'custom'};
   static const accents = {'blue', 'gold', 'red', 'green', 'purple'};
-  static const maxAddons = 30;
+  static const maxAddons = 60;
   static const maxEntries = 3000;
-  static const maxHtmlBytes = 48 * 1024;
-  static const maxStoreBytes = 32 * 1024;
+  static const maxHtmlBytes = 240 * 1024; // whole apps and games (chess with an AI, card games, tutors)
+  static const maxStoreBytes = 256 * 1024;
   static const maxRules = 5;
   static const maxSuggestions = 6;
   static const numericKinds = {'number', 'count', 'duration', 'rating', 'check'};
 
   /// What the phone can fill in by itself, per HES day (see [DaySignals]).
-  static const autoSources = {'sleep_hours', 'sleep_minutes', 'bed_hour', 'wake_hour', 'night_minutes', 'screen_minutes', 'pickups', 'unlocks'};
+  static const autoSources = {'sleep_hours', 'sleep_minutes', 'bed_hour', 'wake_hour', 'night_minutes', 'screen_minutes', 'pickups', 'unlocks', 'steps'};
   static final _autoRe = RegExp(r'^(app|category):[A-Za-z0-9 ._+&-]{1,60}$');
 
   /// Per addon per day, what its custom screen may do on its own.
-  static const screenLimits = {'quest': 2, 'notify': 3, 'ask': 20};
+  static const screenLimits = {'quest': 3, 'notify': 5, 'ask': 60};
   static const ruleQuestsPerDay = 3;
 
   static String? autoSource(Object? v) {
@@ -91,7 +92,9 @@ class Addons {
     final items = a.containsKey('items')
         ? ((a['items'] as List?) ?? const []).map((i) => i is Map ? {'label': _cut(i['label'], 60), 'done': i['done'] == true} : {'label': _cut(i, 60), 'done': false}).where((i) => '${i['label']}'.isNotEmpty).take(20).toList()
         : List<Map<String, dynamic>>.from(((old?['items'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()));
-    if (fs.isEmpty && items.isEmpty) fs = fields([{'key': 'amount', 'label': name, 'kind': 'count'}]);
+    // A built app (a game, a tutor, a tool) may have no fields at all: its screen is the whole thing.
+    final isApp = '${a['kind'] ?? old?['kind'] ?? ''}' == 'app';
+    if (fs.isEmpty && items.isEmpty && !isApp) fs = fields([{'key': 'amount', 'label': name, 'kind': 'count'}]);
     final out = <String, dynamic>{
       'id': old?['id'] ?? 'addon-$now',
       'name': name,
@@ -104,6 +107,7 @@ class Addons {
       'createdAt': old?['createdAt'] ?? now,
       'updatedAt': now,
       'version': ((old?['version'] as num?)?.toInt() ?? 0) + 1,
+      if (isApp) 'kind': 'app',
     };
     final g = (a.containsKey('goal') ? a['goal'] : old?['goal']);
     if (g is Map) {
@@ -131,7 +135,18 @@ class Addons {
       if (was?['last'] != null) r['last'] = was!['last']; // an evolved rule that already fired today stays quiet
     }
     if (rs.isNotEmpty) out['rules'] = rs;
+    final brief = _cut(a['brief'] ?? old?['brief'], 2000);
+    if (brief.isNotEmpty) out['brief'] = brief; // what the player asked the builder for
     if (old?['store'] != null) out['store'] = old!['store'];
+    if (old?['history'] != null) out['history'] = old!['history'];
+    if (old?['stats'] != null) out['stats'] = old!['stats'];
+    final sc = a.containsKey('screen') ? a['screen'] : old?['screen'];
+    if (sc is Map) {
+      out['screen'] = {
+        'fullscreen': sc['fullscreen'] == true,
+        'orientation': const {'landscape', 'portrait'}.contains('${sc['orientation']}') ? '${sc['orientation']}' : 'any',
+      };
+    }
     var html = '${(a.containsKey('html') ? a['html'] : old?['html']) ?? ''}'.trim();
     if (html.length > maxHtmlBytes) html = '${old?['html'] ?? ''}'; // too big: keep the screen it had
     if (html.isNotEmpty) {
@@ -142,12 +157,17 @@ class Addons {
   }
 
   /// Creates an addon, or evolves the one with the same name. Returns it and whether it was new.
-  ({Map<String, dynamic> addon, bool created}) forge(Map<String, dynamic> args) {
+  /// [exact]: only an addon with this very name is evolved ("Chess" never evolves "Chess Clock").
+  ({Map<String, dynamic> addon, bool created}) forge(Map<String, dynamic> args, {bool exact = false}) {
     final now = e.clock.now().millisecondsSinceEpoch;
-    final old = find('${args['name'] ?? args['addon'] ?? ''}');
+    final wanted = '${args['name'] ?? args['addon'] ?? ''}';
+    var old = find(wanted);
+    if (exact && old != null && slug('${old['name']}') != slug(wanted)) old = null;
     if (old == null && s.addons.length >= maxAddons) throw StateError('You have $maxAddons addons. Remove one first.');
     final a = spec(args, old: old, now: now);
     if (old != null) {
+      final was = '${old['html'] ?? ''}';
+      if (was.isNotEmpty && was != '${a['html'] ?? ''}') a['history'] = AddonBuilder.pushHistory(old, was, at: now, note: '${args['why'] ?? args['change'] ?? ''}');
       s.addons[s.addons.indexOf(old)] = a;
       e.event('system', 'Addon evolved: ${a['name']} (v${a['version']})');
     } else {
@@ -371,7 +391,7 @@ class Addons {
 
   // ── Phone data in, per day ──
 
-  static double? _autoValue(String src, DaySignals d, Map<String, String> labels) {
+  static double? _autoValue(String src, DaySignals d, Map<String, String> labels, [Map<String, num>? extra]) {
     double? dec(DateTime? t) => t == null ? null : ((t.hour + t.minute / 60) * 100).round() / 100;
     switch (src) {
       case 'sleep_hours':
@@ -390,6 +410,8 @@ class Addons {
         return d.pickups.toDouble();
       case 'unlocks':
         return d.unlocks.toDouble();
+      case 'steps':
+        return extra?['steps']?.toDouble();
     }
     final i = src.indexOf(':');
     final kind = src.substring(0, i), want = src.substring(i + 1).toLowerCase();
@@ -403,7 +425,8 @@ class Addons {
 
   /// Writes what the phone measured into every addon with `auto` fields: one entry per HES day, updated while the
   /// day runs, back-filled for the week before the addon existed. Returns how many entries changed.
-  int autofill(List<DaySignals> days, {Map<String, String> labels = const {}}) {
+  /// [extra] adds what the senses measured per date (`{"2026-12-12": {"steps": 8400}}`).
+  int autofill(List<DaySignals> days, {Map<String, String> labels = const {}, Map<String, Map<String, num>> extra = const {}}) {
     var changed = 0;
     for (final a in s.addons) {
       final autos = ((a['fields'] as List?) ?? const []).whereType<Map>().where((f) => f['auto'] != null).toList();
@@ -415,7 +438,7 @@ class Addons {
         if (d.date.compareTo(from) < 0 || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(d.date)) continue;
         final vals = <String, dynamic>{};
         for (final f in autos) {
-          final v = _autoValue('${f['auto']}', d, labels);
+          final v = _autoValue('${f['auto']}', d, labels, extra[d.date]);
           if (v == null) continue;
           vals['${f['key']}'] = f['kind'] == 'count' ? v.round() : v;
         }
@@ -488,7 +511,7 @@ class Addons {
     if (prior?['declined'] == true && now - ((prior!['at'] as num?)?.toInt() ?? 0) < const Duration(days: 30).inMilliseconds) return null;
     final old = find(name);
     final spec_ = spec(design, old: old, now: now);
-    final clean = {for (final key in spec_.keys) if (!const {'id', 'entries', 'createdAt', 'updatedAt', 'version', 'store', 'use'}.contains(key)) key: spec_[key]};
+    final clean = {for (final key in spec_.keys) if (!const {'id', 'entries', 'createdAt', 'updatedAt', 'version', 'store', 'use', 'history', 'stats'}.contains(key)) key: spec_[key]};
     if (old != null && !design.keys.any((key) => key != 'name' && key != 'why')) return null;
     final x = <String, dynamic>{'id': 'sug-$now-${s.addonSuggestions.length}', 'design': clean, 'why': _cut(why, 200), 'from': from, 'at': now, if (old != null) 'evolves': old['id']};
     if (prior != null) s.addonSuggestions.remove(prior);
@@ -587,7 +610,7 @@ class Addons {
       final fs = ((a['fields'] as List?) ?? const []).whereType<Map>().map((f) => '${f['key']}:${f['kind']}${f['unit'] == null ? '' : '(${f['unit']})'}${f['options'] == null ? '' : '[${(f['options'] as List).join('|')}]'}${f['auto'] == null ? '' : ' auto=${f['auto']}'}').join(', ');
       final g = goalStatus(a);
       final rs = ((a['rules'] as List?) ?? const []).length;
-      b.writeln('- ${a['name']} [${a['domain']}]: ${fs.isEmpty ? 'checklist' : fs}${g == null ? '' : ' · ${g.line}'}${rs == 0 ? '' : ' · $rs automation${rs == 1 ? '' : 's'}'}${'${a['html'] ?? ''}'.isEmpty ? '' : ' · custom screen'}');
+      b.writeln('- ${a['name']} [${a['domain']}] v${a['version'] ?? 1}: ${fs.isEmpty ? (('${a['html'] ?? ''}').isEmpty ? 'checklist' : 'app') : fs}${g == null ? '' : ' · ${g.line}'}${rs == 0 ? '' : ' · $rs automation${rs == 1 ? '' : 's'}'}${'${a['html'] ?? ''}'.isEmpty ? '' : ' · custom screen'}${health(a)}');
     }
     final sug = pending.map((x) => (x['design'] as Map)['name']).join(', ');
     final no = s.addonSuggestions.where((x) => x['declined'] == true).map((x) => (x['design'] as Map)['name']).join(', ');
@@ -683,12 +706,115 @@ class Addons {
     return head.toString();
   }
 
+  // ── Usage and health: what evolution looks at ──
+
+  Map<String, dynamic> _stats(Map<String, dynamic> addon) => (addon['stats'] is Map ? (addon['stats'] as Map).cast<String, dynamic>() : <String, dynamic>{});
+
+  /// The player opened it.
+  void noteOpen(Map<String, dynamic> addon) {
+    final st = _stats(addon);
+    st['opens'] = ((st['opens'] as num?)?.toInt() ?? 0) + 1;
+    st['lastOpen'] = e.clock.now().millisecondsSinceEpoch;
+    addon['stats'] = st;
+  }
+
+  /// Its screen crashed. The error is kept against the version that crashed, so a fixed version reads healthy.
+  void noteError(Map<String, dynamic> addon, String message) {
+    final st = _stats(addon);
+    st['errors'] = ((st['errors'] as num?)?.toInt() ?? 0) + 1;
+    st['lastError'] = _cut(message, 300);
+    st['errorVersion'] = addon['version'] ?? 1;
+    st['lastErrorAt'] = e.clock.now().millisecondsSinceEpoch;
+    addon['stats'] = st;
+  }
+
+  /// The current version's crash, if it has one.
+  static String? brokenWith(Map<String, dynamic> addon) {
+    final st = addon['stats'];
+    if (st is! Map || st['lastError'] == null) return null;
+    return st['errorVersion'] == (addon['version'] ?? 1) ? '${st['lastError']}' : null;
+  }
+
+  /// One short note for the brain: broken, unused, or well used.
+  String health(Map<String, dynamic> addon) {
+    final broken = brokenWith(addon);
+    if (broken != null) return ' · BROKEN: $broken (fix it with "edit_addon")';
+    final st = _stats(addon);
+    final opens = (st['opens'] as num?)?.toInt() ?? 0;
+    final last = (st['lastOpen'] as num?)?.toInt() ?? (addon['createdAt'] as num?)?.toInt() ?? 0;
+    final days = (e.clock.now().millisecondsSinceEpoch - last) ~/ 86400000;
+    if (opens == 0 && ((addon['entries'] as List?) ?? const []).isEmpty && days >= 3) return ' · never used in $days days';
+    if (days >= 10) return ' · not opened for $days days';
+    return opens > 0 ? ' · opened $opens×' : '';
+  }
+
+  /// Goes back to a saved version (the current one is kept in the history too, so this can be undone).
+  Map<String, dynamic> rollback(Map<String, dynamic> addon, int index) {
+    final h = [for (final x in (addon['history'] as List? ?? const [])) if (x is Map) x.cast<String, dynamic>()];
+    if (index < 0 || index >= h.length) throw StateError('That version is gone.');
+    final target = '${h[index]['html']}';
+    final now = e.clock.now().millisecondsSinceEpoch;
+    addon['history'] = AddonBuilder.pushHistory(addon, '${addon['html'] ?? ''}', at: now, note: 'before going back to v${h[index]['v']}');
+    addon['html'] = target;
+    addon['version'] = ((addon['version'] as num?)?.toInt() ?? 1) + 1;
+    addon['updatedAt'] = now;
+    e.event('system', 'Addon ${addon['name']}: back to the code of v${h[index]['v']} (now v${addon['version']})');
+    return addon;
+  }
+
+  /// Its data as CSV: one row per entry, a column per field.
+  static String exportCsv(Map<String, dynamic> addon) {
+    final fs = ((addon['fields'] as List?) ?? const []).whereType<Map>().toList();
+    String q(Object? v) {
+      final t = v == null ? '' : (v is double ? fmt(v) : '$v');
+      return t.contains(RegExp('[",\n]')) ? '"${t.replaceAll('"', '""')}"' : t;
+    }
+    final b = StringBuffer([q('when'), ...fs.map((f) => q(f['label'] ?? f['key'])), q('note')].join(','))..writeln();
+    for (final en in ((addon['entries'] as List?) ?? const []).whereType<Map>()) {
+      final v = (en['v'] as Map?) ?? const {};
+      b.writeln([q(_when(en['at'])), ...fs.map((f) => q(v[f['key']])), q(en['note'])].join(','));
+    }
+    return b.toString();
+  }
+
+  /// Everything it holds (design, entries, its screen's saved data) as one JSON document.
+  static Map<String, dynamic> exportData(Map<String, dynamic> addon) => {
+        'hesAddonData': 1,
+        'name': addon['name'],
+        'exportedAt': DateTime.now().toIso8601String(),
+        'fields': addon['fields'],
+        'entries': addon['entries'] ?? const [],
+        'store': addon['store'],
+      };
+
+  /// The design only (no entries, no saved data): what you send a friend so their HES can install the same addon.
+  static Map<String, dynamic> shareable(Map<String, dynamic> addon) => {
+        'hesAddon': 1,
+        for (final k in const ['name', 'domain', 'description', 'accent', 'fields', 'goal', 'views', 'rules', 'log_words', 'skill', 'html', 'items', 'screen'])
+          if (addon[k] != null) k: addon[k],
+      };
+
+  /// Installs a shared design. A name already taken gets " (2)" so nothing is overwritten.
+  ({Map<String, dynamic> addon, bool created}) importShared(Map<String, dynamic> design) {
+    if (design['hesAddon'] == null && design['name'] == null) throw const FormatException('That file is not a HES addon.');
+    final d = Map<String, dynamic>.of(design)..remove('hesAddon');
+    var name = _cut(d['name'] ?? 'Shared addon', 40);
+    var i = 2;
+    bool taken(String n) => s.addons.any((a) => slug('${a['name']}') == slug(n));
+    while (taken(name)) {
+      name = '${_cut(d['name'], 34)} ($i)';
+      i++;
+    }
+    d['name'] = name;
+    return forge(d, exact: true); // never evolves a look-alike: always a new addon
+  }
+
   /// What a custom screen may read: the spec without its code, and recent entries.
   Map<String, dynamic> bridgeData(Map<String, dynamic> addon, {List<DaySignals> phone = const [], Map<String, String> labels = const {}}) {
     final g = goalStatus(addon);
     final fs = ((addon['fields'] as List?) ?? const []).whereType<Map>();
     return {
-      'addon': {for (final k in addon.keys) if (!const {'html', 'entries', 'skill', 'store', 'use'}.contains(k)) k: addon[k]},
+      'addon': {for (final k in addon.keys) if (!const {'html', 'entries', 'skill', 'store', 'use', 'history', 'stats'}.contains(k)) k: addon[k]},
       'entries': ((addon['entries'] as List?) ?? const []).reversed.take(300).toList().reversed.toList(),
       'today': {for (final f in fs) '${f['key']}': dayTotal(addon, '${f['key']}', e.today)},
       'week': {for (final f in fs) '${f['key']}': [for (final d in series(addon, '${f['key']}')) d.value]},

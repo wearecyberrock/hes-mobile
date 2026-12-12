@@ -40,7 +40,15 @@ class BrainAction {
     'track', // {addon, values:{field: value}, note?}  logs into an installed addon
     'block_site', // {site}
     'unblock_site', // {site}
-    'read', // {addon, days} or {what: events|meals|quests|facts, days}: the brain asks to see data (handled in HesBrain.think)
+    'read', // {addon, days} or {what: events|meals|quests|facts|sensors|notifications|security|location, days}: the brain asks to see data (handled in HesBrain.think)
+    'send_message', // {app: whatsapp|sms|telegram|<app>, to: name or number, text, send?: true}
+    'social', // {app: youtube|instagram|tiktok|facebook|x|<app>, do: like|comment|subscribe|follow|share|search|open, target?, text?}
+    'build', // {name, brief, fields?, fullscreen?}  the addon builder writes a whole app or game (its own HTML/JS)
+    'edit_addon', // {addon, change}  the builder changes an existing addon's screen (or fixes it)
+    'skill', // {name, when, triggers:[...], body}  saves a new playbook the Core will follow; {name, remove:true} drops one
+    'auto_reply', // {apps?:[whatsapp], from?:"*"|"Mom", contains?, mode: fixed|ai, reply, when?: always|dnd|night|screen_off, off?:true, id?}
+    'app_lock', // {app, lock: true|false}  or {app, seal_days: 7}  locks an app behind the HES PIN / seals it
+    'lock_phone', // {}  locks the screen now
   };
 }
 

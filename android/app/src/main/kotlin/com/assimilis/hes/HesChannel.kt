@@ -116,12 +116,57 @@ object HesChannel {
                         result.success(true)
                     }
                     "launchedAsHome" -> result.success(launchedAsHome)
+                    // ── Texting ──
+                    "sendSms" -> result.success(sendSms(ctx, call.argument<String>("to") ?: "", call.argument<String>("text") ?: "") ?: "sent")
+                    // ── Sensors ──
+                    "sensorList" -> result.success(HesSensors.list(ctx))
+                    "sensorSnapshot" -> HesSensors.snapshot(ctx, (call.argument<Int>("ms") ?: 1200).toLong().coerceIn(300, 4000)) { result.success(it) }
+                    "currentLocation" -> HesSensors.currentLocation(ctx) { l -> result.success(l?.let { HesSensors.locJson(it).toString() }) }
+                    // ── Notifications & auto-reply ──
+                    "notificationAccessOn" -> result.success(HesNotificationListener.accessOn(ctx))
+                    "openNotificationAccess" -> {
+                        runCatching { activity.startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
+                        result.success(true)
+                    }
+                    "recentNotifications" -> result.success(HesNotificationListener.recent(ctx, (call.argument<Int>("limit") ?: 100).coerceIn(1, 400)))
+                    "drainReplyQueue" -> result.success(HesNotificationListener.drainQueue(ctx))
+                    "replyNotification" -> result.success(HesNotificationListener.reply(ctx, call.argument<String>("key") ?: "", call.argument<String>("text") ?: "") ?: "sent")
+                    "pushAutoReply" -> { HesNotificationListener.pushRules(ctx, call.argument<String>("config") ?: "{}"); result.success(true) }
+                    // ── Security ──
+                    "pushSecurity" -> { HesSecurity.push(ctx, call.argument<String>("config") ?: "{}"); result.success(true) }
+                    "drainSecurityReports" -> result.success(HesSecurity.drainReports(ctx))
+                    "adminOn" -> result.success(HesSecurity.adminOn(ctx))
+                    "requestAdmin" -> {
+                        val i = Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                            .putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN, HesSecurity.admin(ctx))
+                            .putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION, "HES locks the phone at once when you text it a theft command or someone keeps entering wrong PINs, and notices failed screen unlocks.")
+                        runCatching { activity.startActivity(i) }
+                        result.success(true)
+                    }
+                    "lockNow" -> result.success(HesSecurity.lockNow(ctx))
+                    "theftAlarm" -> { HesSecurity.alarm(ctx, call.argument<Boolean>("on") ?: false, call.argument<Int>("seconds") ?: 90); result.success(true) }
                     else -> result.notImplemented()
                 }
             } catch (e: Exception) {
                 result.error("HES_NATIVE", e.message ?: e.toString(), null)
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun smsManager(c: Context): android.telephony.SmsManager =
+        if (Build.VERSION.SDK_INT >= 31) c.getSystemService(android.telephony.SmsManager::class.java) else android.telephony.SmsManager.getDefault()
+
+    /** Sends an SMS directly (SEND_SMS). Null when sent, else why not. */
+    private fun sendSms(c: Context, to: String, text: String): String? {
+        if (to.isBlank() || text.isBlank()) return "No number or no text."
+        if (c.checkSelfPermission(android.Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) return "SMS permission is off"
+        return runCatching {
+            val sms: android.telephony.SmsManager = smsManager(c)
+            val parts = sms.divideMessage(text)
+            if (parts.size > 1) sms.sendMultipartTextMessage(to, null, parts, null, null) else sms.sendTextMessage(to, null, text, null, null)
+            null
+        }.getOrElse { it.message ?: "SMS failed" }
     }
 
     fun isHomeIntent(i: Intent?) = i?.action == Intent.ACTION_MAIN && i.hasCategory(Intent.CATEGORY_HOME)

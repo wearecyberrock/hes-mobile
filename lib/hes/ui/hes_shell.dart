@@ -41,6 +41,8 @@ class _HesShellState extends State<HesShell> {
           _home.value = true;
         case 'alarmRinging':
           await hes.reconcile();
+        case 'notificationPosted' || 'securityEvent':
+          hes.nativeEvent(m);
       }
     });
   }

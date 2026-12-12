@@ -197,11 +197,11 @@ class HesApi {
 
   /// One turn on your paired Assimilis's own models: [messages] are OpenAI chat messages (system, history, user).
   /// The phone's history and HES brief go with it, so the answer is the same as asking it on that machine.
-  Future<String> linkChat(List<Map<String, dynamic>> messages, {String model = 'assimilis'}) async {
+  Future<String> linkChat(List<Map<String, dynamic>> messages, {String model = 'assimilis', Duration timeout = const Duration(seconds: 120)}) async {
     final p = await pairing;
     if (p == null) throw const HesApiError('Not paired with Assimilis.');
     final r = await _request(p, 'POST', '$linkPath/chat/completions', {'model': model, 'messages': messages, 'temperature': 0.4},
-        timeout: const Duration(seconds: 120));
+        timeout: timeout);
     final choices = (r['choices'] as List?) ?? const [];
     final first = choices.isEmpty ? null : choices.first;
     final message = first is Map ? first['message'] : null;

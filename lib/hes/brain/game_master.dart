@@ -13,6 +13,8 @@ class GmOutcome {
   final notices = <SystemNotice>[];
   final done = <String>[]; // what changed, one line each
   final refused = <String>[]; // what the limits stopped, and why
+  /// Addons the review wants the builder to change or fix: {id, change, error}. The controller runs the builder.
+  final improve = <Map<String, String>>[];
   bool get acted => done.isNotEmpty;
 }
 
@@ -35,8 +37,9 @@ class GameMaster {
   static const noticeRepeat = Duration(hours: 20);
   static const maxFacts = 60;
 
-  static const moves = {'notice', 'quest', 'stat', 'title', 'class', 'remember', 'addon'};
+  static const moves = {'notice', 'quest', 'stat', 'title', 'class', 'remember', 'addon', 'improve'};
   static const addonEvery = Duration(days: 3);
+  static const improveEvery = Duration(hours: 20);
 
   DateTime get _now => e.clock.now();
   int get _nowMs => _now.millisecondsSinceEpoch;
@@ -201,6 +204,28 @@ class GameMaster {
               refuse = '$err';
             }
           }
+        case 'improve':
+          // Evolution of what is already installed: fix a crashed screen, or make a well-used app better.
+          final target = Addons(e).find(a.str('addon', a.str('name')));
+          final change = _cut(a.str('change'), 600);
+          final broken = target == null ? null : Addons.brokenWith(target);
+          if (target == null) {
+            refuse = 'no addon called "${a.str('addon')}"';
+          } else if ('${target['html'] ?? ''}'.isEmpty) {
+            refuse = '${target['name']} has no screen to change (evolve it with "addon")';
+          } else if (change.isEmpty && broken == null) {
+            refuse = 'say what to change';
+          } else if (_ledger('improve', within: improveEvery).isNotEmpty) {
+            refuse = 'an addon was already improved in the last ${improveEvery.inHours} hours';
+          } else if (broken == null && !s.settings.addonAutoInstall) {
+            e.event('gm', 'Improvement suggested for ${target['name']}: $change', meta: {'move': 'improve', 'addon': target['id']});
+            out.notices.add(SystemNotice('SYSTEM // EVOLUTION', 'UPGRADE IDEA', '${target['name']}: $change. Open it and use EVOLVE to apply.', NoticeLevel.gold));
+            out.done.add('Upgrade idea for ${target['name']}');
+          } else {
+            e.event('gm', '${broken != null ? 'Fixing' : 'Improving'} ${target['name']}${change.isEmpty ? '' : ': $change'}', meta: {'move': 'improve', 'addon': target['id']});
+            out.improve.add({'id': '${target['id']}', 'change': change.isEmpty ? 'Fix the error so the app works.' : change, 'error': broken ?? ''});
+            out.done.add('${broken != null ? 'Fixing' : 'Improving'} ${target['name']}');
+          }
         case 'remember':
           final fact = _cut(a.str('fact'), 200);
           if (fact.isEmpty || s.facts.contains(fact)) {
@@ -222,7 +247,8 @@ class GameMaster {
   }
 
   /// What the AI reads: the player, today, recent events, its own ledger, and the phone signals.
-  String brief(List<DaySignals> days, {bool morning = false, Map<String, String> appLabels = const {}}) {
+  /// [extra] = what the phone senses now and security, from the controller.
+  String brief(List<DaySignals> days, {bool morning = false, Map<String, String> appLabels = const {}, String extra = ''}) {
     final lv = e.level;
     final dailies = e.todaysDailies;
     final open = e.openQuests.where((q) => q.kind != QuestKind.daily).take(8).toList();
@@ -266,10 +292,11 @@ class GameMaster {
         ..write(SignalDigest.table(days, labels: appLabels))
         ..writeln(facts.isEmpty ? 'Nothing stands out.' : facts.map((f) => '- $f').join('\n'));
     }
+    if (extra.trim().isNotEmpty) b.writeln(extra.trim());
     final used = _ledger('quest', today: true).length;
     b
       ..writeln()
-      ..writeln('LIMITS LEFT TODAY: quests ${max(0, questsPerDay - used)} · title ${_ledger('title', within: identityEvery).isEmpty ? 'yes' : 'no'} · class ${_ledger('class', within: identityEvery).isEmpty ? 'yes' : 'no'} · addon ${_ledger('addon', within: addonEvery).isEmpty ? 'yes' : 'no'}');
+      ..writeln('LIMITS LEFT TODAY: quests ${max(0, questsPerDay - used)} · title ${_ledger('title', within: identityEvery).isEmpty ? 'yes' : 'no'} · class ${_ledger('class', within: identityEvery).isEmpty ? 'yes' : 'no'} · addon ${_ledger('addon', within: addonEvery).isEmpty ? 'yes' : 'no'} · improve ${_ledger('improve', within: improveEvery).isEmpty ? 'yes' : 'no'}');
     return b.toString();
   }
 
