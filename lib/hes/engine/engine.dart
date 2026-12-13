@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'models.dart';
+import 'progression.dart';
 
 /// Injected clock so the rules are testable. HES days start at 04:00 (a late night still counts as "today").
 class HesClock {
@@ -237,6 +238,7 @@ class HesEngine {
         s.momentum = min(1.0, s.momentum + 0.05);
         out.add(SystemNotice('SYSTEM // STREAK', 'DAY ${s.streak} CLEARED', 'All daily quests completed. Momentum ${(s.momentum * 100).round()}%.', NoticeLevel.gold));
         out.addAll(_streakTitles());
+        out.addAll(Progression(this).check());
       } else if (missed.isNotEmpty || skippedWholeDays > 0) {
         final count = missed.length + skippedWholeDays;
         s.streak = 0;
@@ -302,6 +304,7 @@ class HesEngine {
     final t = milestones[s.streak];
     if (t != null && !s.profile.titles.contains(t)) {
       s.profile.titles.add(t);
+      if (!s.profile.titlePinned || s.profile.activeTitle.isEmpty) s.profile.activeTitle = t;
       s.ap += 2;
       event('level', 'Hidden title earned: [$t] (+2 AP)');
       out.add(SystemNotice('SYSTEM // TITLE', 'TITLE ACQUIRED: $t', '${s.streak}-day streak. +2 AP.', NoticeLevel.gold));
@@ -323,6 +326,8 @@ class HesEngine {
       s.stats[stat] = max(0, ((s.stats[stat] ?? 10) + g) * 100).round() / 100;
     }
     event(kind, summary, stat: stat, xp: scaled, coins: coins, meta: meta);
+    final progression = Progression(this);
+    if (const {'log', 'quest', 'meal'}.contains(kind)) progression.count(kind);
     final out = <SystemNotice>[];
     final after = level.level;
     if (after > before) {
@@ -334,6 +339,7 @@ class HesEngine {
       event('level', 'Rank changed: $beforeRank → $rank');
       out.add(SystemNotice('SYSTEM // RANK', 'RANK $rank', 'Your overall rank is now $rank.', NoticeLevel.gold));
     }
+    out.addAll(progression.check());
     return out;
   }
 
@@ -372,6 +378,8 @@ class HesEngine {
       out.add(const SystemNotice('SYSTEM // RECOVERY', 'PENALTY ZONE LIFTED', 'Leisure Shop unlocked. Momentum restored to 85%.', NoticeLevel.gold));
     }
     if (q.kind == QuestKind.daily && dailiesCleared) {
+      Progression(this).count('perfect');
+      out.addAll(Progression(this).check());
       out.add(const SystemNotice('SYSTEM', 'ALL DAILY QUESTS CLEARED', 'Focus Shield relaxed for today. Rewards are safe.', NoticeLevel.gold));
     }
     return out;

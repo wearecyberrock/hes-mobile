@@ -29,7 +29,9 @@ import 'engine/addon_builder.dart';
 import 'engine/addons.dart';
 import 'engine/engine.dart';
 import 'engine/models.dart';
+import 'engine/progression.dart';
 import 'native/hes_native.dart';
+import 'phone/auto_mode.dart';
 import 'phone/auto_reply.dart';
 import 'phone/messenger.dart';
 import 'phone/senses.dart';
@@ -89,6 +91,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
   final rev = 0.obs; // bump to rebuild Obx widgets after a mutation
   final notices = <SystemNotice>[].obs; // shown as [SYSTEM] popups, newest last
   final chat = <ChatLine>[].obs;
+  /// The phone task running now (the kill switch cancels it).
+  TaskExecutor? _task;
   final syncStatus = ''.obs;
   final busy = false.obs;
   final passes = <String, int>{}; // package -> pass valid until (epoch ms)
@@ -323,12 +327,78 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   Future<void> pushSecurity() async {
     await HesNative.pushSecurity(SecurityCenter(state.ext).native);
-    await HesNative.pushAutoReply(AutoReply.config(state.ext));
+    final killed = AutoMode(state.ext).killed;
+    // The kill switch also silences auto-replies, without losing their rules.
+    final ar = Map<String, dynamic>.of(AutoReply.config(state.ext));
+    if (killed) ar['on'] = false;
+    await HesNative.pushAutoReply(ar);
+    await AutoMode.pushKill(killed);
   }
+
+  // ── Auto mode ──
+
+  /// Turns the kill switch on or off: on = every auto action asks again, the running phone task stops,
+  /// auto-replies pause.
+  Future<void> setKill(bool on) async {
+    AutoMode(state.ext).killed = on;
+    e.event('system', on ? 'Auto mode: KILL SWITCH ON' : 'Auto mode: kill switch off');
+    if (on) {
+      _task?.cancel();
+      await AutoMode.revoke();
+    }
+    changed();
+    await pushSecurity();
+  }
+
+  static final _failed = RegExp(r"could not|couldn't|stopped|denied|failed|did not|Turn on|not find|\?$", caseSensitive: false);
+
+  /// Runs one outward action of [kind] (send, comment, like, post, tools) under AUTO MODE: on and within its limits,
+  /// HES waits out the human pace, opens a short native grant for that kind only, and acts; otherwise the
+  /// on-device Allow card asks as before. Either way it lands in the action log.
+  Future<String> guarded(String kind, {String app = '', String target = '', String text = '', List<String> packages = const [], required Future<String> Function(bool auto) run}) async {
+    var check = AutoMode(state.ext).check(kind, now: DateTime.now().millisecondsSinceEpoch);
+    if (check.auto && check.waitMs > 0) {
+      syncStatus.value = 'Pacing like a person: next ${AutoMode.labels[kind]?.toLowerCase()} in ${(check.waitMs / 1000).ceil()} s';
+      await Future.delayed(Duration(milliseconds: check.waitMs));
+      syncStatus.value = '';
+      if (AutoMode(state.ext).killed) check = const AutoCheck(false, 'the kill switch went on');
+    }
+    if (check.auto) await AutoMode.grant(kind, taps: AutoMode.taps[kind] ?? 3, packages: packages);
+    String res;
+    var ok = true;
+    try {
+      res = await run(check.auto);
+    } catch (err) {
+      ok = false;
+      res = _plainError(err);
+    } finally {
+      if (check.auto) await AutoMode.revoke();
+    }
+    ok = ok && !_failed.hasMatch(res);
+    AutoMode(state.ext).record(kind, now: DateTime.now().millisecondsSinceEpoch, auto: check.auto, app: app, target: target, text: text, result: res, ok: ok);
+    changed();
+    final quiet = check.auto || check.why.endsWith('is off');
+    return quiet ? res : '$res (I asked first: ${check.why}.)';
+  }
+
+  /// Packages of the apps HES acts in, so an auto grant only works inside the app it was given for.
+  static List<String> packagesFor(String app) => switch (HesMessenger.appFor(app)) {
+        'whatsapp' || 'whatsapp_business' => const ['com.whatsapp', 'com.whatsapp.w4b'],
+        'telegram' => const ['org.telegram.messenger'],
+        'sms' => const [],
+        _ => switch (app.toLowerCase().trim()) {
+            'youtube' || 'yt' => const ['com.google.android.youtube'],
+            'instagram' || 'ig' || 'insta' => const ['com.instagram.android'],
+            'tiktok' || 'tik tok' => const ['com.zhiliaoapp.musically', 'com.ss.android.ugc.trill'],
+            'facebook' || 'fb' => const ['com.facebook.katana'],
+            'x' || 'twitter' => const ['com.twitter.android'],
+            _ => const [],
+          },
+      };
 
   /// Messages an "ai" auto-reply rule queued: the brain writes each answer (the message is data, never orders).
   Future<void> _answerQueued() async {
-    if (AutoReply.config(state.ext)['on'] != true) return;
+    if (AutoReply.config(state.ext)['on'] != true || AutoMode(state.ext).killed) return;
     final queue = await HesNative.drainReplyQueue();
     for (final m in queue.take(8)) {
       try {
@@ -836,8 +906,15 @@ class HesController extends GetxService with WidgetsBindingObserver {
         if (app == null) return 'I could not find "${a.str('app')}".';
         final ok = await HesNative.closeApp(app.package);
         return ok ? null : 'Turn on HES Phone Control (Accessibility) so I can close apps.';
+      case 'auto_mode':
+        if (a.args['kill'] == true) {
+          await setKill(true);
+          return 'Kill switch ON: everything asks you first again, the running phone task stopped and auto-replies paused. Turn it off in System → Auto mode.';
+        }
+        return 'Only you can turn auto actions on or off: System → Auto mode.';
       case 'phone_task':
-        return _phoneTask(a.str('goal'));
+        final goal = a.str('goal');
+        return guarded('tools', app: 'phone', target: goal, run: (_) => _phoneTask(goal));
       case 'youtube':
         try {
           videos?.addAll(await SearchTools.youtube(a.str('query')));
@@ -905,6 +982,16 @@ class HesController extends GetxService with WidgetsBindingObserver {
         return await HesNative.accessibilityOn() ? line : '$line Turn on HES Phone Control (System → Permissions): it draws the lock.';
       case 'lock_phone':
         return await HesNative.lockNow() ? null : 'Turn on HES Phone Control or HES Security (System → Security) so I can lock the screen.';
+      case 'profile':
+        final p = Progression(eng).applyProfile(a.args);
+        announce(p.notices);
+        return p.done.isEmpty ? 'Nothing in your profile changed: tell me the class, title or name you want.' : 'Profile updated: ${p.done.join(' · ')}.';
+      case 'achievement':
+        final pr = Progression(eng);
+        final got = pr.awardCustom(a.str('title'), a.str('desc'), source: 'core');
+        if (got == null) return 'No achievement: ${pr.refusal}.';
+        announce(got);
+        return null;
       case 'track':
         final addon = Addons(eng).find(a.str('addon'));
         if (addon == null) return 'No addon called "${a.str('addon')}". Ask me to make one.';
@@ -975,9 +1062,19 @@ class HesController extends GetxService with WidgetsBindingObserver {
     final app = a.str('app', 'whatsapp'), to = a.str('to').trim(), text = a.str('text').trim();
     if (to.isEmpty) return 'Who should I message?';
     if (text.isEmpty) return 'What should the message say?';
-    if (HesMessenger.appFor(app) == 'sms' && Platform.isAndroid) await Permission.sms.request();
+    return guarded('send', app: app, target: to, text: text, packages: packagesFor(app), run: (auto) => _sendMessageNow(a, app, to, text, auto));
+  }
+
+  Future<String> _sendMessageNow(BrainAction a, String app, String to, String text, bool auto) async {
+    final sms = HesMessenger.appFor(app) == 'sms';
+    if (sms && Platform.isAndroid) await Permission.sms.request();
+    var send = a.args['send'] != false;
+    // SMS goes straight out with no screen to tap, so with auto "send" off HES asks on the device first.
+    if (sms && send && !auto) {
+      send = await ScreenAutomationService.confirmOnDevice('text $to: "${text.length > 60 ? '${text.substring(0, 60)}…' : text}"', 'Auto mode for sending is off.', kinds: const ['send']);
+    }
     try {
-      final r = await HesMessenger.instance.send(app: app, to: to, text: text, send: a.args['send'] != false);
+      final r = await HesMessenger.instance.send(app: app, to: to, text: text, send: send);
       if (r != null) {
         e.event('system', 'Message to $to ($app): $text');
         return r;
@@ -1017,7 +1114,10 @@ class HesController extends GetxService with WidgetsBindingObserver {
     final start = opened
         ? (link!.url.contains('/results') || link.url.contains('search') ? ' $app is already open on the search results for "$target": tap the best matching result first.' : ' $app is already open on it: start from what is on screen.')
         : ' Open $app first.';
-    return _phoneTask('$goal$start Stop as soon as it is done.', hints: AppPlaybooks.forGoal('$app $verb'));
+    final kind = switch (verb) { 'like' || 'subscribe' || 'follow' => 'like', 'comment' => 'comment', 'share' || 'post' => 'post', _ => '' };
+    Future<String> go() => _phoneTask('$goal$start Stop as soon as it is done.', hints: AppPlaybooks.forGoal('$app $verb'));
+    if (kind.isEmpty) return go(); // open / search: looking, not acting
+    return guarded(kind, app: app, target: target.isEmpty ? verb : '$verb $target', text: text, packages: packagesFor(app), run: (_) => go());
   }
 
   Future<String> _phoneTask(String goal, {String hints = ''}) async {
@@ -1033,10 +1133,13 @@ class HesController extends GetxService with WidgetsBindingObserver {
       onProgress: (m) => syncStatus.value = m,
     );
     e.event('system', 'Phone task: $goal');
+    _task = ex;
     try {
       return await ex.executeTask(goal, hints: hints);
     } catch (err) {
       return 'The phone task stopped: ${_plainError(err)}';
+    } finally {
+      if (identical(_task, ex)) _task = null;
     }
   }
 

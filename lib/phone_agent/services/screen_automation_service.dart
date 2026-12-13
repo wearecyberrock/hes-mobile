@@ -15,9 +15,9 @@ class ScreenAutomationService {
 
   /// Ask the person on screen (native SafetyGate overlay). False if denied, unanswered,
   /// or the accessibility service is off: never act unconfirmed.
-  static Future<bool> confirmOnDevice(String what, String why) async {
+  static Future<bool> confirmOnDevice(String what, String why, {List<String> kinds = const []}) async {
     try {
-      return await _channel.invokeMethod<bool>('confirm', {'what': what, 'why': why}) ?? false;
+      return await _channel.invokeMethod<bool>('confirm', {'what': what, 'why': why, if (kinds.isNotEmpty) 'kinds': kinds}) ?? false;
     } catch (e) {
       _noteRefusal(e);
       return false;

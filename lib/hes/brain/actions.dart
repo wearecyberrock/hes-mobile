@@ -49,6 +49,9 @@ class BrainAction {
     'auto_reply', // {apps?:[whatsapp], from?:"*"|"Mom", contains?, mode: fixed|ai, reply, when?: always|dnd|night|screen_off, off?:true, id?}
     'app_lock', // {app, lock: true|false}  or {app, seal_days: 7}  locks an app behind the HES PIN / seals it
     'lock_phone', // {}  locks the screen now
+    'profile', // {name?, class?, subclass?, title?, remove_title?, bio?, paths?, why?}  the player's own profile change
+    'achievement', // {title, desc}  marks a real-life milestone the player reported (max 3 a day)
+    'auto_mode', // {kill: true}  the kill switch; turning auto actions on is only in Settings
   };
 }
 
@@ -227,6 +230,33 @@ class InstantParser {
       return r('Requesting to lift the shield on ${_title(app)}.', [BrainAction('unguard', {'app': app})]);
     }
 
+    // Auto mode kill switch: "kill switch", "stop all auto", "stop everything"
+    if (RegExp(r'^(?:hes,? )?(?:kill switch|(?:hit|pull|turn on) the kill switch|stop (?:all )?auto(?: ?mode| actions)?|stop everything)[.!]*$').hasMatch(l)) {
+      return r('Kill switch on.', [const BrainAction('auto_mode', {'kill': true})]);
+    }
+
+    // Profile: "change my class to Shadow Monarch", "set my title to Iron Will", "call me Shak", "class auto"
+    final cls = RegExp(r'^(?:change|set|make|update) my (?:main )?class (?:to|as) (.+?)(?: with (?:sub ?class|subclass) (.+))?$').firstMatch(l) ??
+        RegExp(r'^my class (?:is|should be) (.+?)(?: with (?:sub ?class|subclass) (.+))?$').firstMatch(l);
+    if (cls != null) {
+      final main = _words(raw, cls.group(1)!);
+      final sub = cls.group(2) == null ? '' : _words(raw, cls.group(2)!);
+      final auto = RegExp(r'^(auto|automatic|my stats|whatever my stats say)$').hasMatch(cls.group(1)!.trim());
+      return r(auto ? 'Your class will follow your stats again.' : 'Class set: $main${sub.isEmpty ? '' : ' / $sub'}.', [
+        BrainAction('profile', {'class': auto ? 'auto' : main, if (sub.isNotEmpty) 'subclass': sub}),
+      ]);
+    }
+    final title = RegExp(r'^(?:change|set|make|update) my (?:active )?title (?:to|as) (.+)$').firstMatch(l) ?? RegExp(r'^(?:wear|equip) (?:the )?title (.+)$').firstMatch(l);
+    if (title != null) {
+      final t = _words(raw, title.group(1)!).replaceAll(RegExp(r'^[\["]+|[\]"]+$'), '');
+      return r('Title equipped: [$t].', [BrainAction('profile', {'title': t})]);
+    }
+    final name = RegExp(r'^(?:call me|my name is|change my name to|set my name to) ([a-z][a-z .\-]{0,30})$').firstMatch(l);
+    if (name != null) {
+      final n = _words(raw, name.group(1)!);
+      return r('Understood, $n.', [BrainAction('profile', {'name': n})]);
+    }
+
     // Phone control
     final open = RegExp(r'^(?:open|launch|start) (.+)$').firstMatch(l);
     if (open != null && !RegExp(r'dungeon|timer|focus').hasMatch(l)) {
@@ -284,4 +314,12 @@ class InstantParser {
   }
 
   static String _title(String app) => app.isEmpty ? app : app[0].toUpperCase() + app.substring(1);
+
+  /// The words of [lower] as the player typed them (keeps "Shadow Monarch" capitalised); title-cased if typed in lower case.
+  static String _words(String raw, String lower) {
+    final i = raw.toLowerCase().indexOf(lower);
+    final w = (i < 0 ? lower : raw.substring(i, i + lower.length)).trim().replaceAll(RegExp(r'[.!]+$'), '');
+    if (w != w.toLowerCase()) return w;
+    return w.split(RegExp(r'\s+')).map(_title).join(' ');
+  }
 }

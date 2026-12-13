@@ -53,7 +53,9 @@ class _OnboardingViewState extends State<OnboardingView> {
   Future<void> _done() async {
     final p = hes.state.profile;
     p.name = _name.text.trim().isEmpty ? 'Player' : _name.text.trim();
-    p.mainClass = _class.text.trim().isEmpty ? 'Awakened' : _class.text.trim();
+    final cls = _class.text.trim().isEmpty ? 'Awakened' : _class.text.trim();
+    if (cls != p.mainClass) p.classAuto = Profile.genericClass(cls);
+    p.mainClass = cls;
     final changedPaths = p.paths.toSet().difference(_paths).isNotEmpty || _paths.difference(p.paths.toSet()).isNotEmpty;
     p.paths = _paths.toList();
     if (changedPaths || !p.onboarded) {
