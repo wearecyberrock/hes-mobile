@@ -33,6 +33,7 @@ import 'engine/addon_builder.dart';
 import 'engine/addon_live.dart';
 import 'engine/addon_perms.dart';
 import 'engine/addon_seeds.dart';
+import 'engine/upgrades.dart';
 import 'engine/addons.dart';
 import 'engine/engine.dart';
 import 'engine/models.dart';
@@ -47,6 +48,7 @@ import 'phone/senses.dart';
 import 'tools/addon_fetch.dart';
 import 'tools/addon_io.dart';
 import 'tools/builder_run.dart';
+import 'tools/shadow_upgrade.dart';
 import 'tools/connectors.dart';
 import '../phone_agent/services/notification_service.dart';
 import 'tools/business_brief.dart';
@@ -979,6 +981,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
         final res = await LaptopJobs(state.ext).start(task, agent: a.str('agent', LaptopJobs.agentFor(task)));
         changed();
         return res;
+      case 'upgrade':
+        return startUpgrade(a.str('target', a.str('addon', a.str('name'))), agent: a.str('agent'), goal: a.str('goal', a.str('change')));
       case 'brief':
         return morningBrief();
       case 'stats':
@@ -2023,6 +2027,164 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
   void addonOpened(Map<String, dynamic> addon) {
     Addons(e).noteOpen(addon);
     changed();
+  }
+
+  // ── Upgrades by shadow agents (Claude Code / Codex in Termux): propose → owner reads the diff → approve → undo ──
+
+  /// Swapped in tests: who writes a proposal.
+  @visibleForTesting
+  static ShadowUpgrader Function(String cli, void Function(String) onStatus) upgraderFor = (c, s) => ShadowUpgrader.phone(c, onStatus: s);
+
+  /// "HES", "yourself", "your own code": HES's Dart code, which goes to the laptop's Coder as a pull request instead.
+  static bool isHesItself(String t) =>
+      RegExp(r"^(?:hes|you|yourself|your ?self|your (?:own )?code|the hes app|hes (?:app|itself|code|mobile)|hes'?s (?:own )?code)$").hasMatch(t.trim().toLowerCase());
+
+  /// Asks a shadow agent for a better version of [target] (an add-on or one of the owner's skills), or of a chat
+  /// [object] card. Nothing changes until the owner approves it in System → Upgrades.
+  Future<String> startUpgrade(String target, {String agent = '', String goal = '', Map<String, dynamic>? object}) async {
+    final cli = agent == 'codex' || (agent.isEmpty && state.settings.builder == 'codex') ? 'codex' : 'claude';
+    final who = BuilderRun.cliNames[cli]!;
+    final t = target.trim().replaceFirst(RegExp(r'^(?:my|the) ', caseSensitive: false), '');
+    if (object == null && isHesItself(t)) {
+      final task = 'Upgrade HES itself (Flutter app, repo wearecyberrock/hes-mobile): ${goal.trim().isEmpty ? 'the improvement the owner asked for' : goal.trim()}. '
+          'Work on a branch, run flutter test test/hes, and open a pull request to main. Do not merge it.';
+      final res = await LaptopJobs(state.ext).start(task, agent: 'coder');
+      changed();
+      return 'HES\'s own code is changed on the laptop, not on the phone: $res';
+    }
+    final String kind, name;
+    if (object != null) {
+      kind = 'object';
+      name = '${object['name'] ?? 'Object'}';
+    } else if (Addons(e).find(t) case final a?) {
+      if ('${a['html'] ?? ''}'.isEmpty) return '${a['name']} has no screen code to upgrade. Ask me to evolve it instead.';
+      kind = 'addon';
+      name = '${a['name']}';
+    } else if (BrainSkill.customByName(state.ext, t) case final k?) {
+      kind = 'skill';
+      name = '${k['name']}';
+    } else {
+      return t.isEmpty ? 'Which add-on, skill or chat object should be upgraded?' : 'I found no add-on or skill called "$t". I can upgrade forged add-ons, your skills and chat objects.';
+    }
+    final key = kind == 'skill' ? '/$name' : name;
+    if (building.containsKey(key)) return '$name is already being worked on.';
+    building[key] = '$who is looking at it…';
+    unawaited(_upgrade(kind, name, key, cli, goal, object));
+    return '$who is working on an upgrade for ${kind == 'skill' ? '/$name' : name}. I will show you every change before anything is applied.';
+  }
+
+  Future<void> _upgrade(String kind, String name, String key, String cli, String goal, Map<String, dynamic>? object) async {
+    final up = upgraderFor(cli, (s) => building.containsKey(key) ? building[key] = s : null);
+    try {
+      final Map<String, dynamic> u;
+      if (kind == 'skill') {
+        final k = BrainSkill.customByName(state.ext, name)!;
+        final r = await up.skill(k, goal);
+        u = Upgrades(state.ext).propose(kind: kind, name: name, by: up.name, before: '${k['body'] ?? ''}', after: r.body, goal: goal, why: r.why, base: k['at']);
+      } else {
+        final a = object ?? Addons(e).find(name);
+        if (a == null) throw Exception('it was removed');
+        final r = await up.addon(a, goal);
+        u = Upgrades(state.ext).propose(
+            kind: kind, name: name, by: up.name, before: '${a['html'] ?? ''}', after: r.html, goal: goal, why: r.why, base: kind == 'addon' ? a['version'] : null, extra: {if (r.warnings.isNotEmpty) 'warnings': r.warnings});
+      }
+      building.remove(key);
+      e.event('evolve', '${up.name} proposed an upgrade to ${kind == 'skill' ? '/$name' : name}');
+      final label = kind == 'skill' ? '/$name' : name;
+      final perms = (u['newPerms'] as List?)?.isNotEmpty == true ? ' It would also ask for: ${(u['newPerms'] as List).join(', ')}.' : '';
+      announce([SystemNotice('SYSTEM // EVOLUTION', 'UPGRADE PROPOSED', '${up.name} proposes a better $label (+${u['added']} −${u['removed']} lines). Review it in System → Upgrades.', NoticeLevel.gold)], speak: false);
+      chat.add(ChatLine(false, '${up.name} proposes an upgrade to $label${'${u['why']}'.isEmpty ? '' : ': ${u['why']}'} (+${u['added']} −${u['removed']} lines).$perms Nothing changes until you approve it in System → Upgrades.', source: 'builder'));
+      changed();
+    } catch (err) {
+      building.remove(key);
+      final why = _plainError(err);
+      announce([SystemNotice('SYSTEM // EVOLUTION', 'NO UPGRADE', '$name: $why', NoticeLevel.info)], speak: false);
+      chat.add(ChatLine(false, 'No upgrade for $name: $why.', source: 'error'));
+    }
+  }
+
+  /// The owner approved a proposal: it becomes the next version (the old one stays in the history).
+  String approveUpgrade(String id) {
+    final ups = Upgrades(state.ext);
+    final u = ups.byId(id);
+    if (u == null) return 'That proposal is gone.';
+    if (u['status'] != 'pending') return 'That proposal was already ${u['status']}.';
+    final name = '${u['name']}', by = '${u['by']}', after = '${u['after'] ?? ''}', before = '${u['before'] ?? ''}';
+    final note = 'upgrade by $by${'${u['why']}'.isEmpty ? '' : ': ${u['why']}'}';
+    String stale(String why) {
+      ups.settle(id, 'stale', note: why);
+      changed();
+      return '$why Ask for a fresh proposal.';
+    }
+
+    try {
+      switch (u['kind']) {
+        case 'skill':
+          final k = BrainSkill.customByName(state.ext, name);
+          if (k == null) return stale('/$name was removed.');
+          if ('${k['body']}' != before) return stale('/$name changed since the proposal.');
+          BrainSkill.saveCustom(state.ext, {'name': name, 'body': after, 'by': by});
+          ups.settle(id, 'applied');
+          e.event('evolve', 'Upgraded /$name ($by)');
+          changed();
+          return '/$name is upgraded. UNDO puts the old one back.';
+        case 'addon':
+        case 'object':
+          var a = Addons(e).find(name);
+          if (u['kind'] == 'addon') {
+            if (a == null) return stale('$name was removed.');
+            if (a['version'] != u['base'] || '${a['html']}' != before) return stale('$name changed since the proposal (now v${a['version']}).');
+          } else if (a == null) {
+            // A chat object becomes an add-on: the original as v1, the upgrade as v2, so it can be undone.
+            a = Addons(e).forge({'name': name, 'kind': 'app', 'domain': 'tools', 'description': 'Kept from a chat answer', 'fields': const [], 'views': const [{'kind': 'html'}], 'html': before, 'why': 'kept from chat'}, exact: true).addon;
+          } else if ('${a['html']}' != before) {
+            return stale('There is already an add-on called $name with other code.');
+          }
+          final f = Addons(e).forge({'name': name, 'html': after, 'why': note, 'builtBy': by}, exact: true);
+          ups.settle(id, 'applied', note: 'v${f.addon['version']}');
+          final l = ups.all;
+          l.where((x) => x['id'] == id).first['version'] = f.addon['version'];
+          ups.all = l;
+          e.event('evolve', 'Upgraded $name to v${f.addon['version']} ($by)');
+          changed();
+          return '$name is now v${f.addon['version']}, built by $by. UNDO (or Versions → GO BACK) puts the old one back.';
+      }
+    } catch (err) {
+      return _plainError(err);
+    }
+    return 'Unknown proposal.';
+  }
+
+  String rejectUpgrade(String id) {
+    final u = Upgrades(state.ext).byId(id);
+    if (u == null || u['status'] != 'pending') return 'Nothing to reject.';
+    Upgrades(state.ext).settle(id, 'rejected');
+    e.event('evolve', 'Turned down ${u['by']}\'s upgrade to ${u['name']}');
+    changed();
+    return 'Turned down. ${u['name']} stays as it is.';
+  }
+
+  /// One tap back to the version before an applied upgrade.
+  String undoUpgrade(String id) {
+    final ups = Upgrades(state.ext);
+    final u = ups.byId(id);
+    if (u == null || u['status'] != 'applied') return 'Nothing to undo.';
+    final name = '${u['name']}';
+    if (u['kind'] == 'skill') {
+      final k = BrainSkill.customByName(state.ext, name);
+      if (k == null || '${k['body']}' != '${u['after']}') return '/$name changed since; use its versions instead.';
+      final r = BrainSkill.rollbackCustom(state.ext, name, 0);
+      ups.settle(id, 'undone');
+      changed();
+      return r;
+    }
+    final a = Addons(e).find(name);
+    if (a == null) return '$name was removed.';
+    if (a['version'] != u['version']) return '$name changed since (now v${a['version']}); use Versions → GO BACK.';
+    final r = rollbackAddon(a, 0);
+    ups.settle(id, 'undone');
+    changed();
+    return r;
   }
 
   String rollbackAddon(Map<String, dynamic> addon, int index) {
