@@ -29,3 +29,14 @@ New for Assimilis Mobile: `lib/hub/`, `SafetyGate.kt`, `AgentChannel.kt`, the Fu
   bundled in HES.
 * The System Core models are downloaded on demand, not bundled: Qwen2.5-3B-Instruct (Apache-2.0, Alibaba Cloud) and
   LFM2.5-1.2B-Instruct (LFM Open License, Liquid AI).
+
+## ARTEMIS techniques (2026-12-13)
+
+* `lib/phone_agent/services/navigator.dart` re-implements in Dart techniques from ARTEMIS
+  (github.com/google/artemis, owner's fork github.com/wearecyberrock/artemis), Copyright 2026 Google LLC, Apache License
+  2.0: the screen index with fuzzy text matching (`artemis/agents/explorer/screen_index.py`); the pre-action target
+  check with self-healing, its shifted/occupied/disappeared outcomes and signal weights
+  (`artemis/agents/validator/precondition_xml.py`); and short running step summaries
+  (`artemis/agents/flash/context_compressor.py`). No ARTEMIS source file is copied. The Apache-2.0 text is in
+  `third_party/LICENSE-ARTEMIS`.
+* ARTEMIS itself runs on the laptop as an external MCP server; it is not bundled in HES.
