@@ -4,6 +4,7 @@ import '../../hub/brand.dart';
 import '../hes_controller.dart';
 import '../tools/connectors.dart';
 import '../tools/post_queue.dart';
+import '../tools/serp.dart';
 import 'hes_ui.dart';
 
 /// System → Connected apps: the Composio key and user id, and the accounts connected there
@@ -18,6 +19,29 @@ class _ConnectorsViewState extends State<ConnectorsView> {
   final _key = TextEditingController();
   final _user = TextEditingController();
   final _sheet = TextEditingController();
+  final _serpKey = TextEditingController();
+  bool _serpHas = false;
+  String _serpUsage = '';
+
+  Future<void> _serpRefresh({bool account = false}) async {
+    var note = '';
+    if (account) {
+      try {
+        await Serp.instance.refreshLeft();
+      } catch (err) {
+        note = ' · ${'$err'.replaceFirst('Exception: ', '')}';
+      }
+    }
+    final has = await Serp.instance.ready;
+    final u = await Serp.instance.usage();
+    if (!mounted) return;
+    setState(() {
+      _serpHas = has;
+      _serpUsage = has
+          ? '${u.month}: ${u.searches} paid search${u.searches == 1 ? '' : 'es'} · ${u.cached} free from cache${u.left == null ? '' : ' · ${u.left} left on your plan'}$note'
+          : 'No key yet.$note';
+    });
+  }
   String _queue = '';
   bool _hasKey = false;
   String _status = '';
@@ -34,6 +58,7 @@ class _ConnectorsViewState extends State<ConnectorsView> {
       });
       if (c.key.isNotEmpty) _check();
     });
+    _serpRefresh();
   }
 
   Future<void> _check() async {
@@ -101,6 +126,34 @@ class _ConnectorsViewState extends State<ConnectorsView> {
             title: Text(a.toolkit.toUpperCase()),
             subtitle: Text(a.status, style: AssimilisBrand.label(9)),
           ),
+        const SysHeader('Search (SerpApi)'),
+        Text(
+            'Google, YouTube, Google News and Google Maps results for research, the morning brief and the agents. '
+            'Every answer is cached for a day (news: 3 hours), so asking again costs nothing. Without a key HES uses '
+            'free DuckDuckGo for plain web search.',
+            style: AssimilisBrand.label(9)),
+        TextField(controller: _serpKey, obscureText: true, decoration: InputDecoration(labelText: _serpHas ? 'SerpApi key (saved; paste to replace)' : 'SerpApi key')),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(_serpUsage, key: const ValueKey('serp_usage'), style: AssimilisBrand.label(10, color: Hes.sysSoft)),
+        ),
+        Wrap(spacing: 10, runSpacing: 6, children: [
+          FilledButton(
+            onPressed: () async {
+              if (_serpKey.text.trim().isNotEmpty) await Serp.instance.saveKey(_serpKey.text);
+              _serpKey.clear();
+              await _serpRefresh(account: true);
+            },
+            child: const Text('SAVE + CHECK'),
+          ),
+          OutlinedButton(
+            onPressed: () async {
+              await Serp.instance.clearCache();
+              await _serpRefresh();
+            },
+            child: const Text('CLEAR CACHE'),
+          ),
+        ]),
         const SysHeader('Post queue'),
         Text(
             'Upload finished videos and images to the Drive folder "${PostQueue.folderName}" and add a row to the Google '

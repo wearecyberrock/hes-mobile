@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hes/hes/engine/engine.dart';
 import 'package:hes/hes/engine/models.dart';
 import 'package:hes/hes/hes_controller.dart';
@@ -62,6 +63,7 @@ void main() {
   testWidgets('Addons', (t) => show(t, const AddonsView(), scaffold: false));
   testWidgets('Connected apps with the post queue', (t) async {
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'), (c) async => null);
+    SharedPreferences.setMockInitialValues({});
     hes.postQueueAuto = true;
     await show(t, const ConnectorsView(), scaffold: false);
     await t.scrollUntilVisible(find.text('CHECK QUEUE'), 300, scrollable: find.byType(Scrollable).first);

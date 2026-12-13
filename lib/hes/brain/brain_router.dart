@@ -20,6 +20,8 @@ import '../engine/models.dart';
 import '../engine/progression.dart';
 import '../phone/auto_mode.dart';
 import '../tools/connectors.dart';
+import '../tools/search_tools.dart';
+import '../tools/serp.dart';
 import '../sync/hes_api.dart';
 import 'actions.dart';
 import 'game_master.dart';
@@ -145,6 +147,7 @@ ${ShadowBrain.brief()})
 {"type":"send_media","to":"Dana","app":"whatsapp","photo":true,"caption":"look at this"}  (sends the photo attached to this message; or "url":"https://…" / "path":"…" for another image, video or file)
 {"type":"read","what":"tools","query":"send email","toolkit":"gmail"}  (CONNECTED APPS through Composio: Gmail, Google Calendar, Docs, Drive, Sheets, YouTube, Instagram and more. Search first to get the exact slug and arguments; you get them back for a second look)
 {"type":"read","what":"tool","slug":"GMAIL_FETCH_EMAILS","args":{"max_results":5}}  (runs a read-only tool and shows you the answer)
+{"type":"read","what":"web","engine":"google|youtube|news|maps","query":"...","location":"Kingston, Jamaica"}  (search results come back to you for a second look: research, trends, news, places. Each new query costs the owner a paid search, repeats are free for a day: search only when it helps, and reuse the same wording)
 {"type":"read","what":"addons"}  {"type":"read","what":"addon_code","addon":"Chess"}  {"type":"read","what":"live","addon":"Chess"}  {"type":"read","what":"memory","query":"travel agency"}  (list add-ons; read an add-on's real source code to explain, debug or improve it; what an open add-on is doing right now (state + events); search all memory)
 {"type":"post_queue","do":"post|check|captions"}  (the owner's posting queue: Drive folder "Agentsar Posts" + Google Sheet "Post queue". The laptop posts first; "post" makes the phone post what is due for it; "captions" writes Agentsar-style captions into rows without them, ONLY when the owner asks)
 {"type":"watch","addon":"Chess","play":false}  (the player says "watch me", "talk while I play": comment live, by voice, on what they do in that add-on; "addon" empty = the open one; "play":true when they want you to play too; {"type":"watch","stop":true} stops)
@@ -223,6 +226,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   static Future<String> readAsync(HesEngine e, BrainAction a) async {
     final what = a.str('what');
     if (what == 'tools' || what == 'tool') return _toolRead(a);
+    if (const {'web', 'search', 'google', 'news', 'maps', 'youtube_search', 'videos'}.contains(what)) return webRead(a);
     if (liveRead != null && const {'sensors', 'notifications', 'security', 'location'}.contains(what)) {
       try {
         final r = await liveRead!(what, a.integer('days', 1).clamp(1, 30));
@@ -232,6 +236,24 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
       }
     }
     return readFor(e, a);
+  }
+
+  /// Web, YouTube, news or maps results for the brain's second look (SerpApi, cached; DuckDuckGo when no key).
+  static Future<String> webRead(BrainAction a) async {
+    final q = a.str('query', a.str('q')).trim();
+    if (q.isEmpty) return 'WEB SEARCH: say what to search ("query").';
+    final w = a.str('what');
+    final engine = Serp.normEngine(a.str('engine', w == 'youtube_search' || w == 'videos' ? 'youtube' : w));
+    try {
+      if (await Serp.instance.ready) {
+        return Serp.asText(engine, q, await Serp.instance.search(q, engine: engine, location: a.str('location').isEmpty ? null : a.str('location')));
+      }
+      if (engine != 'google') return 'WEB SEARCH ($engine): needs a SerpApi key (System → Connected apps). Plain web search works without one.';
+      final hits = await SearchTools.duck(q);
+      return Serp.asText('web', q, hits.map((h) => SerpHit(h.title, h.url, h.snippet)).toList());
+    } catch (err) {
+      return 'WEB SEARCH: ${'$err'.replaceFirst('Exception: ', '')}';
+    }
   }
 
   /// Connected-app tools for the brain's second look: a catalogue search, or a read-only tool's answer.
@@ -265,7 +287,6 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
       case 'live':
         return addonLiveRead(e, addon);
       case 'memory':
-      case 'search':
         return memorySearch(e, a.str('query', a.str('q', addon)));
     }
     if (addon.isNotEmpty) return Addons(e).readData(addon, days: days);
