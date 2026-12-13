@@ -1,3 +1,4 @@
+import '../../hes/tools/laptop_jobs.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -116,6 +117,24 @@ class HermesLink {
   }
 
   Future<http.Response> _post(String path, Map<String, dynamic> body) => _send('POST', path, body: body);
+
+  /// Phone-to-laptop job: a card on Assimilis's Delegation Board (it returns at once; the laptop works on it).
+  Future<Map<String, dynamic>> boardAdd(String title, String agent) async {
+    final r = await _post('/api/agents/delegation/board', {'op': 'add', 'title': title, 'agent': agent});
+    Map<String, dynamic> j = {};
+    try {
+      j = (jsonDecode(r.body) as Map).cast<String, dynamic>();
+    } catch (_) {}
+    if (r.statusCode >= 400 || j['ok'] != true) throw Exception('${j['error'] ?? 'Assimilis answered HTTP ${r.statusCode}'}');
+    return ((j['task'] as Map?) ?? const {}).cast<String, dynamic>();
+  }
+
+  /// Every card on the Delegation Board, all columns.
+  Future<List<Map<String, dynamic>>> boardTasks() async {
+    final r = await _send('GET', '/api/agents/delegation/board', timeout: const Duration(seconds: 20));
+    if (r.statusCode >= 400) throw Exception('Assimilis answered HTTP ${r.statusCode}');
+    return LaptopJobs.cardsFrom(r.body);
+  }
 
   /// Quick check for the Links screen.
   Future<String> test() async {

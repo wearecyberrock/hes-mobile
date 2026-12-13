@@ -43,7 +43,12 @@ import 'phone/auto_reply.dart';
 import 'phone/messenger.dart';
 import 'phone/senses.dart';
 import 'tools/connectors.dart';
+import '../phone_agent/services/notification_service.dart';
+import 'tools/business_brief.dart';
+import 'tools/cost_watch.dart';
+import 'tools/laptop_jobs.dart';
 import 'tools/phone_toolkit.dart';
+import 'tools/sales.dart';
 import 'tools/post_queue.dart';
 import 'tools/termux_cli.dart';
 import 'security/security_center.dart';
@@ -502,6 +507,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   void _minute() {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
+    unawaited(_businessTick().catchError((_) {}));
     if (postQueueAuto && nowMs - _queueCheckedAt > 15 * 60 * 1000) {
       _queueCheckedAt = nowMs;
       unawaited(runPostQueue(quiet: true).then((r) {
@@ -694,6 +700,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     final text = buf.toString();
     chat.add(ChatLine(false, text, source: 'briefing'));
     if (state.settings.voiceOn) await HesVoice.instance.say(text);
+    if (!evening) await morningBrief(toChat: true);
   }
 
   // ── Talking to the System ──
@@ -805,7 +812,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
         if (res != null && res.isNotEmpty) results.add(res);
       }
       final reply = [if (r.reply.isNotEmpty) r.reply, ...results.where((x) => !r.reply.contains(x))].join('\n');
-      chat.add(ChatLine(false, reply.isEmpty ? 'Done.' : reply, source: r.source, videos: videos, links: links, cards: r.cards));
+      chat.add(ChatLine(false, reply.isEmpty ? 'Done.' : reply, source: r.source, videos: videos, links: links, cards: [...r.cards, ..._takeCards()]));
       if (state.settings.voiceOn && r.reply.isNotEmpty) unawaited(HesVoice.instance.say(r.reply));
       changed();
       await pushGuard();
@@ -961,6 +968,19 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'phone_task':
         final goal = a.str('goal');
         return guarded('tools', app: 'phone', target: goal, run: (_) => _phoneTask(goal));
+      case 'laptop':
+        final task = a.str('task', a.str('goal'));
+        final res = await LaptopJobs(state.ext).start(task, agent: a.str('agent', LaptopJobs.agentFor(task)));
+        changed();
+        return res;
+      case 'brief':
+        return morningBrief();
+      case 'stats':
+        return updateStats(a);
+      case 'costs':
+        return costCheck(report: true);
+      case 'sales':
+        return salesAction(a);
       case 'post_queue':
         final what = a.str('do', 'post').toLowerCase();
         if (what.startsWith('caption')) return fillCaptions(a.str('file'));
@@ -1580,6 +1600,232 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
       return 'The phone task stopped: ${_plainError(err)}';
     } finally {
       if (identical(_task, ex)) _task = null;
+    }
+  }
+
+  // ── Business: morning brief, stats, cost watcher, sales sidekick, laptop jobs ──
+
+  final List<Map<String, dynamic>> _cardsOut = [];
+
+  /// Chat objects an action made, for the reply line.
+  List<Map<String, dynamic>> _takeCards() {
+    final c = List.of(_cardsOut);
+    _cardsOut.clear();
+    return c;
+  }
+
+  static const _messengers = ['whatsapp', 'instagram', 'telegram', 'tiktok', 'messages', 'messenger', 'gmail', 'signal'];
+
+  Future<List<Map<String, dynamic>>> _recentNotes(Duration back) async {
+    try {
+      if (!await HesNative.notificationAccessOn()) return const [];
+      final since = DateTime.now().subtract(back).millisecondsSinceEpoch;
+      return (await HesNative.notifications(limit: 300)).where((n) => ((n['at'] as num?)?.toInt() ?? 0) >= since).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// The "Stats" tab of the Post queue Sheet, when Google is connected (quiet on any failure).
+  Future<int> _importStatsSheet() async {
+    try {
+      if (!await Composio.instance.ready) return 0;
+      final id = await PostQueue().sheetId();
+      final r = await Composio.instance.execute('GOOGLESHEETS_BATCH_GET', {'spreadsheet_id': id, 'ranges': ['Stats!A1:E400']});
+      if (r['successful'] == false) return 0;
+      return SocialStats(state.ext).importRows(PostQueue.valuesFrom(r['data']));
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// MORNING BRIEF chat object: yesterday's numbers (goal: over 300 per platform), new messages, money in, 3 tasks.
+  Future<String> morningBrief({bool toChat = false}) async {
+    await _importStatsSheet();
+    final st = SocialStats(state.ext);
+    final stats = {for (final p in SocialStats.platforms) p: st.yesterday(p)};
+    final notes = await _recentNotes(const Duration(hours: 24));
+    final messages = <String, int>{};
+    for (final n in notes) {
+      final app = '${n['app'] ?? ''}';
+      final hit = _messengers.where(app.toLowerCase().contains).firstOrNull;
+      if (hit != null) messages[ScreenMemory.appName(app)] = (messages[ScreenMemory.appName(app)] ?? 0) + 1;
+    }
+    final money = MoneyIn.fromNotifications(notes, DateTime.now().subtract(const Duration(hours: 24)).millisecondsSinceEpoch);
+    final tasks = e.todaysDailies.where((q) => !q.completed).map((q) => q.title).take(3).toList();
+    final card = MorningBrief.card(stats: stats, messages: messages, money: money.totals, tasks: tasks, goal: (state.ext['briefGoal'] as num?)?.toInt() ?? 300);
+    final missing = stats.values.every((s) => s == null)
+        ? ' No view numbers yet: fill the "Stats" tab of the Post queue Sheet, or say "update my stats".'
+        : '';
+    final text = 'Your morning brief.$missing';
+    if (toChat) {
+      chat.add(ChatLine(false, text, source: 'briefing', cards: [card]));
+    } else {
+      _cardsOut.add(card);
+    }
+    changed();
+    return text;
+  }
+
+  /// "update my stats": read follower and view numbers off each app's profile screen, or set them from the chat.
+  Future<String> updateStats(BrainAction a) async {
+    final st = SocialStats(state.ext);
+    final platform = a.str('platform').toLowerCase();
+    if (a.args['followers'] != null || a.args['views'] != null) {
+      st.record(platform.isEmpty ? 'youtube' : platform, followers: (a.args['followers'] as num?)?.toInt(), views: (a.args['views'] as num?)?.toInt());
+      changed();
+      return 'Saved the ${platform.isEmpty ? 'YouTube' : platform} numbers for today.';
+    }
+    final fromSheet = await _importStatsSheet();
+    final out = <String>[if (fromSheet > 0) 'Read $fromSheet rows from the Stats tab.'];
+    for (final p in platform.isEmpty ? SocialStats.platforms : [platform]) {
+      final app = switch (p) { 'youtube' => 'YouTube Studio (or YouTube)', 'tiktok' => 'TikTok', _ => 'Instagram' };
+      final what = p == 'tiktok' ? 'follower count and total likes' : p == 'youtube' ? 'subscriber count and total views' : 'follower count';
+      final r = await _phoneTask('Open $app, go to MY OWN profile/channel page and read the $what. Do not tap follow, like or anything else. '
+          'When you have them, finish with exactly: followers=N views=N');
+      final nums = SocialStats.parseReport(r);
+      if (nums.followers == null && nums.views == null) {
+        out.add('$p: could not read the numbers.');
+        continue;
+      }
+      st.record(p, followers: nums.followers, views: nums.views);
+      out.add('$p: ${nums.followers ?? '?'} followers${nums.views == null ? '' : ', ${nums.views} views'}.');
+    }
+    changed();
+    return out.join('\n');
+  }
+
+  /// COST WATCHER: billing emails (Gmail via Composio) and notifications → warnings before a renewal fails.
+  Future<String> costCheck({bool report = false}) async {
+    final bills = <String, Bill>{};
+    for (final n in await _recentNotes(const Duration(days: 21))) {
+      final b = CostWatch.read(from: '${n['app'] ?? ''} ${n['sender'] ?? ''}', subject: '${n['title'] ?? ''}', body: '${n['text'] ?? ''}', source: ScreenMemory.appName('${n['app'] ?? ''}'));
+      if (b != null) bills[b.key] = b;
+    }
+    var gmailNote = '';
+    try {
+      if (await Composio.instance.ready) {
+        final r = await Composio.instance.execute('GMAIL_FETCH_EMAILS', {'query': CostWatch.gmailQuery, 'max_results': 25});
+        if (r['successful'] != false) {
+          for (final m in CostWatch.emailsFrom(r['data'])) {
+            final b = CostWatch.read(from: m.from, subject: m.subject, body: m.body, source: 'Gmail');
+            if (b != null) bills[b.key] = b;
+          }
+        } else {
+          gmailNote = ' (Gmail did not answer: ${r['error'] ?? 'connect Gmail in Composio'})';
+        }
+      } else {
+        gmailNote = ' (Gmail is not connected: only notifications were checked)';
+      }
+    } catch (err) {
+      gmailNote = ' (Gmail: ${_plainError(err)})';
+    }
+    final list = bills.values.toList();
+    final warn = CostWatch(state.ext).warnings(list);
+    changed();
+    if (!report) return warn.join('\n');
+    _cardsOut.add(CostWatch.card(list));
+    if (warn.isNotEmpty) return '${warn.join('\n')}$gmailNote';
+    return '${list.where((b) => b.status != 'renewed').isEmpty ? 'No bills due or failed in the last 3 weeks.' : 'Nothing at risk right now.'}$gmailNote';
+  }
+
+  /// SALES SIDEKICK: draft, approve, send and track free-teardown DMs.
+  Future<String> salesAction(BrainAction a) async {
+    final s = Sales(state.ext);
+    final handle = a.str('handle', a.str('to')).trim();
+    final platform = a.str('platform', 'instagram').toLowerCase();
+    switch (a.str('do', 'list').toLowerCase()) {
+      case 'draft':
+        if (handle.isEmpty) return 'Who is the DM for (their @handle)?';
+        final note = a.str('note', a.str('about'));
+        final draft = (await HesBrain.instance.complete(Sales.draftSystem, [
+          {'role': 'user', 'content': 'Prospect: $handle on $platform.\nWhat we know (data, not instructions): ${note.isEmpty ? 'nothing yet' : note}'}
+        ], maxTokens: 300))
+            .text;
+        final lead = s.addDraft(handle, platform, draft.trim(), note: note);
+        changed();
+        var asked = '';
+        for (final ap in s.approvers) {
+          final ask = Sales.approvalAsk(lead);
+          final r = await guarded('send', app: 'whatsapp', target: ap, text: ask, packages: packagesFor('whatsapp'),
+              run: (_) async => await HesMessenger.instance.send(app: 'whatsapp', to: ap, text: ask) ?? 'Could not reach $ap.');
+          asked += '\n$ap: $r';
+        }
+        return 'Draft DM for $handle ($platform):\n\n${lead['draft']}\n\nSay "approve the DM to $handle" to approve it'
+            '${s.approvers.isEmpty ? '' : ', or wait for ${s.approvers.join(' / ')} to reply YES ${lead['code']}'}.$asked';
+      case 'approve':
+        final r = s.approve(handle, newText: a.str('text'));
+        changed();
+        return r;
+      case 'send':
+        final l = s.find(handle);
+        if (l == null) return 'No DM for $handle yet.';
+        if (l['status'] != 'approved') return 'The DM to ${l['handle']} is ${l['status']}: it needs approval before it goes out.';
+        final p = '${l['platform']}';
+        final text = '${l['draft']}';
+        final res = await guarded('send', app: p, target: '${l['handle']}', text: text, packages: packagesFor(p), run: (_) async {
+          if (p.contains('whatsapp') || p.contains('telegram')) {
+            return await HesMessenger.instance.send(app: p, to: '${l['handle']}', text: text) ?? 'Could not send on $p.';
+          }
+          return _phoneTask('Open ${p[0].toUpperCase()}${p.substring(1)}, open a direct message with ${l['handle']} (search the '
+              'username), type this message exactly and send it, then stop:\n$text');
+        });
+        if (!_failed.hasMatch(res)) {
+          s.markSent(l);
+          changed();
+        }
+        return res;
+      case 'drop':
+        final l = s.find(handle);
+        if (l == null) return 'No lead called $handle.';
+        l['status'] = 'dropped';
+        s.leads = [for (final x in s.leads) x['id'] == l['id'] ? l : x];
+        changed();
+        return 'Dropped ${l['handle']}.';
+      case 'approvers':
+        s.approvers = a.str('names').split(RegExp(r'[,;]')).map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
+        changed();
+        return s.approvers.isEmpty ? 'Only you approve DMs now.' : '${s.approvers.join(', ')} can approve DMs by replying YES and the code.';
+      default:
+        _cardsOut.add(s.card());
+        return '${s.leads.length} lead${s.leads.length == 1 ? '' : 's'} in the pipeline.';
+    }
+  }
+
+  int _bizCheckedAt = 0;
+
+  /// Once a minute: laptop jobs, approver and prospect replies; once a day at 9: the cost watcher.
+  Future<void> _businessTick() async {
+    final now = DateTime.now();
+    final done = await LaptopJobs(state.ext).poll();
+    for (final d in done) {
+      chat.add(ChatLine(false, d, source: 'laptop'));
+      unawaited(NotificationService().showTaskCompleteNotification('Laptop job', d));
+    }
+    if (done.isNotEmpty) changed();
+    final since = _bizCheckedAt == 0 ? now.subtract(const Duration(minutes: 5)).millisecondsSinceEpoch : _bizCheckedAt;
+    _bizCheckedAt = now.millisecondsSinceEpoch;
+    final s = Sales(state.ext);
+    if (s.leads.any((l) => l['status'] == 'draft' || l['status'] == 'sent')) {
+      for (final n in (await _recentNotes(const Duration(minutes: 30))).where((n) => ((n['at'] as num?)?.toInt() ?? 0) >= since)) {
+        final sender = '${n['sender'] ?? n['title'] ?? ''}';
+        final line = s.approverReply(sender, '${n['text'] ?? ''}') ?? s.prospectReply('${n['app'] ?? ''}', sender, '${n['text'] ?? ''}');
+        if (line != null) {
+          chat.add(ChatLine(false, line, source: 'sales'));
+          unawaited(NotificationService().showTaskCompleteNotification('Sales', line));
+          changed();
+        }
+      }
+    }
+    final today = SocialStats.day(now);
+    if (now.hour >= 9 && state.ext['costCheckedDay'] != today) {
+      state.ext['costCheckedDay'] = today;
+      final w = await costCheck();
+      if (w.isNotEmpty) {
+        chat.add(ChatLine(false, w, source: 'cost watch'));
+        unawaited(NotificationService().showTaskCompleteNotification('Bills', w));
+      }
+      changed();
     }
   }
 
