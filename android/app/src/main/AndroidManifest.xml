@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Launch the owner's agent CLIs (Claude Code, Gemini CLI) in Termux through its RUN_COMMAND intent -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
     <!-- Microphone for speech-to-text -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- In-app updates from GitHub Releases -->
@@ -85,6 +87,7 @@
         </activity-alias>
 
         <receiver android:name=".HesAlarmReceiver" android:exported="false" />
+        <receiver android:name=".TermuxResultReceiver" android:exported="false" />
         <!-- Assimilis popups while HES is closed: a 15-minute job (HesPopupWatch.kt) -->
         <service
             android:name=".HesPopupJob"
@@ -193,6 +196,7 @@
     </application>
 
     <queries>
+        <package android:name="com.termux" />
         <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="tel" /></intent>

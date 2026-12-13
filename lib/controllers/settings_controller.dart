@@ -145,8 +145,7 @@ class SettingsController extends GetxController {
     inferenceMode.value = _hive.getSetting(AppConstants.keyInferenceMode,
             defaultValue: 'core') ??
         'core';
-    unawaited(ShadowBrain.setSource(ShadowBrain.privateLM.id,
-        inferenceMode.value == 'core' ? ShadowSource.core : ShadowSource.own));
+    unawaited(ShadowBrain.setSource(ShadowBrain.privateLM.id, sourceForMode(inferenceMode.value)));
     cloudProvider.value = _hive.getSetting(AppConstants.keyCloudProvider,
             defaultValue: 'openrouter') ??
         'openrouter';
@@ -347,8 +346,15 @@ class SettingsController extends GetxController {
   Future<void> setInferenceMode(String mode) async {
     inferenceMode.value = mode;
     await _hive.setSetting(AppConstants.keyInferenceMode, mode);
-    await ShadowBrain.setSource(ShadowBrain.privateLM.id, mode == 'core' ? ShadowSource.core : ShadowSource.own);
+    await ShadowBrain.setSource(ShadowBrain.privateLM.id, sourceForMode(mode));
   }
+
+  /// PrivateLM's inference mode as a shadow-agent model source: core, cli (Termux), or its own (local / cloud).
+  static ShadowSource sourceForMode(String mode) => switch (mode) {
+        'core' => ShadowSource.core,
+        'cli' => ShadowSource.cli,
+        _ => ShadowSource.own,
+      };
 
   Future<void> setCloudProvider(String provider) async {
     cloudProvider.value = provider;

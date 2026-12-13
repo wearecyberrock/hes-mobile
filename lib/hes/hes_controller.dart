@@ -41,7 +41,9 @@ import 'phone/auto_reply.dart';
 import 'phone/messenger.dart';
 import 'phone/senses.dart';
 import 'tools/connectors.dart';
+import 'tools/phone_toolkit.dart';
 import 'tools/post_queue.dart';
+import 'tools/termux_cli.dart';
 import 'security/security_center.dart';
 import 'signals/phone_signals.dart';
 import 'sync/hes_api.dart';
@@ -141,6 +143,13 @@ class HesController extends GetxService with WidgetsBindingObserver {
     // The shadow agents (PrivateLM, PocketStrike, PrivateAgent) think with this same brain unless set to their own.
     ShadowBrain.core = (sys, msgs) async => (await HesBrain.instance.complete(sys, msgs, maxTokens: 1500)).text;
     ShadowBrain.runner = _runShadow;
+    ShadowBrain.cliRunner = (cli, sys, msgs) => TermuxCli.run(cli, sys, msgs);
+    // The phone toolkit (agent CLIs and the laptop drive the phone through it): every action under AUTO MODE.
+    PhoneToolkit.instance
+      ..ops = HesPhoneOps((goal) => _phoneTask(goal))
+      ..gate = ((what, run) => guarded('tools', app: 'toolkit', target: 'agent CLI', text: what, run: (_) => run()))
+      ..killed = (() => AutoMode(state.ext).killed);
+    unawaited(PhoneToolkit.wantedOn().then((on) => on ? PhoneToolkit.instance.start() : null));
     unawaited(ShadowBrain.load());
     ScreenEyes.vision = (sys, prompt, image) => HesBrain.instance.see(sys, prompt, image);
     HesBrain.liveRead = _liveRead;
@@ -1507,6 +1516,15 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
   /// Runs work handed to a shadow agent (from HES or from another agent). Phone-screen work goes through the same
   /// auto-mode gate as a phone task, so a hand-off can never skip the owner's Allow.
   Future<String> _runShadow(ShadowAgent to, String task, String from) async {
+    if (to.id == ShadowBrain.privateAgent.id && ShadowBrain.sourceOf(to.id) == ShadowSource.cli) {
+      // The agent CLI drives the phone itself through the toolkit (on this phone only, unless LAN is on).
+      if (!PhoneToolkit.instance.running) await PhoneToolkit.instance.start();
+      return TermuxCli.run(ShadowBrain.cliOf(to.id),
+          'You are PrivateAgent, HES\'s phone agent: you do things on this Android phone\'s screen with the hes-android '
+          'tools. Look (phone_screen) before each tap, tap by [index], check the screen changed, and stop when the goal '
+          'is done. Report what you did in one or two sentences.',
+          [{'role': 'user', 'content': task}]);
+    }
     if (to.id == ShadowBrain.privateAgent.id) {
       return guarded('tools', app: 'phone', target: task, run: (_) => _phoneTask(task));
     }

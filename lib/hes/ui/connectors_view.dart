@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../hub/brand.dart';
 import '../hes_controller.dart';
 import '../tools/connectors.dart';
 import '../tools/post_queue.dart';
+import '../tools/phone_toolkit.dart';
 import '../tools/serp.dart';
+import '../tools/termux_cli.dart';
+import '../native/hes_native.dart';
 import 'hes_ui.dart';
 
 /// System → Connected apps: the Composio key and user id, and the accounts connected there
@@ -19,6 +23,17 @@ class _ConnectorsViewState extends State<ConnectorsView> {
   final _key = TextEditingController();
   final _user = TextEditingController();
   final _sheet = TextEditingController();
+  String _termux = '';
+
+  Future<void> _termuxRefresh() async {
+    final t = await TermuxCli.status();
+    if (!mounted) return;
+    setState(() => _termux = !t.installed
+        ? 'Termux is not installed. Get it from F-Droid or GitHub (the Play Store build is too old), then tap SET UP TERMUX.'
+        : '${t.permitted ? 'HES may start commands in Termux.' : 'Tap ALLOW HES so HES may start commands in Termux.'} '
+            'Toolkit ${PhoneToolkit.instance.running ? 'on${PhoneToolkit.instance.lan ? ' (also Tailscale / Wi-Fi)' : ''}' : 'off'}.');
+  }
+
   final _serpKey = TextEditingController();
   bool _serpHas = false;
   String _serpUsage = '';
@@ -59,6 +74,7 @@ class _ConnectorsViewState extends State<ConnectorsView> {
       if (c.key.isNotEmpty) _check();
     });
     _serpRefresh();
+    _termuxRefresh();
   }
 
   Future<void> _check() async {
@@ -126,6 +142,71 @@ class _ConnectorsViewState extends State<ConnectorsView> {
             title: Text(a.toolkit.toUpperCase()),
             subtitle: Text(a.status, style: AssimilisBrand.label(9)),
           ),
+        const SysHeader('Agent CLIs (Termux)'),
+        Text(
+            'Your own Claude Code or Gemini CLI, logged in inside Termux with your own plan, as the brain of PocketStrike, '
+            'PrivateLM or PrivateAgent (Agents → BRAIN → CLI). They drive this phone through the phone toolkit; every '
+            'action goes through Auto mode\'s "Call tools" switch and its log, and money or deleting still needs your tap.',
+            style: AssimilisBrand.label(9)),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(_termux, key: const ValueKey('termux_status'), style: AssimilisBrand.label(10, color: Hes.sysSoft)),
+        ),
+        Wrap(spacing: 10, runSpacing: 6, children: [
+          OutlinedButton(onPressed: () => TermuxCli.open().then((_) => _termuxRefresh()), child: const Text('OPEN TERMUX')),
+          OutlinedButton(onPressed: () => TermuxCli.requestPermission().then((_) => _termuxRefresh()), child: const Text('ALLOW HES')),
+          FilledButton(
+            onPressed: () async {
+              await PhoneToolkit.instance.start();
+              PhoneToolkit.instance.openPairing();
+              await Clipboard.setData(const ClipboardData(text: TermuxCli.setupCommand));
+              await TermuxCli.open();
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('Setup command copied. Paste it in Termux within 2 minutes, then log in: run claude and gemini once.')));
+              }
+              await _termuxRefresh();
+            },
+            child: const Text('SET UP TERMUX'),
+          ),
+          OutlinedButton(onPressed: HesNative.openBatterySettings, child: const Text('BATTERY: UNRESTRICTED')),
+        ]),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text('Phone toolkit', style: AssimilisBrand.label(11)),
+          subtitle: Text('Lets agent CLIs on this phone use the HES navigator (127.0.0.1:${PhoneToolkit.port}).', style: AssimilisBrand.label(9)),
+          value: PhoneToolkit.instance.running,
+          onChanged: (v) async {
+            v ? await PhoneToolkit.instance.start() : await PhoneToolkit.instance.stop();
+            await _termuxRefresh();
+          },
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text('Also over Tailscale / Wi-Fi', style: AssimilisBrand.label(11)),
+          subtitle: Text('For the laptop when ADB is not connected: only private and Tailscale addresses, with the token.', style: AssimilisBrand.label(9)),
+          value: PhoneToolkit.instance.lan,
+          onChanged: (v) async {
+            await PhoneToolkit.instance.start(overLan: v);
+            await _termuxRefresh();
+          },
+        ),
+        Wrap(spacing: 10, runSpacing: 6, children: [
+          OutlinedButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: await PhoneToolkit.instance.token()));
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Toolkit token copied: set it as HES_TOKEN on the laptop.')));
+            },
+            child: const Text('COPY TOKEN'),
+          ),
+          OutlinedButton(
+            onPressed: () async {
+              await PhoneToolkit.instance.rotateToken();
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('New token: pair Termux and the laptop again.')));
+            },
+            child: const Text('NEW TOKEN'),
+          ),
+        ]),
         const SysHeader('Search (SerpApi)'),
         Text(
             'Google, YouTube, Google News and Google Maps results for research, the morning brief and the agents. '

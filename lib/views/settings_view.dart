@@ -64,6 +64,7 @@ class SettingsView extends GetView<SettingsController> {
                 value: switch (controller.inferenceMode.value) {
                   'local' => 'Local',
                   'core' => 'Same as HES core',
+                  'cli' => 'CLI (Termux)',
                   _ => 'Cloud',
                 },
                 builder: (ctx) => _buildInferenceGroup(ctx),
@@ -232,6 +233,13 @@ class SettingsView extends GetView<SettingsController> {
         subtitle: 'Uses the brain HES already uses. No model or key needed.',
         selected: controller.inferenceMode.value == 'core',
         onTap: () => controller.setInferenceMode('core'),
+      ),
+      AppRow(
+        icon: Icons.terminal_rounded,
+        title: 'CLI in Termux',
+        subtitle: 'Your Claude Code or Gemini CLI, logged in with your own plan. Set up in HES → System → Agent CLIs.',
+        selected: controller.inferenceMode.value == 'cli',
+        onTap: () => controller.setInferenceMode('cli'),
       ),
       AppRow(
         icon: Icons.phone_iphone_rounded,

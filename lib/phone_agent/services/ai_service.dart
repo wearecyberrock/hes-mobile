@@ -15,7 +15,10 @@ class AiService {
   /// HES: when this agent has no API key of its own it borrows the HES brain chain (your Assimilis, ChatGPT account,
   /// HES API key or the on-phone System Core), so phone tasks and the agents work with whatever brain HES already
   /// uses instead of failing on "API Key is not configured". Set by `HesController` at start-up.
-  static Future<String> Function(String system, List<Map<String, String>> messages)? get sharedBrain => ShadowBrain.core;
+  static Future<String> Function(String system, List<Map<String, String>> messages)? get sharedBrain =>
+      ShadowBrain.core == null && ShadowBrain.cliRunner == null
+          ? null
+          : (s, m) => ShadowBrain.think(s, m, agent: ShadowBrain.privateAgent.id);
   static set sharedBrain(Future<String> Function(String system, List<Map<String, String>> messages)? f) =>
       ShadowBrain.core = f;
 
@@ -194,7 +197,7 @@ Answer questions, explain concepts, brainstorm, write emails/messages, and chat 
 
   /// Think with the HES core brain: the model source is "Same as core" (the default), or there is no own key.
   bool get usesCore =>
-      sharedBrain != null && (ShadowBrain.sourceOf(ShadowBrain.privateAgent.id) == ShadowSource.core || !hasOwnKey);
+      sharedBrain != null && (ShadowBrain.sourceOf(ShadowBrain.privateAgent.id) != ShadowSource.own || !hasOwnKey);
   String get baseUrl => _baseUrl;
   String get model => _model;
   String get apiKey => _apiKey ?? '';

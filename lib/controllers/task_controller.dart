@@ -63,10 +63,10 @@ Steps:''';
               defaultValue: 'core') ??
           'core';
 
-      if (mode == 'core') {
+      if (mode == 'core' || mode == 'cli') {
         response = await ShadowBrain.think('You plan tasks as short numbered steps.', [
           {'role': 'user', 'content': planPrompt},
-        ]);
+        ], agent: ShadowBrain.privateLM.id);
       } else if (mode == 'local') {
         final inference = Get.find<InferenceService>();
         response = await inference.generate(prompt: planPrompt);
