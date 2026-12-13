@@ -295,7 +295,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
         return memorySearch(e, a.str('query', a.str('q', addon)));
     }
     if (addon.isNotEmpty) return Addons(e).readData(addon, days: days);
-    final since = DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch;
+    final since = e.clock.now().subtract(Duration(days: days)).millisecondsSinceEpoch;
     final s = e.s;
     switch (a.str('what')) {
       case 'meals':
