@@ -22,6 +22,7 @@ import '../phone/auto_mode.dart';
 import '../tools/connectors.dart';
 import '../tools/search_tools.dart';
 import '../tools/serp.dart';
+import '../tools/termux_cli.dart';
 import '../sync/hes_api.dart';
 import 'actions.dart';
 import 'game_master.dart';
@@ -33,7 +34,9 @@ import 'token_meter.dart';
 /// 2. your ChatGPT account (signed in on the phone)
 /// 3. an API key (optional, under Advanced)
 /// 4. the on-phone System Core model (llama.cpp GGUF) — works with no internet
-enum BrainSource { auto, assimilis, chatgpt, apiKey, local }
+/// The Agent CLI (Claude Code or Codex in Termux) is never in Auto: the owner picks it, and it then thinks first for
+/// Core chat and builds, with Auto's order behind it when it fails or is too slow.
+enum BrainSource { auto, assimilis, chatgpt, apiKey, local, cli }
 
 extension BrainSourceInfo on BrainSource {
   String get label => const {
@@ -42,6 +45,7 @@ extension BrainSourceInfo on BrainSource {
         BrainSource.chatgpt: 'ChatGPT account',
         BrainSource.apiKey: 'API key',
         BrainSource.local: 'On-phone Core',
+        BrainSource.cli: 'Agent CLI (Termux)',
       }[this]!;
 }
 
@@ -85,6 +89,36 @@ class HesBrain {
 
   final status = ''.obs; // last route used / error, shown under the chat bar
   final thinking = false.obs;
+  /// The slow source thinking right now ("Claude Code"), for "thinking with Claude Code…". Empty otherwise.
+  final thinkingWith = ''.obs;
+
+  static const _kCli = 'hes_brain_cli';
+  /// The CLIs HES can think with (Gemini stays a shadow-agent brain only).
+  static const brainClis = {'claude': 'Claude Code', 'codex': 'Codex'};
+  /// Core chat waits this long for the CLI, then falls back to the normal order.
+  static Duration cliChatTimeout = const Duration(seconds: 90);
+  static const cliBuildTimeoutSec = 900;
+
+  Future<String> get cli async {
+    final v = (await SharedPreferences.getInstance()).getString(_kCli);
+    return brainClis.containsKey(v) ? v! : 'claude';
+  }
+
+  Future<void> setCli(String c) async => (await SharedPreferences.getInstance()).setString(_kCli, brainClis.containsKey(c) ? c : 'claude');
+
+  /// For tests: answers in place of every non-CLI source (and makes them all available).
+  @visibleForTesting
+  static Future<String> Function(BrainSource src, String system, String input)? fakeSource;
+
+  static const _autoOrder = [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey, BrainSource.local];
+
+  /// Which sources to try, in order. [cli] false (voice replies, photos, the Game Master, phone tasks): the Agent CLI
+  /// is skipped for the faster sources. Pure, for tests.
+  static List<BrainSource> orderFor(BrainSource chosen, {bool cli = false}) => switch (chosen) {
+        BrainSource.auto => _autoOrder,
+        BrainSource.cli => cli ? [BrainSource.cli, ..._autoOrder] : _autoOrder,
+        _ => [chosen],
+      };
 
   Future<BrainSource> get source async {
     final p = await SharedPreferences.getInstance();
@@ -160,7 +194,7 @@ ${ShadowBrain.brief()})
 {"type":"tool","slug":"GOOGLECALENDAR_CREATE_EVENT","args":{...}}  (runs a tool that changes something; sending, posting and the rest follow AUTO MODE; deleting and money always ask the player)
 {"type":"post","app":"tiktok|instagram|youtube","photo":true,"caption":"…","title":"…"}  (posts the photo or video attached to this message, or "url"/"path": shares it into the app and finishes the post on screen. Prefer a connected app's official upload tool when the search finds one)
 {"type":"social","app":"youtube|instagram|tiktok|facebook|x","do":"like|comment|subscribe|follow|share|search|open","target":"video title, channel or @handle","text":"comment text"}  (acts in that app on the phone screen)
-{"type":"build","name":"Chess","brief":"chess against the computer with 3 difficulty levels, undo, move list","fullscreen":true}  (the addon builder writes a complete app or game: any game, tutor, tool or visual. Use this, not "addon" with html, whenever the player wants an app, game or interactive screen)
+{"type":"build","name":"Chess","brief":"chess against the computer with 3 difficulty levels, undo, move list","fullscreen":true}  (the addon builder writes a complete app or game: any game, tutor, tool or visual. Use this, not "addon" with html, whenever the player wants an app, game or interactive screen. Add "perms":["location","map_tiles","web_images","youtube","camera","files"] (only the ones it needs) for maps, GPS, web pictures, YouTube videos, photos or files: HES fetches them for the add-on after the player approves each once)
 {"type":"edit_addon","addon":"Chess","change":"add a timer and a dark wood board"}  (changes or fixes an existing addon's screen; HES keeps the old version)
 {"type":"skill","name":"study_coach","when":"the player studies or asks to be quizzed","triggers":["study","quiz me","exam"],"body":"step-by-step playbook"}  (teaches yourself a new playbook; it shows up in SKILLS next time and as /study_coach)
 {"type":"auto_reply","apps":["whatsapp"],"from":"*","mode":"ai|fixed","reply":"fixed text, or for ai: the style (e.g. short, friendly, say I am driving)","when":"always|dnd|night|screen_off"}  (answers incoming chats for the player; {"type":"auto_reply","off":true} stops them)
@@ -386,7 +420,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
 
   /// Understand one message. Instant commands never wait for a model.
   /// [extra] is appended to the PLAYER brief (e.g. the PHONE SIGNALS digest).
-  Future<BrainResult> think(String input, HesEngine e, {List<Map<String, String>> history = const [], String? imagePath, String extra = '', String? skill}) async {
+  Future<BrainResult> think(String input, HesEngine e, {List<Map<String, String>> history = const [], String? imagePath, String extra = '', String? skill, bool fast = false}) async {
     if (imagePath == null) {
       final instant = InstantParser.parse(input);
       if (instant != null) {
@@ -397,7 +431,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
     thinking.value = true;
     try {
       final chosen = await source;
-      final order = chosen == BrainSource.auto ? [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey, BrainSource.local] : [chosen];
+      final order = orderFor(chosen, cli: !fast && imagePath == null);
       final errors = <String>[];
       final skills = [...await BrainSkill.load(), ...BrainSkill.fromAddons(e.s.addons), ...BrainSkill.custom(e.s.ext)];
       final forced = skill == null ? null : skills.where((k) => k.name.toLowerCase() == skill.toLowerCase()).firstOrNull;
@@ -439,6 +473,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
         }
       }
       status.value = errors.isEmpty ? 'No brain connected' : errors.join(' · ');
+      thinkingWith.value = '';
       return BrainResult(
         errors.isEmpty
             ? 'My brain is offline. Pair your Assimilis, sign in to ChatGPT, or install the on-phone Core in System → Brain. Commands like "lock tiktok", "alarm 6:30" or "ate 600 cal" still work.'
@@ -448,6 +483,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
       );
     } finally {
       thinking.value = false;
+      thinkingWith.value = '';
     }
   }
 
@@ -455,7 +491,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   /// already loaded (loading it in the background would stall a 4 GB phone). Null when no brain answered.
   Future<BrainResult?> review(String role, String brief) async {
     final chosen = await source;
-    final order = chosen == BrainSource.auto ? [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey, BrainSource.local] : [chosen];
+    final order = orderFor(chosen);
     for (final src in order) {
       if (!await available(src)) continue;
       if (src == BrainSource.local && !Get.find<InferenceService>().isModelLoaded.value) continue;
@@ -486,9 +522,13 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   }
 
   Future<bool> available(BrainSource s) async {
+    if (fakeSource != null && s != BrainSource.cli) return s != BrainSource.local;
     switch (s) {
       case BrainSource.auto:
         return true;
+      case BrainSource.cli:
+        final t = await TermuxCli.status();
+        return t.installed && t.permitted;
       case BrainSource.assimilis:
         return await HermesLink.instance.configured || await HesApi.instance.paired;
       case BrainSource.chatgpt:
@@ -520,9 +560,10 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   /// the 3MA agents when they have no key of their own. [messages] is the conversation, the last one the request.
   /// [allowLocal] false skips the on-phone Core (for jobs a 1–3B model cannot do, like writing a whole game).
   /// Throws with every brain's reason when none answered.
-  Future<({String text, String source})> complete(String system, List<Map<String, String>> messages, {int maxTokens = 1500, bool allowLocal = true, bool loadLocal = true}) async {
+  /// [cli] true (the add-on builder): the Agent CLI goes first when it is the chosen source.
+  Future<({String text, String source})> complete(String system, List<Map<String, String>> messages, {int maxTokens = 1500, bool allowLocal = true, bool loadLocal = true, bool cli = false}) async {
     final chosen = await source;
-    final order = chosen == BrainSource.auto ? [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey, BrainSource.local] : [chosen];
+    final order = orderFor(chosen, cli: cli);
     final errors = <String>[];
     final input = messages.isEmpty ? '' : '${messages.last['content'] ?? ''}';
     final history = messages.length <= 1 ? const <Map<String, String>>[] : messages.sublist(0, messages.length - 1);
@@ -550,7 +591,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   /// really receive the image are used: the Assimilis chat login, ChatGPT, an API key (never the text-only Link).
   Future<String> see(String system, String prompt, String imagePath) async {
     final chosen = await source;
-    final order = chosen == BrainSource.auto || chosen == BrainSource.local ? [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey] : [chosen];
+    final order = chosen == BrainSource.auto || chosen == BrainSource.local || chosen == BrainSource.cli ? [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey] : [chosen];
     final errors = <String>[];
     for (final src in order) {
       try {
@@ -572,7 +613,22 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   }
 
   Future<String> _askRaw(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath, {String lead = 'PLAYER SAYS', int maxTokens = 400}) async {
+    final fake = fakeSource;
+    if (fake != null && src != BrainSource.cli) return fake(src, sys, input);
     switch (src) {
+      case BrainSource.cli:
+        // Claude Code / Codex in Termux, no tools: the answer comes back as text and goes through the same parsing
+        // and action checks as every other source. Chat gets [cliChatTimeout]; a build (maxTokens > 2000) 15 minutes.
+        final c = await cli;
+        final long = maxTokens > 2000;
+        thinkingWith.value = brainClis[c]!;
+        try {
+          final run = TermuxCli.runLong(c, sys, [...history, {'role': 'user', 'content': '$lead: $input'}],
+              timeoutSec: long ? cliBuildTimeoutSec : cliChatTimeout.inSeconds.clamp(10, 3600), trim: !long);
+          return long ? await run : await run.timeout(cliChatTimeout, onTimeout: () => throw Exception('${brainClis[c]} took over ${cliChatTimeout.inSeconds} s'));
+        } finally {
+          thinkingWith.value = '';
+        }
       case BrainSource.assimilis:
         // The Assimilis Link first: the paired Assimilis (Desktop or VPS) runs the turn on its own models, with the
         // HES brief as the system message and the chat history. A photo goes through the chat login, which takes images.

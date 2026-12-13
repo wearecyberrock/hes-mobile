@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../brain/brain_router.dart';
 import '../brain/token_meter.dart';
 import '../hes_controller.dart';
 import '../phone/undo_window.dart';
@@ -113,11 +114,11 @@ class _CoreTabState extends State<CoreTab> {
 
   void _chats() => Get.bottomSheet(Theme(data: Hes.theme(), child: const _ChatList()), backgroundColor: AssimilisBrand.panel, isScrollControlled: true);
 
-  Future<void> _send([String? text, String? image]) async {
+  Future<void> _send([String? text, String? image, bool voice = false]) async {
     final t = (text ?? _input.text).trim();
     if (t.isEmpty && image == null) return;
     _input.clear();
-    await hes.send(t, imagePath: image);
+    await hes.send(t, imagePath: image, voice: voice);
   }
 
   Future<void> _mic() async {
@@ -140,7 +141,7 @@ class _CoreTabState extends State<CoreTab> {
         _input.text = r.recognizedWords;
         if (r.finalResult) {
           listening.value = false;
-          _send(r.recognizedWords);
+          _send(r.recognizedWords, null, true); // spoken: answer from the faster sources
         }
       },
       listenOptions: stt.SpeechListenOptions(partialResults: true, cancelOnError: true, pauseFor: const Duration(seconds: 3)),
@@ -335,7 +336,10 @@ class _CoreTabState extends State<CoreTab> {
         child: Row(children: [
           const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
           const SizedBox(width: 10),
-          Text('PROCESSING…', style: AssimilisBrand.label(10, color: Hes.sysSoft)),
+          Obx(() {
+            final w = HesBrain.instance.thinkingWith.value;
+            return Text(w.isEmpty ? 'PROCESSING…' : 'thinking with $w…', style: AssimilisBrand.label(10, color: Hes.sysSoft));
+          }),
         ]),
       );
 

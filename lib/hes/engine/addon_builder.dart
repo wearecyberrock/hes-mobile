@@ -21,7 +21,8 @@ practice questions), tools (planners, timers, calculators, flashcards, trackers 
 HARD RULES
 - Output ONLY the HTML document, starting with <!DOCTYPE html> and ending with </html>. No explanation before or after.
 - Everything inline: <style> and <script> in the file. NO external files, CDNs, fonts, images by URL, fetch() or XHR:
-  the network is blocked. Draw with CSS, inline SVG, <canvas> or emoji. Images only as data: URIs.
+  the network is blocked. Draw with CSS, inline SVG, <canvas> or emoji. Images only as data: URIs. When the app needs
+  the outside world (maps, web pictures, videos, GPS, camera, files), HES fetches it for you: see PERMISSIONS.
 - It must work on a phone: touch first (pointer events / click; no hover-only controls), fits a 360–430 px wide
   portrait screen, no horizontal scrolling, buttons at least 44 px tall, readable 15–16 px text.
 - Look: dark HES theme. Background #0b0d12, panels #111827 with 1px #1f2937 borders, text #e6edf3, accent #38bdf8
@@ -46,9 +47,30 @@ THE HES BRIDGE (already defined before your code runs)
   hesSpeak(text)                 HES says it aloud.                   hesVibrate(ms)          a short buzz.
   hesCopy(text)                  copy to the clipboard.               hesShare(text)          the share sheet.
   hesSensors(cb)                 the phone's sensors now: cb({stepsToday, motion, held, heading, compass, pitch, roll,
-                                 lightLux, near, battery, charging, network, location?...}).
+                                 lightLux, near, battery, charging, network...}) (location only with the permission).
   hesData(addonName, cb)         read another installed addon's data: cb({addon, entries, today, week, store}).
   hesFullscreen()                ask HES to open this addon full screen (good for games).
+
+PERMISSIONS (only what the app needs; the owner approves each one the first time it is used, and can turn it off)
+  Every call answers cb(obj); obj.error is set when it is refused, over a limit or failed: show it kindly and keep
+  working (e.g. a map without the blue dot). HES does every download; you only ever get data back.
+  location    hesLocation(cb)           cb({lat, lng, accuracyM, ageMin, speedKmh?}).
+  map_tiles   hesTile(z, x, y, cb)      one OpenStreetMap tile: cb({url:"data:image/png;base64,...", attribution}).
+              Slippy map: n=2^z; x=floor((lng+180)/360*n); y=floor((1-ln(tan(lat*PI/180)+1/cos(lat*PI/180))/PI)/2*n).
+              Draw a grid of <img> (256 px) or canvas tiles around the centre; pan with pointer drag, zoom with +/-
+              buttons and pinch (z 3-18); only request the tiles on screen (cache them in a JS object by "z/x/y").
+              ALWAYS show "© OpenStreetMap contributors" on the map.
+  web_images  hesImage(httpsUrl, cb)    a picture from the web: cb({url:"data:...", type, bytes}); 2 MB max.
+  youtube     hesYoutube(query, cb)     cb({results:[{title, url, channel, views, length, thumbnail}]});
+              hesOpenYoutube(url)       opens that video in the YouTube app. Thumbnails: hesImage(thumbnail, cb) works
+                                        with the youtube permission alone.
+  camera      hesCamera(cb)             the owner takes a photo: cb({url:"data:image/jpeg;base64,...", bytes} or
+                                        {cancelled:true}).
+  files       hesPickFile(cb, ".gpx,.csv")  the owner picks a file: cb({name, type, bytes, url (data:), text?}).
+  hesPermissions(cb)                    cb({location:"granted"|"denied"|"ask", ...}) for the ones this app has.
+  Store what the owner adds (saved places, workouts, notes) with hesSave.
+  Drawings (exercise steps, diagrams, how-tos): draw them yourself as inline SVG (stick figures with joints as
+  circles and limbs as lines, one SVG per step, arrows for the motion) and animate between steps.
 
 THE LIVE BRIDGE (required in every addon: HES watches it live, comments by voice and can act in it)
   hesState(obj)                  call on start and after EVERY change with a small snapshot of what is going on now
@@ -88,10 +110,11 @@ Each SEARCH must match the current file exactly (spaces too) and only once. Use 
 huge one. To add something, SEARCH a nearby line and REPLACE it with that line plus the new code.''';
 
   /// The request for a new addon.
-  static String newRequest({required String name, required String brief, List<Map<String, dynamic>> fields = const []}) => '''
+  static String newRequest({required String name, required String brief, List<Map<String, dynamic>> fields = const [], List<String> perms = const []}) => '''
 BUILD THIS ADDON: "$name"
 WHAT THE PLAYER ASKED FOR: $brief
 ${fields.isEmpty ? 'It has no logged fields: keep everything in hesSave.' : 'Its fields (log with hesLog): ${fields.map((f) => '${f['key']} (${f['kind']}${f['unit'] == null ? '' : ', ${f['unit']}'})').join(', ')}'}
+${perms.isEmpty ? 'It has no permissions: everything stays inside the app.' : 'ITS PERMISSIONS (use these bridge calls; handle obj.error): ${perms.join(', ')}'}
 Write the complete HTML document now.''';
 
   /// The request to change an existing addon (or fix an error in it).
@@ -213,7 +236,7 @@ $html''';
     final h = [for (final x in (addon['history'] as List? ?? const [])) if (x is Map) x.cast<String, dynamic>()];
     if (oldHtml.isEmpty) return h;
     if (h.isNotEmpty && h.first['html'] == oldHtml) return h;
-    h.insert(0, {'v': addon['version'] ?? 1, 'at': at, 'html': oldHtml, if (note.isNotEmpty) 'note': note});
+    h.insert(0, {'v': addon['version'] ?? 1, 'at': at, 'html': oldHtml, if (note.isNotEmpty) 'note': note, if (addon['builtBy'] != null) 'by': addon['builtBy']});
     var total = 0;
     final kept = <Map<String, dynamic>>[];
     for (final x in h.take(keepVersions)) {

@@ -76,7 +76,7 @@ class Serp {
         for (final v in list('video_results')) {
           final ch = v['channel'] is Map ? (v['channel'] as Map)['name'] : null;
           out.add(SerpHit('${v['title'] ?? ''}', '${v['link'] ?? ''}', '${v['description'] ?? ''}',
-              {'channel': ch, 'views': v['views'], 'published': v['published_date'], 'length': v['length']}));
+              {'channel': ch, 'views': v['views'], 'published': v['published_date'], 'length': v['length'], 'thumbnail': v['thumbnail'] is Map ? (v['thumbnail'] as Map)['static'] : v['thumbnail']}));
         }
       case 'news':
         for (final n in list('news_results')) {

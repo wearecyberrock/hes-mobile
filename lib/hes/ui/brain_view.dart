@@ -30,6 +30,7 @@ class BrainView extends StatefulWidget {
 
 class _BrainViewState extends State<BrainView> {
   BrainSource _source = BrainSource.auto;
+  String _cli = 'claude';
   final _avail = <BrainSource, bool>{};
   bool _coreInstalled = false;
   String? _chatgpt;
@@ -45,6 +46,7 @@ class _BrainViewState extends State<BrainView> {
   Future<void> _load() async {
     final b = HesBrain.instance;
     final src = await b.source;
+    final cli = await b.cli;
     for (final s in BrainSource.values) {
       if (s != BrainSource.auto) _avail[s] = await b.available(s);
     }
@@ -54,6 +56,7 @@ class _BrainViewState extends State<BrainView> {
     if (!mounted) return;
     setState(() {
       _source = src;
+      _cli = cli;
       _coreInstalled = core;
       _chatgpt = gpt;
       _assimilisUrl = url;
@@ -66,6 +69,7 @@ class _BrainViewState extends State<BrainView> {
         BrainSource.chatgpt => 'ChatGPT account',
         BrainSource.apiKey => 'API key',
         BrainSource.local => 'System Core (on this phone)',
+        BrainSource.cli => 'Agent CLI (Termux)',
       };
 
   static String _desc(BrainSource s) => switch (s) {
@@ -74,6 +78,9 @@ class _BrainViewState extends State<BrainView> {
         BrainSource.chatgpt => 'Sign in with your ChatGPT account. No key needed.',
         BrainSource.apiKey => 'Optional. Any OpenAI-compatible provider key.',
         BrainSource.local => 'Private and offline. Download once.',
+        BrainSource.cli => 'Claude Code or Codex in Termux, logged in with your own account. Used for Core chat and builds; '
+            'commands, voice replies and photos stay on the faster sources. Falls back to Auto when it fails or takes over 90 s. '
+            'Set up in System → Connected apps → Agent CLIs.',
       };
 
   @override
@@ -103,6 +110,23 @@ class _BrainViewState extends State<BrainView> {
               setState(() => _source = v);
             },
           ),
+        if (_source == BrainSource.cli)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 0, 8),
+            child: Wrap(spacing: 8, children: [
+              for (final c in HesBrain.brainClis.entries)
+                ChoiceChip(
+                  label: Text(c.value),
+                  selected: _cli == c.key,
+                  onSelected: (_) async {
+                    await HesBrain.instance.setCli(c.key);
+                    setState(() => _cli = c.key);
+                  },
+                ),
+            ]),
+          ),
+        const SysHeader('Builder (who writes add-ons)'),
+        const _BuilderPanel(),
         const SysHeader('Game Master'),
         const _GameMasterPanel(),
         const SysHeader('My Assimilis'),
@@ -535,5 +559,44 @@ class _LendPanelState extends State<_LendPanel> {
               ]),
           ])),
     );
+  }
+}
+
+/// Who writes add-ons (build, EVOLVE, FIX IT, self-repair): the brain order, or Claude Code / Codex in Termux.
+class _BuilderPanel extends StatelessWidget {
+  const _BuilderPanel();
+
+  static const _opts = {
+    'auto': ('Auto', 'The brain order above writes them.'),
+    'claude': ('Claude Code (Termux)', 'Your Claude Code in Termux writes them. If it fails, the normal brain takes over once and says why.'),
+    'codex': ('Codex (Termux)', 'Your Codex in Termux writes them. If it fails, the normal brain takes over once and says why.'),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    return Obx(() {
+      hes.rev.value;
+      final v = hes.state.settings.builder;
+      return SysPanel(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final o in _opts.entries)
+            RadioListTile<String>(
+              value: o.key,
+              groupValue: v,
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(o.value.$1, style: AssimilisBrand.body(13)),
+              subtitle: Text(o.value.$2, style: AssimilisBrand.label(9)),
+              onChanged: (x) {
+                if (x == null) return;
+                hes.state.settings.builder = x;
+                hes.changed();
+              },
+            ),
+          Text('Versions shows who built each version. Set up the CLIs in System → Connected apps → Agent CLIs.', style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
+        ]),
+      );
+    });
   }
 }
