@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hes/hes/brain/actions.dart';
 import 'package:hes/hes/brain/skills.dart';
+import 'package:hes/hes/engine/addon_builder.dart';
 import 'package:hes/hes/engine/addons.dart';
 import 'package:hes/hes/engine/engine.dart';
 import 'package:hes/hes/engine/upgrades.dart';
@@ -105,6 +106,10 @@ void main() {
       final empty = ShadowUpgrader('codex', (c, s, m) async => 'sorry');
       expect(() => empty.skill({'name': 'gym', 'body': 'x'}, ''), throwsA(predicate((e) => '$e'.contains('without a playbook'))));
     });
+  });
+
+  test('the builder tells add-ons that HES may never delete the player\'s things (deleting is the owner\'s tap)', () {
+    expect(AddonBuilder.system, contains('Never let an action delete or'));
   });
 
   test('instant: "have Claude Code upgrade my Calculator so it has history" is an upgrade action', () {
