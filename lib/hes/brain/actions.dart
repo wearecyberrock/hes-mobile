@@ -1,4 +1,5 @@
 import '../engine/models.dart';
+import '../../hub/shadow_brain.dart';
 
 /// One thing the System should do. The instant parser and every AI brain (Assimilis, ChatGPT, API key,
 /// local GGUF) produce the same JSON shape, so one executor runs them all:
@@ -33,6 +34,7 @@ class BrainAction {
     'open_app', // {app}
     'close_app', // {app}
     'phone_task', // {goal}  hands a multi-step job to the phone agent
+    'delegate', // {to: privatelm|pocketstrike|privateagent|auto, task, why?}  hands work to the shadow agent best at it
     'youtube', // {query}
     'web_search', // {query}
     'remember', // {fact}
@@ -246,6 +248,14 @@ class InstantParser {
       final to = _words(raw, vn.group(1)!.replaceFirst(RegExp(r'^to '), ''));
       final text = raw.substring(l.lastIndexOf(vn.group(2)!)).trim();
       return r('Recording a voice note for $to in your voice.', [BrainAction('voice_note', {'to': to, 'text': text, 'app': 'whatsapp'})]);
+    }
+
+    // Delegation: "ask PocketStrike to summarize this pdf", "have PrivateAgent turn on wifi"
+    final dg = RegExp(r'^(?:ask|tell|have|let|get) (pocket ?strike|private ?lm|private ?agent) (?:to )?(.+)$').firstMatch(l);
+    if (dg != null) {
+      final to = dg.group(1)!.replaceAll(' ', '');
+      final task = raw.substring(l.indexOf(dg.group(2)!)).trim();
+      return r('Handing that to ${ShadowBrain.byId(to)?.name ?? to}.', [BrainAction('delegate', {'to': to, 'task': task})]);
     }
 
     // Profile: "change my class to Shadow Monarch", "set my title to Iron Will", "call me Shak", "class auto"

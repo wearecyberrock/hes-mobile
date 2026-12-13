@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/agent_action.dart';
+import '../../hub/shadow_brain.dart';
 
 class AiResponse {
   final String content;
@@ -14,7 +15,9 @@ class AiService {
   /// HES: when this agent has no API key of its own it borrows the HES brain chain (your Assimilis, ChatGPT account,
   /// HES API key or the on-phone System Core), so phone tasks and the agents work with whatever brain HES already
   /// uses instead of failing on "API Key is not configured". Set by `HesController` at start-up.
-  static Future<String> Function(String system, List<Map<String, String>> messages)? sharedBrain;
+  static Future<String> Function(String system, List<Map<String, String>> messages)? get sharedBrain => ShadowBrain.core;
+  static set sharedBrain(Future<String> Function(String system, List<Map<String, String>> messages)? f) =>
+      ShadowBrain.core = f;
 
   static String _stripThink(String s) => s.replaceAll(RegExp(r'<think>.*?</think>', dotAll: true), '').trim();
 
@@ -188,6 +191,10 @@ Answer questions, explain concepts, brainstorm, write emails/messages, and chat 
 
   /// It can think: its own key, or the HES brain it borrows.
   bool get isConfigured => hasOwnKey || sharedBrain != null;
+
+  /// Think with the HES core brain: the model source is "Same as core" (the default), or there is no own key.
+  bool get usesCore =>
+      sharedBrain != null && (ShadowBrain.sourceOf(ShadowBrain.privateAgent.id) == ShadowSource.core || !hasOwnKey);
   String get baseUrl => _baseUrl;
   String get model => _model;
   String get apiKey => _apiKey ?? '';
@@ -223,7 +230,7 @@ Answer questions, explain concepts, brainstorm, write emails/messages, and chat 
 
   /// Send a message to the AI and get a response.
   Future<String> sendMessage(String message, {bool isAgentMode = true}) async {
-    if (!hasOwnKey) {
+    if (usesCore || !hasOwnKey) {
       if (sharedBrain == null) throw Exception('API Key is not configured. Please go to Settings.');
       addHistoryMessage('user', message);
       final reply = _stripThink(await sharedBrain!(isAgentMode ? _systemPrompt : _chatSystemPrompt, List.of(_conversationHistory)));
@@ -342,7 +349,7 @@ Answer questions, explain concepts, brainstorm, write emails/messages, and chat 
     String message, {
     bool isAgentMode = true,
   }) async* {
-    if (!hasOwnKey) {
+    if (usesCore || !hasOwnKey) {
       yield await sendMessage(message, isAgentMode: isAgentMode);
       return;
     }
@@ -489,7 +496,7 @@ Answer questions, explain concepts, brainstorm, write emails/messages, and chat 
   /// Send a task execution message — no conversation history, low temperature, limited tokens.
   /// This is much faster and cheaper than sendMessage.
   Future<AiResponse> sendTaskMessage(String systemPrompt, String prompt) async {
-    if (!hasOwnKey) {
+    if (usesCore || !hasOwnKey) {
       if (sharedBrain == null) throw Exception('API Key is not configured. Please go to Settings.');
       final content = _stripThink(await sharedBrain!(systemPrompt, [
         {'role': 'user', 'content': prompt},

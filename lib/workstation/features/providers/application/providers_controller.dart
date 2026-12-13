@@ -4,6 +4,8 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../../hub/shadow_brain.dart';
+import '../../../../hub/shadow_runners.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/db/daos.dart';
 import '../../../core/models/chat_models.dart';
@@ -89,6 +91,7 @@ class ProviderResolver {
       ...hermesTools,
       ...cronTools,
       ...BuiltInTools.all(),
+      ShadowRunners.delegateTool(ShadowBrain.pocketStrike.id),
       ...manager.toolsForServers(activeIds),
     ];
   }

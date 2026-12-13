@@ -21,6 +21,8 @@ import '../phone_agent/services/screen_automation_service.dart';
 import '../phone_agent/services/screen_eyes.dart';
 import '../phone_agent/services/shizuku_service.dart';
 import '../phone_agent/services/task_executor.dart';
+import '../hub/shadow_brain.dart';
+import '../hub/shadow_runners.dart';
 import 'brain/actions.dart';
 import 'brain/brain_router.dart';
 import 'brain/game_master.dart';
@@ -134,7 +136,10 @@ class HesController extends GetxService with WidgetsBindingObserver {
     ever(chat, (_) => _chatChanged());
     unawaited(TokenMeter.instance.load());
     // Phone tasks (the screen agent) think with whatever brain HES has: no separate API key needed.
-    AiService.sharedBrain = (sys, msgs) async => (await HesBrain.instance.complete(sys, msgs, maxTokens: 800)).text;
+    // The shadow agents (PrivateLM, PocketStrike, PrivateAgent) think with this same brain unless set to their own.
+    ShadowBrain.core = (sys, msgs) async => (await HesBrain.instance.complete(sys, msgs, maxTokens: 1500)).text;
+    ShadowBrain.runner = _runShadow;
+    unawaited(ShadowBrain.load());
     ScreenEyes.vision = (sys, prompt, image) => HesBrain.instance.see(sys, prompt, image);
     HesBrain.liveRead = _liveRead;
     WidgetsBinding.instance.addObserver(this);
@@ -919,6 +924,11 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'phone_task':
         final goal = a.str('goal');
         return guarded('tools', app: 'phone', target: goal, run: (_) => _phoneTask(goal));
+      case 'delegate':
+        final task = a.str('task', a.str('goal'));
+        if (task.trim().isEmpty) return 'Nothing to hand over.';
+        final d = await ShadowBrain.delegate(task, to: a.str('to'), from: 'core');
+        return '${d.agent.name}${d.ok ? '' : ' could not do it'}: ${d.result}';
       case 'youtube':
         try {
           videos?.addAll(await SearchTools.youtube(a.str('query')));
@@ -1280,6 +1290,16 @@ class HesController extends GetxService with WidgetsBindingObserver {
     Future<String> go() => _phoneTask('$goal$start Stop as soon as it is done.', hints: AppPlaybooks.forGoal('$app $verb'));
     if (kind.isEmpty) return go(); // open / search: looking, not acting
     return guarded(kind, app: app, target: target.isEmpty ? verb : '$verb $target', text: text, packages: packagesFor(app), run: (_) => go());
+  }
+
+  /// Runs work handed to a shadow agent (from HES or from another agent). Phone-screen work goes through the same
+  /// auto-mode gate as a phone task, so a hand-off can never skip the owner's Allow.
+  Future<String> _runShadow(ShadowAgent to, String task, String from) async {
+    if (to.id == ShadowBrain.privateAgent.id) {
+      return guarded('tools', app: 'phone', target: task, run: (_) => _phoneTask(task));
+    }
+    if (to.id == ShadowBrain.pocketStrike.id) return ShadowRunners.pocketStrike(task, from: from);
+    return ShadowRunners.privateLM(task);
   }
 
   Future<String> _phoneTask(String goal, {String hints = ''}) async {

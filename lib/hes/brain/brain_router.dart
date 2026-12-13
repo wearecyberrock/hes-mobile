@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../assimilis/links/chatgpt_auth.dart';
 import '../../assimilis/links/hermes_link.dart';
 import '../../assimilis/links/shared_providers.dart';
+import '../../hub/shadow_brain.dart';
 import '../../services/download_service.dart';
 import '../../services/inference_service.dart';
 import '../engine/addons.dart';
@@ -131,6 +132,8 @@ Action types:
 {"type":"calendar","title":"Study COMP2140","start":"2026-12-06T18:00:00","minutes":90}
 {"type":"open_app","app":"spotify"}  {"type":"close_app","app":"tiktok"}
 {"type":"phone_task","goal":"multi-step job to do on the phone screen"}
+{"type":"delegate","to":"privatelm|pocketstrike|privateagent|auto","task":"the whole task in plain words","why":"..."}  (hand work to the shadow agent best at it; they share your brain and the result comes back to you. Who is best at what:
+${ShadowBrain.brief()})
 {"type":"youtube","query":"..."}  {"type":"web_search","query":"..."}
 {"type":"remember","fact":"..."}
 {"type":"addon","name":"Sugar Tracker","domain":"nutrition","description":"...","fields":[{"key":"sugar","label":"Sugar","kind":"number","unit":"g"}],"goal":{"field":"sugar","op":"max","value":25,"per":"day"},"views":[{"kind":"today"},{"kind":"bars","field":"sugar","days":7},{"kind":"list"}],"log_words":["sugar","soda"],"skill":"how to estimate it"}  (see SKILL forge_addon)

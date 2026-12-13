@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:hes/hub/shadow_brain.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -271,7 +272,7 @@ class TelegramServiceNotifier extends Notifier<TelegramServiceState> {
     final activeConfig = await ref.read(activeProviderConfigProvider.future);
     final demoMode = ref.read(chatControllerProvider).demoMode;
 
-    if (activeConfig == null && !demoMode) {
+    if (activeConfig == null && !demoMode && !ShadowBrain.usesCore(ShadowBrain.pocketStrike.id)) {
       await _sendTelegramMessage(
         token,
         chatId,

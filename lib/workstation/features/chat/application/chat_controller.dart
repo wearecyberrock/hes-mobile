@@ -15,6 +15,8 @@ import 'package:hes/workstation/features/local_models/data/local_model_engine.da
 import 'package:hes/workstation/features/local_models/data/local_model_info.dart';
 import 'package:hes/workstation/features/local_models/data/local_model_store.dart';
 import 'package:hes/workstation/features/providers/application/providers_controller.dart';
+import 'package:hes/hub/shadow_brain.dart';
+import 'package:hes/workstation/features/providers/data/core_brain_provider.dart';
 import 'package:hes/workstation/features/providers/data/mock_provider.dart';
 import 'package:hes/workstation/features/providers/domain/ai_provider.dart';
 import 'package:hes/workstation/features/providers/domain/provider_types.dart';
@@ -209,6 +211,11 @@ class ChatController extends StateNotifier<ChatState> {
       provider = const MockProvider();
       model = 'mock-v1';
       params = const GenerationParams();
+    } else if (ShadowBrain.usesCore(ShadowBrain.pocketStrike.id)) {
+      // "Same as HES core" (the default): no provider or key of its own needed.
+      provider = const CoreBrainProvider();
+      model = 'hes-core';
+      params = const GenerationParams(maxTokens: 1500);
     } else {
       final activeConfig = await ref.read(activeProviderConfigProvider.future);
       if (activeConfig == null) {

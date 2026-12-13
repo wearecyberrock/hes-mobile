@@ -1,3 +1,4 @@
+import '../hub/shadow_brain.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -673,9 +674,9 @@ class ChatController extends GetxController {
 
       final inferenceMode = _hive.getSetting(
             AppConstants.keyInferenceMode,
-            defaultValue: 'local',
+            defaultValue: 'core',
           ) ??
-          'local';
+          'core';
 
       String rawResponse;
 
@@ -805,6 +806,10 @@ class ChatController extends GetxController {
             },
           );
         }
+      } else if (inferenceMode == 'core') {
+        // "Same as HES core": PrivateLM's own system prompt and chat, HES's brain.
+        rawResponse = await ShadowBrain.think(_effectiveSystemPrompt, history);
+        if (generationId == _generationSerial) streamingResponse.value = rawResponse;
       } else {
         final cloud = Get.find<CloudService>();
         final apiMessages = [

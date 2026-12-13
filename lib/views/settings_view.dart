@@ -61,9 +61,11 @@ class SettingsView extends GetView<SettingsController> {
                 context,
                 icon: Icons.memory_rounded,
                 title: 'Inference mode',
-                value: controller.inferenceMode.value == 'local'
-                    ? 'Local'
-                    : 'Cloud',
+                value: switch (controller.inferenceMode.value) {
+                  'local' => 'Local',
+                  'core' => 'Same as HES core',
+                  _ => 'Cloud',
+                },
                 builder: (ctx) => _buildInferenceGroup(ctx),
               ),
               _navRow(
@@ -224,6 +226,13 @@ class SettingsView extends GetView<SettingsController> {
 
   Widget _buildInferenceGroup(BuildContext context) {
     return AppGroup(dividerIndent: 60, children: [
+      AppRow(
+        icon: Icons.hub_outlined,
+        title: 'Same as HES core',
+        subtitle: 'Uses the brain HES already uses. No model or key needed.',
+        selected: controller.inferenceMode.value == 'core',
+        onTap: () => controller.setInferenceMode('core'),
+      ),
       AppRow(
         icon: Icons.phone_iphone_rounded,
         title: 'Local (on-device)',
