@@ -81,9 +81,11 @@ class _ConnectorsViewState extends State<ConnectorsView> {
     setState(() => _status = 'Checking…');
     try {
       final list = await Composio.instance.accounts();
+      final user = (await Composio.instance.config()).user;
       if (!mounted) return;
       setState(() {
         _accounts = list;
+        if (user != 'default') _user.text = user; // HES may have found the right user id
         _status = list.isEmpty ? 'The key works, but no app is connected for user "${_user.text}" yet.' : 'Connected: ${list.where((a) => a.status == 'ACTIVE').length} active.';
       });
     } catch (err) {
@@ -97,6 +99,12 @@ class _ConnectorsViewState extends State<ConnectorsView> {
       setState(() => _status = 'Paste your Composio API key first.');
       return;
     }
+    final hint = Composio.keyHint(k);
+    if (hint != null) {
+      setState(() => _status = hint);
+      return;
+    }
+    if (Composio.userHint(_user.text) != null) _user.clear(); // a project id in the user field: let CHECK find the user id
     if (k.isNotEmpty) {
       await Composio.instance.save(key: k, user: _user.text);
     } else {

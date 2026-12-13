@@ -39,6 +39,22 @@ class Composio {
 
   Future<bool> get ready async => (await config()).key.isNotEmpty;
 
+  /// A key HES cannot use, in words that say which key to paste instead (null when it looks like a project key).
+  static String? keyHint(String key) {
+    final k = key.trim();
+    const get = 'HES needs the Composio PROJECT API key: dashboard.composio.dev → Settings → Project Settings → API Keys (it starts with ak_).';
+    if (k.startsWith('ck_')) return 'That is a Composio consumer key (ck_…): it only works inside Composio\'s own CLI and OpenClaw plugin. $get';
+    if (k.startsWith('uak_')) return 'That is a Composio user key (uak_…), which the tools API refuses. $get';
+    if (k.startsWith('cllk_')) return 'That is a ClawLink key, not a Composio key. $get';
+    return null;
+  }
+
+  /// A user id that looks like something else (a project or org id).
+  static String? userHint(String user) =>
+      RegExp(r'^(pr_|proj_|org_|ak_|ck_)').hasMatch(user.trim())
+          ? '"${user.trim()}" looks like a project or org id, not a user id. The user id is the one your Google account was connected under (Composio → Connected accounts → User ID). Leave it empty and press CHECK: HES finds it for you.'
+          : null;
+
   /// What one tool does to the world, for AUTO MODE and the always-ask rule.
   /// read = looks only; send / post / comment / like / tools = an auto-mode kind; delete / money = always asks.
   static String kindOf(String slug) {
@@ -62,6 +78,8 @@ class Composio {
   Future<Map<String, dynamic>> _get(String path, Map<String, dynamic> query) async {
     final c = await config();
     if (c.key.isEmpty) throw Exception('Connect your apps first: save a Composio API key in System → Connected apps');
+    final hint = keyHint(c.key);
+    if (hint != null) throw Exception(hint);
     final r = await client.get(Uri.parse('$api$path').replace(queryParameters: query), headers: _headers(c.key)).timeout(const Duration(seconds: 25));
     return _decode(r);
   }
@@ -116,6 +134,8 @@ class Composio {
   Future<Map<String, dynamic>> execute(String slug, Map<String, dynamic> args) async {
     final c = await config();
     if (c.key.isEmpty) throw Exception('Connect your apps first: save a Composio API key in System → Connected apps');
+    final hint = keyHint(c.key);
+    if (hint != null) throw Exception(hint);
     final r = await client
         .post(Uri.parse('$api/tools/execute/${Uri.encodeComponent(slug.trim().toUpperCase())}'),
             headers: _headers(c.key), body: jsonEncode({'user_id': c.user, 'arguments': args}))
@@ -131,13 +151,25 @@ class Composio {
     return t;
   }
 
-  /// The owner's connected accounts: toolkit slug and status.
+  /// The owner's connected accounts: toolkit slug and status. When none sit under the saved user id, HES looks at every
+  /// connected account in the project: one user id there is adopted (saved); several are named so the owner can pick.
   Future<List<({String toolkit, String status, String id})>> accounts() async {
     final c = await config();
-    final j = await _get('/connected_accounts', {'user_ids': c.user, 'limit': '50'});
-    return [
-      for (final m in ((j['items'] as List?) ?? const []).whereType<Map>())
-        (toolkit: '${(m['toolkit'] is Map ? m['toolkit']['slug'] : null) ?? '?'}', status: '${m['status'] ?? '?'}', id: '${m['id'] ?? ''}'),
-    ];
+    List<({String toolkit, String status, String id})> read(Map<String, dynamic> j) => [
+          for (final m in ((j['items'] as List?) ?? const []).whereType<Map>())
+            (toolkit: '${(m['toolkit'] is Map ? m['toolkit']['slug'] : null) ?? '?'}', status: '${m['status'] ?? '?'}', id: '${m['id'] ?? ''}'),
+        ];
+    final mine = read(await _get('/connected_accounts', {'user_ids': c.user, 'limit': '50'}));
+    if (mine.isNotEmpty) return mine;
+    final all = await _get('/connected_accounts', {'limit': '50'});
+    final users = {
+      for (final m in ((all['items'] as List?) ?? const []).whereType<Map>()) '${m['user_id'] ?? m['entity_id'] ?? m['userId'] ?? ''}'.trim(),
+    }..remove('');
+    if (users.length == 1) {
+      await _secure.write(key: _kUser, value: users.single);
+      return read(all);
+    }
+    if (users.length > 1) throw Exception('No apps are connected under user id "${c.user}". This project has accounts under: ${users.join(', ')}. Put the right one in the user id field.');
+    throw Exception('${userHint(c.user) ?? 'No apps are connected yet.'} Connect Google (and the others) in the Composio dashboard → Connected accounts, then press CHECK.');
   }
 }

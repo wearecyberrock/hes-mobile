@@ -108,6 +108,41 @@ void main() {
     await expectLater(Composio.instance.search('x'), throwsA(predicate((e) => '$e'.contains('refused the API key'))));
   });
 
+  test('a consumer (ck_) or ClawLink key is named before any call; a project id is not a user id', () async {
+    var calls = 0;
+    Composio.client = MockClient((r) async {
+      calls++;
+      return http.Response('{}', 200);
+    });
+    secure['hes_composio_key'] = 'ck_abc';
+    await expectLater(Composio.instance.search('x'), throwsA(predicate((e) => '$e'.contains('consumer key') && '$e'.contains('ak_'))));
+    expect(calls, 0);
+    expect(Composio.keyHint('cllk_live_x'), contains('ClawLink'));
+    expect(Composio.keyHint('ak_good'), isNull);
+    expect(Composio.userHint('pr_ajosm43ur_w5'), contains('not a user id'));
+    expect(Composio.userHint('shakir'), isNull);
+  });
+
+  test('no accounts under the saved user id: the one user id in the project is found and saved', () async {
+    Composio.client = MockClient((r) async {
+      final items = r.url.queryParameters.containsKey('user_ids')
+          ? []
+          : [
+              {'id': 'ca_1', 'user_id': 'pg-test-123', 'status': 'ACTIVE', 'toolkit': {'slug': 'gmail'}}
+            ];
+      return http.Response(jsonEncode({'items': items}), 200);
+    });
+    final list = await Composio.instance.accounts();
+    expect(list.single.toolkit, 'gmail');
+    expect(secure['hes_composio_user'], 'pg-test-123');
+  });
+
+  test('no accounts anywhere: says to connect them, and flags a project id in the user field', () async {
+    secure['hes_composio_user'] = 'pr_ajosm43ur_w5';
+    Composio.client = MockClient((r) async => http.Response(jsonEncode({'items': []}), 200));
+    await expectLater(Composio.instance.accounts(), throwsA(predicate((e) => '$e'.contains('not a user id') && '$e'.contains('Connected accounts'))));
+  });
+
   group('tool action in the controller', () {
     late HesController hes;
     late List<String> executed;

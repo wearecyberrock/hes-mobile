@@ -28,7 +28,7 @@ void main() {
     });
   });
 
-  test('a voice note asks Fish for raw 48 kHz PCM (encoded to Ogg/Opus on the phone)', () async {
+  test('a voice note asks Fish for raw 24 kHz PCM (encoded to Ogg/Opus on the phone)', () async {
     late Map body;
     late String accept;
     HesVoice.client = MockClient((r) async {
@@ -39,7 +39,7 @@ void main() {
     final pcm = await HesVoice.instance.fishSpeech('on my way', 'k', 'voice-1', 's2.1-pro', format: 'pcm');
     expect(pcm.length, 9600);
     expect(body['format'], 'pcm');
-    expect(body['sample_rate'], 48000);
+    expect(body['sample_rate'], 24000);
     expect(body.containsKey('mp3_bitrate'), isFalse);
     expect(accept, '*/*');
   });

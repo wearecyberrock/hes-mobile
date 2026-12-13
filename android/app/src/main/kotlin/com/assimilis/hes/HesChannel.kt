@@ -121,7 +121,7 @@ object HesChannel {
                     "encodeVoiceNote" -> {
                         val pcm = call.argument<String>("pcm") ?: ""
                         val out = call.argument<String>("out") ?: ""
-                        val rate = call.argument<Int>("rate") ?: 48000
+                        val rate = call.argument<Int>("rate") ?: 24000
                         Thread {
                             val err = runCatching { HesMedia.pcmToOggOpus(pcm, rate, out) }.getOrElse { it.message ?: "failed" }
                             activity.runOnUiThread { result.success(err) }
