@@ -53,6 +53,8 @@ class BrainAction {
     'achievement', // {title, desc}  marks a real-life milestone the player reported (max 3 a day)
     'voice_note', // {to, text, app?: whatsapp}  says the text in the owner's Fish voice and sends it as a voice message
     'send_media', // {to, app?: whatsapp, path? | url? | photo: true, caption?}  sends a photo, video or file (photo: the one attached to this chat)
+    'tool', // {slug, args:{...}}  runs a connected-app tool (Composio: Gmail, Calendar, Docs, Drive, Sheets, YouTube...) that changes something
+    'post', // {app: youtube|tiktok|instagram, photo?:true | url? | path?, caption?, title?}  posts media from the phone (official API via "tool" when connected, else on screen)
     'auto_mode', // {kill: true}  the kill switch; turning auto actions on is only in Settings
   };
 }

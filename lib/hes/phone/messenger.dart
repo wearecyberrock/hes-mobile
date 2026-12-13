@@ -213,16 +213,19 @@ class AppPlaybooks {
 - Like: under the video, the thumbs-up button; its label starts with "like this video" (click_text "like this video"). It is pressed when the label says "remove like".
 - Subscribe: the "Subscribe" button under the video, beside the channel name. "Subscribed" means it is already done: do not tap it again (that unsubscribes).
 - Comment: tap "Comments" under the video (scroll down once if not visible), tap "Add a comment...", type_text the comment, then click_text "Send" (or "Comment").
-- Share: "Share" under the video. Save: "Save".''',
+- Share: "Share" under the video. Save: "Save".
+- Post (a file HES shared in opens YouTube's upload screen): for a short, tap "Next"; write the caption/title in "Caption your Short" or "Create a title"; tap "Upload" (or "Upload Short"). Visibility defaults to Public; leave it unless asked.''',
     'instagram': '''INSTAGRAM (com.instagram.android):
 - Like a post: click_text "Like" (the heart under the post). It is liked when the label says "Unlike".
 - Comment: click_text "Comment", type_text, then click_text "Post".
 - Follow: the "Follow" button on the profile or post header; "Following" means done.
-- Direct message: the paper plane ("Messenger" / "Direct"), search the name, open the chat, type_text, click_text "Send".''',
+- Direct message: the paper plane ("Messenger" / "Direct"), search the name, open the chat, type_text, click_text "Send".
+- Post (a file HES shared in): Instagram asks "Feed", "Story" or "Reels" (pick "Feed" for a photo, "Reels" for a video unless told), then "Next" (maybe twice), tap "Write a caption...", type_text, then "Share".''',
     'tiktok': '''TIKTOK (com.zhiliaoapp.musically):
 - Like: the heart on the right side (click_text "Like"); double-tapping the video also likes it.
 - Comment: the speech bubble on the right ("Comment"), tap "Add comment...", type_text, then click_text "Post" or "Send".
-- Follow: the "+" under the creator's picture or "Follow" on the profile.''',
+- Follow: the "+" under the creator's picture or "Follow" on the profile.
+- Post (a file HES shared in opens TikTok's editor): tap "Next", tap the description box ("Add description..." / "Describe your post"), type_text, then "Post". Ignore "Drafts".''',
     'whatsapp': '''WHATSAPP (com.whatsapp):
 - Open a chat: tap the search icon ("Search"), type the name, tap the chat.
 - Send: tap the message box ("Message"), type_text, then click_text "Send" (the green arrow's label is "Send").

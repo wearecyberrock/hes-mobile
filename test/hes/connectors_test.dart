@@ -1,0 +1,167 @@
+// Connected apps through Composio: tool search, read-only tools for the brain, write tools under auto mode.
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:hes/hes/brain/actions.dart';
+import 'package:hes/hes/brain/brain_router.dart';
+import 'package:hes/hes/engine/engine.dart';
+import 'package:hes/hes/hes_controller.dart';
+import 'package:hes/hes/phone/auto_mode.dart';
+import 'package:hes/hes/tools/connectors.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final secure = <String, String>{};
+  final native = <MethodCall>[];
+  var allow = true;
+  setUp(() {
+    secure
+      ..clear()
+      ..['hes_composio_key'] = 'ak_test'
+      ..['hes_composio_user'] = 'shakir';
+    native.clear();
+    allow = true;
+    final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    m.setMockMethodCallHandler(const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'), (c) async {
+      final a = (c.arguments as Map?) ?? {};
+      if (c.method == 'write') secure['${a['key']}'] = '${a['value']}';
+      if (c.method == 'read') return secure['${a['key']}'];
+      return null;
+    });
+    for (final ch in ['com.privateagent/accessibility', 'com.assimilis.hes/system']) {
+      m.setMockMethodCallHandler(MethodChannel(ch), (c) async {
+        native.add(c);
+        return c.method == 'confirm' ? allow : null;
+      });
+    }
+  });
+
+  test('kinds: read, send, post, delete, money, tools', () {
+    expect(Composio.kindOf('GMAIL_FETCH_EMAILS'), 'read');
+    expect(Composio.kindOf('GOOGLECALENDAR_LIST_EVENTS'), 'read');
+    expect(Composio.kindOf('GMAIL_SEND_EMAIL'), 'send');
+    expect(Composio.kindOf('GMAIL_REPLY_TO_THREAD'), 'send');
+    expect(Composio.kindOf('GMAIL_DELETE_DRAFT'), 'delete');
+    expect(Composio.kindOf('GMAIL_MOVE_TO_TRASH'), 'delete');
+    expect(Composio.kindOf('STRIPE_CREATE_PAYMENT_INTENT'), 'money');
+    expect(Composio.kindOf('YOUTUBE_UPLOAD_VIDEO'), 'post');
+    expect(Composio.kindOf('INSTAGRAM_CREATE_MEDIA_CONTAINER'), 'post');
+    expect(Composio.kindOf('YOUTUBE_LIST_COMMENTS'), 'read');
+    expect(Composio.kindOf('GOOGLEDRIVE_UPLOAD_FILE'), 'tools'); // private storage, not a public post
+    expect(Composio.kindOf('GOOGLECALENDAR_CREATE_EVENT'), 'tools');
+    expect(Composio.kindOf('GOOGLESHEETS_BATCH_UPDATE'), 'tools');
+  });
+
+  test('search and execute speak Composio v3.1 (x-api-key, user_id, arguments)', () async {
+    final seen = <http.Request>[];
+    Composio.client = MockClient((r) async {
+      seen.add(r);
+      if (r.url.path.endsWith('/tools')) {
+        return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'slug': 'GMAIL_SEND_EMAIL',
+                  'name': 'Send email',
+                  'description': 'Sends an email',
+                  'input_parameters': {
+                    'properties': {'recipient_email': {'type': 'string'}, 'subject': {'type': 'string'}, 'body': {'type': 'string'}},
+                    'required': ['recipient_email', 'body'],
+                  }
+                }
+              ]
+            }),
+            200);
+      }
+      return http.Response(jsonEncode({'successful': true, 'data': {'id': 'm1'}, 'error': null}), 200);
+    });
+    final tools = await Composio.instance.search('send email', toolkit: 'GMAIL');
+    expect(seen.last.url.toString(), 'https://backend.composio.dev/api/v3.1/tools?query=send+email&toolkit_slug=gmail&limit=8');
+    expect(seen.last.headers['x-api-key'], 'ak_test');
+    final text = Composio.describe(tools);
+    expect(text, contains('GMAIL_SEND_EMAIL [send]'));
+    expect(text, contains('recipient_email*:string'));
+    expect(text, contains('subject:string'));
+    final r = await Composio.instance.execute('gmail_send_email', {'recipient_email': 'a@b.c', 'body': 'hi'});
+    expect(seen.last.url.path, '/api/v3.1/tools/execute/GMAIL_SEND_EMAIL');
+    expect(jsonDecode(seen.last.body), {'user_id': 'shakir', 'arguments': {'recipient_email': 'a@b.c', 'body': 'hi'}});
+    expect(r['successful'], isTrue);
+  });
+
+  test('the brain can search tools and read a read-only tool; it cannot run a sending tool as a read', () async {
+    Composio.client = MockClient((r) async => r.url.path.endsWith('/tools')
+        ? http.Response(jsonEncode({'items': []}), 200)
+        : http.Response(jsonEncode({'successful': true, 'data': {'events': ['Gym 6am']}}), 200));
+    final e = HesEngine(HesEngine.newPlayer());
+    expect(await HesBrain.readAsync(e, const BrainAction('read', {'what': 'tools', 'query': 'calendar'})), contains('No tools found'));
+    expect(await HesBrain.readAsync(e, const BrainAction('read', {'what': 'tool', 'slug': 'GOOGLECALENDAR_LIST_EVENTS'})), contains('Gym 6am'));
+    expect(await HesBrain.readAsync(e, const BrainAction('read', {'what': 'tool', 'slug': 'GMAIL_SEND_EMAIL'})), contains('use the "tool" action'));
+    expect(HesBrain.systemPrompt(e), contains('"what":"tools"'));
+  });
+
+  test('a bad key says so', () async {
+    Composio.client = MockClient((r) async => http.Response(jsonEncode({'error': {'message': 'Invalid API key'}}), 401));
+    await expectLater(Composio.instance.search('x'), throwsA(predicate((e) => '$e'.contains('refused the API key'))));
+  });
+
+  group('tool action in the controller', () {
+    late HesController hes;
+    late List<String> executed;
+    setUp(() {
+      Get.testMode = true;
+      executed = [];
+      Composio.client = MockClient((r) async {
+        executed.add(r.url.pathSegments.last);
+        return http.Response(jsonEncode({'successful': true, 'data': {}}), 200);
+      });
+      hes = HesController();
+      hes.state = HesEngine.newPlayer(name: 'Shakir');
+      Get.put(hes);
+    });
+    tearDown(Get.reset);
+
+    test('send with auto off: the Allow card asks; denied = not sent, and logged', () async {
+      allow = false;
+      final r = await hes.run(const BrainAction('tool', {'slug': 'GMAIL_SEND_EMAIL', 'args': {'body': 'hi'}}));
+      expect(r, contains('did not allow'));
+      expect(executed, isEmpty);
+      expect(native.where((c) => c.method == 'confirm').single.arguments['kinds'], ['send']);
+      expect(AutoMode(hes.state.ext).log.single['auto'], isFalse);
+    });
+
+    test('send with auto on: runs without a card, logged as auto', () async {
+      AutoMode(hes.state.ext).setOn('send', true);
+      final r = await hes.run(const BrainAction('tool', {'slug': 'GMAIL_SEND_EMAIL', 'args': {'body': 'hi'}}));
+      expect(r, contains('Done'));
+      expect(executed, ['GMAIL_SEND_EMAIL']);
+      expect(native.where((c) => c.method == 'confirm'), isEmpty);
+      expect(AutoMode(hes.state.ext).log.single['auto'], isTrue);
+    });
+
+    test('delete always asks, even with every toggle on', () async {
+      for (final k in AutoMode.kinds) {
+        AutoMode(hes.state.ext).setOn(k, true);
+      }
+      allow = false;
+      expect(await hes.run(const BrainAction('tool', {'slug': 'GMAIL_DELETE_MESSAGE', 'args': {}})), contains('Not done'));
+      expect(executed, isEmpty);
+      expect(native.single.arguments['kinds'], ['delete']);
+      allow = true;
+      expect(await hes.run(const BrainAction('tool', {'slug': 'GMAIL_DELETE_MESSAGE', 'args': {}})), contains('Done'));
+    });
+
+    test('read-only tools need no approval', () async {
+      expect(await hes.run(const BrainAction('tool', {'slug': 'GMAIL_FETCH_EMAILS'})), contains('Done'));
+      expect(native.where((c) => c.method == 'confirm'), isEmpty);
+    });
+
+    test('post needs a supported app and a file', () async {
+      expect(await hes.run(const BrainAction('post', {'app': 'myspace'})), contains('Post where'));
+      expect(await hes.run(const BrainAction('post', {'app': 'tiktok'})), contains('Attach the photo or video'));
+    });
+  });
+}
