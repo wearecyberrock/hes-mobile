@@ -21,16 +21,93 @@ import android.widget.TextView
  * can skip it. A risky action (send, pay, buy, delete, transfer, ... or anything inside a banking or
  * payment app) shows an Allow / Deny card drawn by the service itself (TYPE_ACCESSIBILITY_OVERLAY).
  * Nothing happens until the person taps Allow. Deny, or no answer within 60 s, refuses the action.
+ *
+ * AUTO MODE (owner's per-action opt-ins in HES): before HES runs one action of a kind the owner turned on
+ * (send, comment, like, post, tools), Dart asks for a [grant]: that kind only, a few taps, a few minutes,
+ * inside the target app. Taps of that kind then pass without the card. Money and delete taps are never
+ * covered, not even by full allow, and the kill switch ([setKilled]) drops every grant and full allow.
  */
 object SafetyGate {
 
-    private val riskyWords = listOf(
-        "send", "pay", "payment", "buy", "purchase", "order", "checkout", "check out", "place order",
-        "transfer", "withdraw", "deposit", "donate", "subscribe", "confirm", "approve", "authorize",
-        "authorise", "delete", "remove", "erase", "wipe", "reset", "uninstall", "clear data",
-        "post", "publish", "share", "tweet", "reply all", "forward", "call", "submit", "sign out",
-        "log out", "factory", "format", "empty trash", "unsubscribe", "accept"
+    private val moneyWords = listOf(
+        "pay", "payment", "buy", "purchase", "order", "checkout", "check out", "place order",
+        "transfer", "withdraw", "deposit", "donate"
     )
+    private val deleteWords = listOf(
+        "delete", "remove", "erase", "wipe", "reset", "uninstall", "clear data", "factory", "format", "empty trash"
+    )
+    /** What kind of action a risky word is, for auto-mode grants. */
+    private val kindWords = mapOf(
+        "send" to listOf("send", "reply all", "forward"),
+        "post" to listOf("post", "publish", "share", "tweet"),
+        "like" to listOf("subscribe"),
+        "call" to listOf("call"),
+        "account" to listOf("sign out", "log out", "unsubscribe", "accept", "authorize", "authorise", "approve"),
+        "tools" to listOf("confirm", "submit")
+    )
+
+    private val riskyWords = moneyWords + deleteWords + kindWords.values.flatten()
+
+    private fun hits(text: String, w: String) = Regex("(^|[^a-z])" + Regex.escape(w) + "([^a-z]|$)").containsMatchIn(text)
+
+    /** The kinds a tap on [label] in [packageName] belongs to: money, delete, send, comment, post, like, call, account, tools. */
+    fun kindsOf(label: String?, packageName: String?): Set<String> {
+        val out = mutableSetOf<String>()
+        val pkg = packageName?.lowercase().orEmpty()
+        if (pkg.isNotEmpty() && pkg != "com.assimilis.hes" && moneyPackages.any { pkg.contains(it) }) out.add("money")
+        val text = label?.lowercase()?.trim().orEmpty()
+        if (text.isEmpty()) return out
+        if (moneyWords.any { hits(text, it) }) out.add("money")
+        if (deleteWords.any { hits(text, it) }) out.add("delete")
+        for ((kind, words) in kindWords) if (words.any { hits(text, it) }) out.add(kind)
+        // A comment box's button says Post or Send.
+        if ("post" in out || "send" in out) out.add("comment")
+        return out
+    }
+
+    private class Grant(val kinds: Set<String>, val until: Long, var taps: Int, val packages: List<String>)
+    private val grants = mutableListOf<Grant>()
+
+    /** Lets [taps] taps of [kinds] pass for [seconds] (inside [packages] if any). Ignored while killed. */
+    fun grant(context: android.content.Context, kinds: Collection<String>, seconds: Int, taps: Int, packages: List<String>) {
+        if (isKilled(context)) return
+        val safe = kinds.filter { it != "money" && it != "delete" }.toSet()
+        if (safe.isEmpty()) return
+        synchronized(grants) {
+            grants.add(Grant(safe, android.os.SystemClock.elapsedRealtime() + seconds.coerceIn(5, 900) * 1000L, taps.coerceIn(1, 40), packages))
+        }
+    }
+
+    fun revokeAll() = synchronized(grants) { grants.clear() }
+
+    private fun useGrant(kinds: Set<String>, pkg: String?): Boolean {
+        if (kinds.isEmpty() || "money" in kinds || "delete" in kinds) return false
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(grants) {
+            grants.removeAll { it.until < now || it.taps <= 0 }
+            val g = grants.firstOrNull { gr ->
+                gr.kinds.any { it in kinds } && (gr.packages.isEmpty() || (pkg != null && gr.packages.any { p -> pkg == p || pkg.startsWith("$p.") }))
+            } ?: return false
+            g.taps--
+            return true
+        }
+    }
+
+    private const val KEY_KILLED = "auto_killed"
+
+    fun isKilled(context: android.content.Context): Boolean =
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getBoolean(KEY_KILLED, false)
+
+    fun setKilled(context: android.content.Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putBoolean(KEY_KILLED, on).apply()
+        if (on) revokeAll()
+    }
+
+    /** Whether a tap of [kinds] in [pkg] may go ahead without the card right now. Money and delete: never. */
+    fun passes(context: android.content.Context, kinds: Set<String>, pkg: String?): Boolean {
+        if ("money" in kinds || "delete" in kinds || isKilled(context)) return false
+        return isFullAllow(context) || useGrant(kinds, pkg)
+    }
 
     /** Package-name fragments of banking, payment, wallet and trading apps. */
     private val moneyPackages = listOf(
@@ -60,12 +137,13 @@ object SafetyGate {
         }
         val text = label?.lowercase()?.trim().orEmpty()
         if (text.isEmpty()) return null
-        val hit = riskyWords.firstOrNull { w -> Regex("(^|[^a-z])" + Regex.escape(w) + "([^a-z]|$)").containsMatchIn(text) }
+        val hit = riskyWords.firstOrNull { w -> hits(text, w) }
         return hit?.let { "The button or field says \"${label!!.take(60)}\"." }
     }
 
     /**
      * Run [action] only after the person allows it. [onDenied] runs if they deny or don't answer.
+     * [kinds] / [pkg] let an auto-mode grant (or full allow) skip the card; money and delete never skip it.
      * Must be called on the main thread.
      */
     fun confirm(
@@ -73,9 +151,12 @@ object SafetyGate {
         what: String,
         why: String,
         action: () -> Unit,
-        onDenied: () -> Unit
+        onDenied: () -> Unit,
+        kinds: Set<String> = emptySet(),
+        pkg: String? = null
     ) {
-        if (isFullAllow(service)) { action(); return }
+        if (passes(service, kinds, pkg)) { action(); return }
+        if (kinds.isEmpty() && !isKilled(service) && isFullAllow(service)) { action(); return }
         dismiss(service)
         val wm = service.getSystemService(android.content.Context.WINDOW_SERVICE) as WindowManager
         var answered = false

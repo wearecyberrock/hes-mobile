@@ -4,7 +4,9 @@ import 'package:get/get.dart';
 import 'package:hes/hes/engine/engine.dart';
 import 'package:hes/hes/engine/models.dart';
 import 'package:hes/hes/hes_controller.dart';
+import 'package:hes/hes/phone/auto_mode.dart';
 import 'package:hes/hes/ui/addon_view.dart';
+import 'package:hes/hes/ui/auto_view.dart';
 import 'package:hes/hes/ui/guard_view.dart';
 import 'package:hes/hes/ui/hes_ui.dart';
 import 'package:hes/hes/ui/launcher_view.dart';
@@ -57,6 +59,20 @@ void main() {
   testWidgets('Skills', (t) => show(t, const SkillsView(), scaffold: false));
   testWidgets('Addons', (t) => show(t, const AddonsView(), scaffold: false));
   testWidgets('Settings', (t) => show(t, const SettingsView(), scaffold: false));
+  testWidgets('Auto mode with a log', (t) {
+    final am = AutoMode(hes.state.ext)..setOn('like', true);
+    am.record('like', now: DateTime.now().millisecondsSinceEpoch, auto: true, app: 'instagram', target: 'like @agentsar', result: 'Liked.');
+    am.record('send', now: DateTime.now().millisecondsSinceEpoch, auto: false, app: 'whatsapp', target: 'Mom', text: 'On my way', result: 'could not press Send', ok: false);
+    return show(t, const AutoModeView(), scaffold: false);
+  });
+  testWidgets('Auto mode, kill switch on', (t) {
+    AutoMode(hes.state.ext).killed = true;
+    return show(t, const AutoModeView(), scaffold: false);
+  });
+  testWidgets('Achievements', (t) {
+    HesEngine(hes.state).logActivity('did 40 push-ups', StatId.STR);
+    return show(t, const AchievementsView(), scaffold: false);
+  });
   testWidgets('Sync', (t) => show(t, const SyncView(), scaffold: false));
   testWidgets('Onboarding', (t) => show(t, const OnboardingView(), scaffold: false));
   testWidgets('Home screen (classic)', (t) async {

@@ -452,6 +452,14 @@ class Profile {
   String activeTitle;
   List<MaxPath> paths;
   bool onboarded;
+  /// Earned milestones, oldest first: {id, title, desc, at, source}. See `Progression`.
+  List<Map<String, dynamic>> achievements;
+  /// The class evolves with the stats until the player (or the Core, on the player's request) names one.
+  bool classAuto;
+  /// The player chose the title to wear: newly earned titles are added but not worn.
+  bool titlePinned;
+  /// Who the player is, in their own words (work, goals, life): what the Core reads to pick a class or title.
+  String bio;
   Profile({
     this.name = 'Player',
     this.mainClass = 'Unawakened',
@@ -460,8 +468,16 @@ class Profile {
     this.activeTitle = '',
     List<MaxPath>? paths,
     this.onboarded = false,
+    List<Map<String, dynamic>>? achievements,
+    this.classAuto = true,
+    this.titlePinned = false,
+    this.bio = '',
   })  : titles = titles ?? [],
-        paths = paths ?? [];
+        paths = paths ?? [],
+        achievements = achievements ?? [];
+
+  /// A placeholder class the System may replace as the stats grow.
+  static bool genericClass(String c) => const {'', 'unawakened', 'awakened', 'player'}.contains(c.trim().toLowerCase());
 
   Map<String, dynamic> toJson() => {
         'name': name,
@@ -471,6 +487,10 @@ class Profile {
         'activeTitle': activeTitle,
         'paths': paths.map((p) => p.name).toList(),
         'onboarded': onboarded,
+        'achievements': achievements,
+        'classAuto': classAuto,
+        'titlePinned': titlePinned,
+        if (bio.isNotEmpty) 'bio': bio,
       };
 
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
@@ -481,6 +501,10 @@ class Profile {
         activeTitle: '${j['activeTitle'] ?? ''}',
         paths: ((j['paths'] as List?) ?? const []).map(maxPathFrom).whereType<MaxPath>().toList(),
         onboarded: j['onboarded'] == true,
+        achievements: ((j['achievements'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList(),
+        classAuto: j['classAuto'] is bool ? j['classAuto'] as bool : genericClass('${j['mainClass'] ?? ''}'),
+        titlePinned: j['titlePinned'] == true,
+        bio: '${j['bio'] ?? ''}',
       );
 }
 

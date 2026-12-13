@@ -13,8 +13,10 @@ import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
+import '../phone/auto_mode.dart';
 import '../sync/hes_update.dart';
 import 'addon_view.dart';
+import 'auto_view.dart';
 import 'brain_view.dart';
 import 'guard_view.dart';
 import 'hes_ui.dart';
@@ -69,6 +71,8 @@ class SystemTab extends StatelessWidget {
         tile(Icons.history, 'Log', 'Everything the System recorded', () => const LogView(), f: HesFeature.analytics),
         tile(Icons.groups_outlined, 'Shadow Army', 'PrivateLM · PocketStrike · PrivateAgent', () => const HubView(), color: Hes.purple),
         tile(Icons.sensors, 'Senses', 'Steps, motion, compass, light, battery, signal, location', () => const SensesView(), color: Hes.green),
+        tile(Icons.bolt, 'Auto mode', AutoMode(hes.state.ext).killed ? 'KILL SWITCH ON · everything asks first' : '${AutoMode.kinds.where(AutoMode(hes.state.ext).isOn).length} of ${AutoMode.kinds.length} on · send, comment, like, post, tools · action log', () => const AutoModeView(),
+            color: AutoMode(hes.state.ext).killed ? Hes.red : Hes.gold),
         tile(Icons.mark_chat_unread_outlined, 'Messages & auto-reply', 'Notification feed · HES answers WhatsApp for you', () => const AutoReplyView()),
         tile(Icons.lock_outline, 'Security', 'App locks, seals, anti-theft · confidence ${hes.ownerConfidence.value}/100', () => const SecurityView(), color: hes.ownerConfidence.value < 70 ? Hes.red : Hes.sysSoft),
         tile(Icons.verified_user_outlined, 'Permissions', 'Phone Control, usage, notifications, contacts, SMS, location', () => const PermissionsView()),
@@ -574,6 +578,7 @@ class SettingsView extends StatelessWidget {
                   selected: s.profile.activeTitle == t,
                   onSelected: (_) {
                     s.profile.activeTitle = t;
+                    s.profile.titlePinned = true;
                     hes.changed();
                   },
                 ),

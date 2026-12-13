@@ -40,17 +40,35 @@ object AgentChannel {
                 if (service == null) result.error("SERVICE_NOT_RUNNING", "Accessibility service is not running", null)
                 else block(service)
             }
-            fun gated(s: AgentAccessibilityService, what: String, why: String?, act: () -> Boolean) {
+            fun gated(s: AgentAccessibilityService, what: String, why: String?, kinds: Set<String>, act: () -> Boolean) {
                 if (why == null) { result.success(act()); return }
                 SafetyGate.confirm(
                     s, what, why,
                     action = { result.success(act()) },
-                    onDenied = { result.error("USER_DENIED", "The person denied: $what", null) }
+                    onDenied = { result.error("USER_DENIED", "The person denied: $what", null) },
+                    kinds = kinds,
+                    pkg = s.getCurrentPackage()
                 )
             }
 
             when (call.method) {
                 "ping" -> result.success(true)
+                "autoGrant" -> {
+                    SafetyGate.grant(
+                        context,
+                        call.argument<List<String>>("kinds") ?: emptyList(),
+                        call.argument<Int>("seconds") ?: 120,
+                        call.argument<Int>("taps") ?: 2,
+                        call.argument<List<String>>("packages") ?: emptyList()
+                    )
+                    result.success(true)
+                }
+                "autoRevoke" -> { SafetyGate.revokeAll(); result.success(true) }
+                "setKilled" -> {
+                    SafetyGate.setKilled(context, call.argument<Boolean>("on") == true)
+                    result.success(true)
+                }
+                "getKilled" -> result.success(SafetyGate.isKilled(context))
                 "getFullAllow" -> result.success(SafetyGate.isFullAllow(context))
                 "setFullAllow" -> {
                     SafetyGate.setFullAllow(context, call.argument<Boolean>("on") == true)
@@ -75,14 +93,20 @@ object AgentChannel {
                     context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     result.success(true)
                 }
-                "confirm" -> if (SafetyGate.isFullAllow(context)) result.success(true) else needService { s ->
-                    SafetyGate.confirm(
-                        s,
-                        call.argument<String>("what") ?: "do something",
-                        call.argument<String>("why") ?: "This action can't easily be undone.",
-                        action = { result.success(true) },
-                        onDenied = { result.error("USER_DENIED", "The person denied it", null) }
-                    )
+                "confirm" -> {
+                    val kinds = (call.argument<List<String>>("kinds") ?: emptyList()).toSet()
+                    if (kinds.isEmpty() && !SafetyGate.isKilled(context) && SafetyGate.isFullAllow(context)) result.success(true)
+                    else if (SafetyGate.passes(context, kinds, null)) result.success(true)
+                    else needService { s ->
+                        SafetyGate.confirm(
+                            s,
+                            call.argument<String>("what") ?: "do something",
+                            call.argument<String>("why") ?: "This action can't easily be undone.",
+                            action = { result.success(true) },
+                            onDenied = { result.error("USER_DENIED", "The person denied it", null) },
+                            kinds = kinds
+                        )
+                    }
                 }
                 "dumpScreen" -> needService { result.success(it.dumpScreen()) }
                 "takeScreenshot" -> needService { s ->
@@ -95,7 +119,7 @@ object AgentChannel {
                 }
                 "clickByText" -> needService { s ->
                     val text = call.argument<String>("text") ?: ""
-                    gated(s, "tap \"${text.take(60)}\"", SafetyGate.riskyReason(text, s.getCurrentPackage())) {
+                    gated(s, "tap \"${text.take(60)}\"", SafetyGate.riskyReason(text, s.getCurrentPackage()), SafetyGate.kindsOf(text, s.getCurrentPackage())) {
                         s.clickByText(text)
                     }
                 }
@@ -104,7 +128,7 @@ object AgentChannel {
                     val y = call.argument<Double>("y")?.toFloat() ?: 0f
                     val label = s.labelAt(x, y)
                     val what = if (label.isBlank()) "tap the screen at (${x.toInt()}, ${y.toInt()})" else "tap \"${label.take(60)}\""
-                    gated(s, what, SafetyGate.riskyReason(label, s.getCurrentPackage())) {
+                    gated(s, what, SafetyGate.riskyReason(label, s.getCurrentPackage()), SafetyGate.kindsOf(label, s.getCurrentPackage())) {
                         s.clickAtCoordinates(x, y)
                     }
                 }
@@ -114,13 +138,15 @@ object AgentChannel {
                     if (s.targetIsPassword(hint) && !SafetyGate.isFullAllow(context)) {
                         result.error("PASSWORD_FIELD", "Assimilis never types into password fields. Ask the person to type it.", null)
                     } else {
-                        gated(s, "type \"${text.take(60)}\"", SafetyGate.riskyReason(null, s.getCurrentPackage())) {
+                        gated(s, "type \"${text.take(60)}\"", SafetyGate.riskyReason(null, s.getCurrentPackage()), SafetyGate.kindsOf(null, s.getCurrentPackage())) {
                             s.typeText(text, hint)
                         }
                     }
                 }
                 "pressEnter" -> needService { s ->
-                    gated(s, "press Enter", s.enterRisk() ?: SafetyGate.riskyReason(null, s.getCurrentPackage())) {
+                    val enter = s.enterRisk()
+                    val enterKinds = SafetyGate.kindsOf(null, s.getCurrentPackage()) + (if (enter != null) setOf("send", "comment", "post", "tools") else emptySet())
+                    gated(s, "press Enter", enter ?: SafetyGate.riskyReason(null, s.getCurrentPackage()), enterKinds) {
                         s.pressEnter()
                     }
                 }

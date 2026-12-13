@@ -112,6 +112,12 @@ class HesMessenger {
         return sent ? 'Sent to ${c.name} on WhatsApp: "$text"' : 'WhatsApp is open on ${c.name} with the message typed, but I could not press Send (did you deny it?). Tap it to finish.';
       case 'sms':
         final c = await resolve(to);
+        if (!send) {
+          try {
+            await AndroidIntent(action: 'action_sendto', data: 'smsto:${c.number}', arguments: {'sms_body': text}).launch();
+          } catch (_) {}
+          return 'Your messages app is open on ${c.name} with the text typed. Tap send when it looks right.';
+        }
         final err = await HesNative.sendSms(c.number, text);
         if (err == null) return 'Texted ${c.name}: "$text"';
         // No SMS permission: open the messages app with it typed and press Send there.

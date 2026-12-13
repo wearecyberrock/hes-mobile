@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 
 import '../engine/engine.dart';
 import '../engine/models.dart';
+import '../engine/progression.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
 import 'hes_ui.dart';
@@ -64,6 +65,26 @@ class StatusTab extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(child: _Mini('POWER', e.power.toStringAsFixed(0), Hes.purple)),
         ]),
+        if (s.profile.achievements.isNotEmpty) ...[
+          SysHeader('Achievements', trailing: GestureDetector(
+            onTap: () => Get.to(() => const AchievementsView()),
+            child: Text('${s.profile.achievements.length} · ALL ›', style: AssimilisBrand.label(10, color: Hes.gold)),
+          )),
+          SizedBox(
+            height: 34,
+            child: ListView(scrollDirection: Axis.horizontal, children: [
+              for (final a in Progression(e).recent.take(8))
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(border: Border.all(color: Hes.gold.withValues(alpha: 0.6)), color: Hes.gold.withValues(alpha: 0.07)),
+                    child: Text('★ ${a['title']}', style: AssimilisBrand.label(10, color: Hes.gold)),
+                  ),
+                ),
+            ]),
+          ),
+        ],
         SysHeader('Stats', trailing: s.ap > 0 ? Text('${s.ap} AP TO SPEND', style: AssimilisBrand.label(10, color: Hes.gold)) : null),
         SysPanel(
           child: Column(children: [
@@ -215,5 +236,39 @@ class _ScreenTimeState extends State<_ScreenTime> {
           ),
       ]),
     );
+  }
+}
+
+/// Every achievement, newest first, with what earned it.
+class AchievementsView extends StatelessWidget {
+  const AchievementsView({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    return HesPage(
+      title: 'Achievements',
+      body: Obx(() {
+        hes.rev.value;
+        final list = Progression(hes.e).recent;
+        final p = hes.state.profile;
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          Text('${p.mainClass}${p.subclass.isEmpty ? '' : ' · ${p.subclass}'}${p.classAuto ? '  (follows your stats)' : ''}', style: AssimilisBrand.label(11)),
+          if (p.activeTitle.isNotEmpty) Text('[${p.activeTitle}]', style: AssimilisBrand.label(11, color: Hes.gold)),
+          const SizedBox(height: 10),
+          for (final a in list)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.military_tech, color: Hes.gold),
+              title: Text('${a['title']}'),
+              subtitle: Text('${a['desc'] ?? ''} · ${_day((a['at'] as num?)?.toInt() ?? 0)}', style: AssimilisBrand.label(9)),
+            ),
+        ]);
+      }),
+    );
+  }
+
+  static String _day(int ms) {
+    final t = DateTime.fromMillisecondsSinceEpoch(ms);
+    return '${t.day}/${t.month}/${t.year}';
   }
 }

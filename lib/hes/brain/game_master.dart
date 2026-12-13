@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../engine/addons.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
+import '../engine/progression.dart';
 import '../signals/phone_signals.dart';
 import 'actions.dart';
 
@@ -37,7 +38,7 @@ class GameMaster {
   static const noticeRepeat = Duration(hours: 20);
   static const maxFacts = 60;
 
-  static const moves = {'notice', 'quest', 'stat', 'title', 'class', 'remember', 'addon', 'improve'};
+  static const moves = {'notice', 'quest', 'stat', 'title', 'class', 'remember', 'addon', 'improve', 'achievement'};
   static const addonEvery = Duration(days: 3);
   static const improveEvery = Duration(hours: 20);
 
@@ -155,7 +156,8 @@ class GameMaster {
             refuse = 'already wearing [$title]';
           } else {
             if (!s.profile.titles.contains(title)) s.profile.titles.add(title);
-            s.profile.activeTitle = title;
+            // A title the player chose stays on; the new one waits in their list.
+            if (!s.profile.titlePinned || s.profile.activeTitle.isEmpty) s.profile.activeTitle = title;
             e.event('gm', 'Title: [$title]${why.isEmpty ? '' : ' — $why'}', meta: {'move': 'title', 'title': title});
             out.notices.add(SystemNotice('SYSTEM // TITLE', 'TITLE ACQUIRED: $title', why.isEmpty ? 'The System has given you a new title.' : why, NoticeLevel.gold));
             out.done.add('Title: $title');
@@ -167,6 +169,8 @@ class GameMaster {
             refuse = 'no class given';
           } else if (_ledger('class', within: identityEvery).isNotEmpty) {
             refuse = 'the class already changed this week';
+          } else if (!s.profile.classAuto) {
+            refuse = 'the player chose their class (${s.profile.mainClass}); only they change it';
           } else if (s.profile.mainClass == main && s.profile.subclass == sub) {
             refuse = 'already $main';
           } else {
@@ -226,6 +230,16 @@ class GameMaster {
             out.improve.add({'id': '${target['id']}', 'change': change.isEmpty ? 'Fix the error so the app works.' : change, 'error': broken ?? ''});
             out.done.add('${broken != null ? 'Fixing' : 'Improving'} ${target['name']}');
           }
+        case 'achievement':
+          final pr = Progression(e);
+          final got = _ledger('achievement', today: true).isNotEmpty ? null : pr.awardCustom(a.str('title'), why.isEmpty ? a.str('desc') : why, source: 'gm');
+          if (got == null) {
+            refuse = pr.refusal ?? 'one Game Master achievement a day';
+          } else {
+            e.event('gm', 'Achievement: ${a.str('title')}', meta: {'move': 'achievement'});
+            out.notices.addAll(got);
+            out.done.add('Achievement: ${a.str('title')}');
+          }
         case 'remember':
           final fact = _cut(a.str('fact'), 200);
           if (fact.isEmpty || s.facts.contains(fact)) {
@@ -269,6 +283,7 @@ class GameMaster {
       ..writeln('Streak ${s.streak} (best ${s.bestStreak}) · momentum ${(s.momentum * 100).round()}%${e.inPenaltyZone ? ' · IN PENALTY ZONE' : ''} · paths: ${s.profile.paths.map((p) => p.label).join(', ')}')
       ..writeln('Today: dailies ${dailies.where((q) => q.completed).length}/${dailies.length} done${dailies.any((q) => !q.completed) ? ' (open: ${dailies.where((q) => !q.completed).map((q) => q.title).join('; ')})' : ''} · ${meals.calories}/${s.settings.caloriesTarget} kcal · ${meals.protein}/${s.settings.proteinTarget} g protein')
       ..writeln('Open quests: ${open.isEmpty ? 'none' : open.map((q) => '${q.title} [${q.kind.name}]').join('; ')}');
+    b.write(Progression(e).brief());
     if (s.facts.isNotEmpty) b.writeln('Known about the player: ${s.facts.reversed.take(10).join(' | ')}');
     final addons = Addons(e).brief().trim();
     if (addons.isNotEmpty) b.writeln(addons.replaceFirst(RegExp(r'\(log with[^\n]*\)'), ''));
@@ -296,7 +311,7 @@ class GameMaster {
     final used = _ledger('quest', today: true).length;
     b
       ..writeln()
-      ..writeln('LIMITS LEFT TODAY: quests ${max(0, questsPerDay - used)} · title ${_ledger('title', within: identityEvery).isEmpty ? 'yes' : 'no'} · class ${_ledger('class', within: identityEvery).isEmpty ? 'yes' : 'no'} · addon ${_ledger('addon', within: addonEvery).isEmpty ? 'yes' : 'no'} · improve ${_ledger('improve', within: improveEvery).isEmpty ? 'yes' : 'no'}');
+      ..writeln('LIMITS LEFT TODAY: quests ${max(0, questsPerDay - used)} · title ${_ledger('title', within: identityEvery).isEmpty ? 'yes' : 'no'} · class ${_ledger('class', within: identityEvery).isEmpty && s.profile.classAuto ? 'yes' : 'no'} · achievement ${_ledger('achievement', today: true).isEmpty ? 'yes' : 'no'} · addon ${_ledger('addon', within: addonEvery).isEmpty ? 'yes' : 'no'} · improve ${_ledger('improve', within: improveEvery).isEmpty ? 'yes' : 'no'}');
     return b.toString();
   }
 
