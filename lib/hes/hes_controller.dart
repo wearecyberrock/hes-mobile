@@ -21,6 +21,8 @@ import '../phone_agent/services/screen_automation_service.dart';
 import '../phone_agent/services/screen_eyes.dart';
 import '../phone_agent/services/shizuku_service.dart';
 import '../phone_agent/services/task_executor.dart';
+import '../hub/shadow_brain.dart';
+import '../hub/shadow_runners.dart';
 import 'brain/actions.dart';
 import 'brain/brain_router.dart';
 import 'brain/game_master.dart';
@@ -28,6 +30,7 @@ import 'brain/skills.dart';
 import 'brain/token_meter.dart';
 import 'chat/chat_sessions.dart';
 import 'engine/addon_builder.dart';
+import 'engine/addon_live.dart';
 import 'engine/addons.dart';
 import 'engine/engine.dart';
 import 'engine/models.dart';
@@ -134,7 +137,10 @@ class HesController extends GetxService with WidgetsBindingObserver {
     ever(chat, (_) => _chatChanged());
     unawaited(TokenMeter.instance.load());
     // Phone tasks (the screen agent) think with whatever brain HES has: no separate API key needed.
-    AiService.sharedBrain = (sys, msgs) async => (await HesBrain.instance.complete(sys, msgs, maxTokens: 800)).text;
+    // The shadow agents (PrivateLM, PocketStrike, PrivateAgent) think with this same brain unless set to their own.
+    ShadowBrain.core = (sys, msgs) async => (await HesBrain.instance.complete(sys, msgs, maxTokens: 1500)).text;
+    ShadowBrain.runner = _runShadow;
+    unawaited(ShadowBrain.load());
     ScreenEyes.vision = (sys, prompt, image) => HesBrain.instance.see(sys, prompt, image);
     HesBrain.liveRead = _liveRead;
     WidgetsBinding.instance.addObserver(this);
@@ -919,6 +925,16 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'phone_task':
         final goal = a.str('goal');
         return guarded('tools', app: 'phone', target: goal, run: (_) => _phoneTask(goal));
+      case 'watch':
+        if (a.args['stop'] == true) return unwatch();
+        return watch(a.str('addon', a.str('name')), play: a.args['play'] == true);
+      case 'addon_act':
+        return addonAct(a.str('addon', a.str('name')), a.args['action']);
+      case 'delegate':
+        final task = a.str('task', a.str('goal'));
+        if (task.trim().isEmpty) return 'Nothing to hand over.';
+        final d = await ShadowBrain.delegate(task, to: a.str('to'), from: 'core');
+        return '${d.agent.name}${d.ok ? '' : ' could not do it'}: ${d.result}';
       case 'youtube':
         try {
           videos?.addAll(await SearchTools.youtube(a.str('query')));
@@ -1280,6 +1296,89 @@ class HesController extends GetxService with WidgetsBindingObserver {
     Future<String> go() => _phoneTask('$goal$start Stop as soon as it is done.', hints: AppPlaybooks.forGoal('$app $verb'));
     if (kind.isEmpty) return go(); // open / search: looking, not acting
     return guarded(kind, app: app, target: target.isEmpty ? verb : '$verb $target', text: text, packages: packagesFor(app), run: (_) => go());
+  }
+
+  // ── Watching add-ons live ──────────────────────────────────────
+
+  AddonWatcher? _watcher;
+  /// The add-on HES is watching ('' = none), for the chat bar.
+  final watching = ''.obs;
+
+  Map<String, dynamic>? _addonFor(String name) {
+    if (name.trim().isNotEmpty) return Addons(e).find(name);
+    final id = AddonLive.instance.current;
+    return id == null ? null : state.addons.where((x) => '${x['id'] ?? x['name']}' == id).firstOrNull;
+  }
+
+  /// "Watch me": comment live (chat + voice) on the player's moves in an add-on, until told to stop or it closes.
+  /// Add-ons forged before the live bridge are upgraded once, automatically; until then HES follows saves and taps.
+  String watch(String name, {bool play = false}) {
+    final addon = _addonFor(name);
+    if (addon == null) {
+      return name.trim().isEmpty ? 'Open the add-on first, then say "watch me".' : 'I have no add-on called "$name". ${HesBrain.addonList(e)}';
+    }
+    final id = '${addon['id'] ?? addon['name']}';
+    _watcher?.stop();
+    _watcher = AddonWatcher(id, (batch) => _commentOn(id, batch, play), onStop: () {
+      if (watching.value == '${addon['name']}') watching.value = '';
+    })
+      ..start();
+    watching.value = '${addon['name']}';
+    var note = '';
+    final html = '${addon['html'] ?? ''}';
+    if (html.isNotEmpty && !html.contains('hesState(') && !building.containsKey(addon['name'])) {
+      startEdit(addon, AddonBuilder.liveUpgrade);
+      note = ' It is an older add-on, so I am wiring it into the live bridge now (it reloads when done, your game is saved). Until then I follow its saves and taps.';
+    }
+    final open = AddonLive.instance.isOpen(id) ? '' : ' Open it and start.';
+    return 'Watching ${addon['name']}${play ? ' and playing too' : ''}. I will talk as you go; say "stop watching" to stop.$open$note';
+  }
+
+  String unwatch() {
+    final was = watching.value;
+    _watcher?.stop();
+    _watcher = null;
+    watching.value = '';
+    return was.isEmpty ? 'I was not watching anything.' : 'Stopped watching $was.';
+  }
+
+  Future<void> _commentOn(String id, List<AddonEvent> batch, bool play) async {
+    final addon = state.addons.where((x) => '${x['id'] ?? x['name']}' == id).firstOrNull;
+    if (addon == null) return;
+    final live = AddonLive.instance;
+    final canAct = play && live.acceptsActions(id);
+    final out = await HesBrain.instance.complete(AddonCommentary.system(play: canAct), [
+      {'role': 'user', 'content': AddonCommentary.prompt('${addon['name']}', '${addon['description'] ?? ''}', live.describe(id), batch)},
+    ], maxTokens: 300);
+    final c = AddonCommentary.parse(out.text);
+    if (_watcher == null) return; // stopped while thinking
+    if (c.say.isNotEmpty) {
+      chat.add(ChatLine(false, c.say, source: 'watching'));
+      unawaited(HesVoice.instance.say(c.say));
+    }
+    if (canAct && c.action != null) {
+      final r = await live.act(id, c.action!);
+      if (!r.startsWith('ok')) chat.add(ChatLine(false, '${addon['name']}: $r', source: 'system'));
+    }
+  }
+
+  /// Act inside an open add-on through its live bridge (e.g. make a chess move).
+  Future<String> addonAct(String name, Object? action) async {
+    final addon = _addonFor(name);
+    if (addon == null) return 'Which add-on? Open it first.';
+    if (action is! Map) return 'No action to send.';
+    final r = await AddonLive.instance.act('${addon['id'] ?? addon['name']}', action.cast<String, dynamic>());
+    return '${addon['name']}: $r';
+  }
+
+  /// Runs work handed to a shadow agent (from HES or from another agent). Phone-screen work goes through the same
+  /// auto-mode gate as a phone task, so a hand-off can never skip the owner's Allow.
+  Future<String> _runShadow(ShadowAgent to, String task, String from) async {
+    if (to.id == ShadowBrain.privateAgent.id) {
+      return guarded('tools', app: 'phone', target: task, run: (_) => _phoneTask(task));
+    }
+    if (to.id == ShadowBrain.pocketStrike.id) return ShadowRunners.pocketStrike(task, from: from);
+    return ShadowRunners.privateLM(task);
   }
 
   Future<String> _phoneTask(String goal, {String hints = ''}) async {

@@ -232,6 +232,14 @@ class ChatView extends GetView<ChatController> {
     String pretty(String n) => n.replaceAll(
         RegExp(r'\.(gguf|litertlm|task|bin)$', caseSensitive: false), '');
 
+    if (settings.inferenceMode.value == 'core') {
+      return (
+        name: 'HES core brain',
+        meta: 'Same as HES core',
+        dot: green,
+        canUnload: false,
+      );
+    }
     if (settings.inferenceMode.value != 'local') {
       final m = settings.selectedCloudModelName;
       return (

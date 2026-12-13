@@ -1,3 +1,4 @@
+import '../../hub/shadow_brain.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -179,6 +180,15 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     });
   }
 
+  /// "Same as HES core": finish onboarding with no key; PrivateAgent thinks with the HES brain.
+  Future<void> _useCore() async {
+    await ShadowBrain.setSource(ShadowBrain.privateAgent.id, ShadowSource.core);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('onboarding_completed', true);
+    if (!mounted) return;
+    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const HomeScreen()));
+  }
+
   Future<void> _testAndSave() async {
     setState(() {
       _isValidating = true;
@@ -217,6 +227,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           baseUrl: baseUrl,
           model: model,
         );
+        // Picking a provider here means "use my own model" (switch back any time on the Shadow Army screen).
+        await ShadowBrain.setSource(ShadowBrain.privateAgent.id, ShadowSource.own);
         final prefs = await SharedPreferences.getInstance();
         await prefs.setBool('onboarding_completed', true);
 
@@ -1105,7 +1117,23 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569),
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
+          // HES: the default. No key, no model: think with the brain HES already uses.
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: const ValueKey('use_hes_core'),
+              icon: const Icon(Icons.hub_outlined),
+              label: const Text('Same as HES core (no key needed)'),
+              onPressed: _useCore,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Or give PrivateAgent its own model:',
+            style: TextStyle(fontSize: 12, color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569)),
+          ),
+          const SizedBox(height: 12),
 
           // Providers Grid/List
           SizedBox(

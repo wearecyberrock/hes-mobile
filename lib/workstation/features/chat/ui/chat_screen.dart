@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:hes/hub/shadow_brain.dart';
 import 'dart:convert';
 import 'dart:math';
 
@@ -113,7 +114,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final configs = ref.watch(providerConfigsProvider).valueOrNull ?? const [];
     final localStore = ref.watch(localModelStoreProvider);
     final activeLocal = localStore.activeModel;
-    final hasProvider = configs.isNotEmpty;
+    final hasProvider = configs.isNotEmpty || ShadowBrain.usesCore(ShadowBrain.pocketStrike.id);
     final inputEnabled = hasProvider || chatState.demoMode || chatState.localMode;
 
     // Follow streaming text live

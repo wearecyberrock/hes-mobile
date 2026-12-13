@@ -1,3 +1,4 @@
+import '../hub/shadow_brain.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -140,9 +141,12 @@ class SettingsController extends GetxController {
   void _loadSettings() {
     final savedTheme = _hive.getSetting<String>('theme_mode');
     themeMode.value = _themeModeFromString(savedTheme);
+    // 'core' = "Same as HES core" (the default on a fresh install): PrivateLM thinks with HES's brain, no model needed.
     inferenceMode.value = _hive.getSetting(AppConstants.keyInferenceMode,
-            defaultValue: 'local') ??
-        'local';
+            defaultValue: 'core') ??
+        'core';
+    unawaited(ShadowBrain.setSource(ShadowBrain.privateLM.id,
+        inferenceMode.value == 'core' ? ShadowSource.core : ShadowSource.own));
     cloudProvider.value = _hive.getSetting(AppConstants.keyCloudProvider,
             defaultValue: 'openrouter') ??
         'openrouter';
@@ -343,6 +347,7 @@ class SettingsController extends GetxController {
   Future<void> setInferenceMode(String mode) async {
     inferenceMode.value = mode;
     await _hive.setSetting(AppConstants.keyInferenceMode, mode);
+    await ShadowBrain.setSource(ShadowBrain.privateLM.id, mode == 'core' ? ShadowSource.core : ShadowSource.own);
   }
 
   Future<void> setCloudProvider(String provider) async {

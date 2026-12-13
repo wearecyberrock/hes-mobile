@@ -1,4 +1,5 @@
 import '../engine/models.dart';
+import '../../hub/shadow_brain.dart';
 
 /// One thing the System should do. The instant parser and every AI brain (Assimilis, ChatGPT, API key,
 /// local GGUF) produce the same JSON shape, so one executor runs them all:
@@ -33,6 +34,9 @@ class BrainAction {
     'open_app', // {app}
     'close_app', // {app}
     'phone_task', // {goal}  hands a multi-step job to the phone agent
+    'delegate', // {to: privatelm|pocketstrike|privateagent|auto, task, why?}  hands work to the shadow agent best at it
+    'watch', // {addon?, play?, stop?}  live commentary on an add-on the player is using (voice + chat)
+    'addon_act', // {addon?, action:{...}}  act inside an open add-on through its live bridge
     'youtube', // {query}
     'web_search', // {query}
     'remember', // {fact}
@@ -246,6 +250,24 @@ class InstantParser {
       final to = _words(raw, vn.group(1)!.replaceFirst(RegExp(r'^to '), ''));
       final text = raw.substring(l.lastIndexOf(vn.group(2)!)).trim();
       return r('Recording a voice note for $to in your voice.', [BrainAction('voice_note', {'to': to, 'text': text, 'app': 'whatsapp'})]);
+    }
+
+    // Live add-on watching: "watch me", "talk while I play chess", "play against me", "stop watching"
+    if (RegExp(r'^(?:hes,? )?(?:stop watching|stop commenting|stop (?:the )?commentary|stop talking while i play|you can stop watching)[.!]*$').hasMatch(l)) {
+      return r('Stopped watching.', [BrainAction('watch', {'stop': true})]);
+    }
+    final wm = RegExp(r'^(?:hes,? )?(?:watch me(?: play| use)?|talk (?:to me )?while i (?:play|use)|commentate(?: on)?(?: me)?(?: playing)?|play (?:against|with) me(?: in| at)?)(?: (?:my |the |some )?(.+?))?(?: (?:and|while) .*)?[.!]*$').firstMatch(l);
+    if (wm != null) {
+      final what = (wm.group(1) ?? '').replaceFirst(RegExp(r'^(?:it|this|now|please)$'), '');
+      return r('Watching.', [BrainAction('watch', {'addon': what.isEmpty ? '' : _words(raw, what), 'play': l.contains('play against') || l.contains('play with')})]);
+    }
+
+    // Delegation: "ask PocketStrike to summarize this pdf", "have PrivateAgent turn on wifi"
+    final dg = RegExp(r'^(?:ask|tell|have|let|get) (pocket ?strike|private ?lm|private ?agent) (?:to )?(.+)$').firstMatch(l);
+    if (dg != null) {
+      final to = dg.group(1)!.replaceAll(' ', '');
+      final task = raw.substring(l.indexOf(dg.group(2)!)).trim();
+      return r('Handing that to ${ShadowBrain.byId(to)?.name ?? to}.', [BrainAction('delegate', {'to': to, 'task': task})]);
     }
 
     // Profile: "change my class to Shadow Monarch", "set my title to Iron Will", "call me Shak", "class auto"

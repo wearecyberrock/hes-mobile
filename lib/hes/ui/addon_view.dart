@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'dart:io';
@@ -11,6 +12,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../engine/addon_builder.dart';
+import '../engine/addon_live.dart';
 import '../engine/addons.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
@@ -654,6 +656,16 @@ class AddonScreen extends StatefulWidget {
       'function hesSpeak(t){__hesPost({speak:String(t==null?"":t)})}'
       'function hesVibrate(ms){__hesPost({vibrate:ms||40})}'
       'function hesFullscreen(){__hesPost({fullscreen:1})}'
+      // The live bridge: what the agent sees and how it acts. Taps are reported for every add-on, old ones too.
+      'function hesState(s){__hesPost({live:1,state:s||{}})}'
+      'function hesEvent(t,d){__hesPost({live:1,event:String(t||"event"),data:d===undefined?null:d})}'
+      'function hesOnAction(f){window.__hesActor=f;__hesPost({live:1,acceptsActions:typeof f==="function"})}'
+      'function __hesAction(id,a){try{var r=window.__hesActor?window.__hesActor(a):"no action handler";'
+      'Promise.resolve(r).then(function(v){__hesPost({actionResult:id,value:String(v==null?"ok":v)})},function(e){__hesPost({actionResult:id,value:"error: "+e})})}'
+      'catch(e){__hesPost({actionResult:id,value:"error: "+e})}}'
+      'document.addEventListener("click",function(e){try{var t=e.target,s="";for(var i=0;t&&i<3&&!s;i++,t=t.parentElement){'
+      's=(t.id?"#"+t.id+" ":"")+((t.getAttribute&&(t.getAttribute("data-sq")||t.getAttribute("aria-label")))||"")+" "+String(t.innerText||"").trim().slice(0,30);s=s.trim()}'
+      '__hesPost({live:1,tap:s||(e.target&&e.target.tagName)||"screen"})}catch(_){}},true);'
       'function __hesReply(id,t){var c=__hesCb[id];delete __hesCb[id];if(typeof c==="function")c(t)}'
       'window.addEventListener("error",function(e){HESAddon.postMessage(JSON.stringify({error:String(e.message)+(e.lineno?" (line "+e.lineno+")":"")}))});'
       'window.addEventListener("unhandledrejection",function(e){HESAddon.postMessage(JSON.stringify({error:"Promise: "+String(e.reason)}))});'
@@ -702,6 +714,7 @@ class _AddonScreenState extends State<AddonScreen> {
         ..setBackgroundColor(const Color(0xFF0B0D12))
         ..setNavigationDelegate(NavigationDelegate(onNavigationRequest: (r) => r.url == 'about:blank' ? NavigationDecision.navigate : NavigationDecision.prevent))
         ..addJavaScriptChannel('HESAddon', onMessageReceived: _message);
+      AddonLive.instance.opened(_id, _name, _act);
       _load();
     } catch (_) {
       _web = null;
@@ -725,6 +738,29 @@ class _AddonScreenState extends State<AddonScreen> {
 
   void _reply(int id, Object? value) => _web?.runJavaScript('__hesReply($id,${AddonScreen.safeJson(value)})');
 
+  String get _id => '${widget.addon['id'] ?? widget.addon['name']}';
+  String get _name => '${widget.addon['name'] ?? 'Add-on'}';
+  final Map<int, Completer<String>> _acts = {};
+  int _actN = 0;
+
+  /// The agent acts in this add-on (its hesOnAction handler answers).
+  Future<String> _act(Map<String, dynamic> action) {
+    final n = ++_actN;
+    final c = Completer<String>();
+    _acts[n] = c;
+    _web?.runJavaScript('__hesAction($n,${AddonScreen.safeJson(action)})');
+    return c.future.whenComplete(() => _acts.remove(n));
+  }
+
+  @override
+  void dispose() {
+    AddonLive.instance.closed(_id);
+    for (final c in _acts.values) {
+      if (!c.isCompleted) c.complete('The add-on closed.');
+    }
+    super.dispose();
+  }
+
   /// Another addon's data, for hesData (entries, totals, its saved data; never its code).
   Map<String, dynamic>? _other(String name) {
     final o = Addons(hes.e).find(name);
@@ -737,6 +773,15 @@ class _AddonScreenState extends State<AddonScreen> {
     try {
       final j = (jsonDecode(m.message) as Map).cast<String, dynamic>();
       final id = (j['id'] as num?)?.toInt();
+      if (j['live'] != null) {
+        AddonLive.instance.handle(_id, _name, j);
+        return;
+      }
+      if (j['actionResult'] is num) {
+        final c = _acts[(j['actionResult'] as num).toInt()];
+        if (c != null && !c.isCompleted) c.complete('${j['value'] ?? 'ok'}');
+        return;
+      }
       if (j['height'] is num) {
         if (!widget.fill) setState(() => _height = (j['height'] as num).toDouble().clamp(160, 900));
       } else if (j['error'] != null) {
@@ -750,6 +795,7 @@ class _AddonScreenState extends State<AddonScreen> {
         _rerender();
       } else if (j.containsKey('save')) {
         Addons(hes.e).save(widget.addon, j['save']);
+        AddonLive.instance.saved(_id, _name, j['save']);
         hes.changed(); // the page already has its data: no reload
       } else if (j['quest'] != null) {
         Hes.toast(Addons(hes.e).screenQuest(widget.addon, '${j['quest']}', hours: (j['hours'] as num?)?.toInt() ?? 12));

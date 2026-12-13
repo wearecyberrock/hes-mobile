@@ -1,3 +1,4 @@
+import '../hub/shadow_brain.dart';
 import 'package:get/get.dart';
 import 'package:uuid/uuid.dart';
 import '../core/constants.dart';
@@ -59,10 +60,14 @@ Steps:''';
 
       String response;
       final mode = _hive.getSetting(AppConstants.keyInferenceMode,
-              defaultValue: 'local') ??
-          'local';
+              defaultValue: 'core') ??
+          'core';
 
-      if (mode == 'local') {
+      if (mode == 'core') {
+        response = await ShadowBrain.think('You plan tasks as short numbered steps.', [
+          {'role': 'user', 'content': planPrompt},
+        ]);
+      } else if (mode == 'local') {
         final inference = Get.find<InferenceService>();
         response = await inference.generate(prompt: planPrompt);
       } else {

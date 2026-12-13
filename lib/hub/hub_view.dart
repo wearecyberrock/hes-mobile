@@ -8,6 +8,7 @@ import '../assimilis/a2a/a2a.dart';
 import '../assimilis/a2a/devices_view.dart';
 import '../assimilis/links/hermes_link.dart';
 import '../assimilis/links/links_view.dart';
+import '../controllers/settings_controller.dart';
 import '../core/routes.dart';
 import '../phone_agent/private_agent_main.dart' show PrivateAgentApp;
 import '../views/cluster_view.dart';
@@ -16,6 +17,7 @@ import '../workstation/pocketstrike_main.dart' show PocketStrikeApp;
 import 'brand.dart';
 import 'hud.dart';
 import 'permissions_view.dart';
+import 'shadow_brain.dart';
 
 /// Whether the Phone Agent's own onboarding is finished (set in main.dart).
 bool phoneAgentOnboarded = false;
@@ -37,6 +39,67 @@ class _HubViewState extends State<HubView> {
   void initState() {
     super.initState();
     _refreshStatus();
+  }
+
+  /// Flip an agent between "Same as HES core" and its own model. PrivateLM's own source is its inference mode.
+  Future<void> _setSource(ShadowAgent a, ShadowSource s) async {
+    if (a.id == ShadowBrain.privateLM.id && Get.isRegistered<SettingsController>()) {
+      await Get.find<SettingsController>().setInferenceMode(s == ShadowSource.core ? 'core' : 'local');
+    } else {
+      await ShadowBrain.setSource(a.id, s);
+    }
+    if (mounted) setState(() {});
+  }
+
+  Widget _sourcePicker(ShadowAgent a, Color accent) {
+    final core = ShadowBrain.sourceOf(a.id) == ShadowSource.core;
+    Widget chip(String label, ShadowSource s, bool on) => GestureDetector(
+          key: ValueKey('src_${a.id}_${s.name}'),
+          onTap: () => _setSource(a, s),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+            decoration: BoxDecoration(
+              color: on ? accent.withValues(alpha: 0.22) : Colors.transparent,
+              border: Border.all(color: on ? accent : AssimilisBrand.faint),
+            ),
+            child: Text(label, style: AssimilisBrand.label(9, color: on ? AssimilisBrand.text : AssimilisBrand.muted)),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Text('BRAIN', style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
+        chip('SAME AS HES CORE', ShadowSource.core, core),
+        chip('OWN MODEL', ShadowSource.own, !core),
+      ]),
+    );
+  }
+
+  Widget _delegations() {
+    final log = ShadowBrain.log.take(8).toList();
+    return HudPanel(
+      padding: const EdgeInsets.all(12),
+      accent: AssimilisBrand.violetSoft,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Best at: ${ShadowBrain.agents.map((a) => '${a.name}: ${a.best}').join(' · ')}',
+            style: AssimilisBrand.body(11, color: AssimilisBrand.muted)),
+        const SizedBox(height: 8),
+        if (log.isEmpty)
+          Text('No hand-offs yet. Say "ask PocketStrike to …" or let HES pick.',
+              style: AssimilisBrand.body(12, color: AssimilisBrand.muted))
+        else
+          for (final e in log)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                '${e['ok'] == true ? '✓' : '✗'} ${e['from']} → ${e['to']}: ${e['task']}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AssimilisBrand.body(12),
+              ),
+            ),
+      ]),
+    );
   }
 
   Future<void> _refreshStatus() async {
@@ -120,6 +183,7 @@ class _HubViewState extends State<HubView> {
                 title: 'PrivateLM — Local Models & Chat',
                 sub: 'Run on-device GGUF LLMs, image gen, and manage the shared model library.',
                 accent: AssimilisBrand.violet,
+                agent: ShadowBrain.privateLM,
                 onTap: () async {
                   await Get.toNamed(AppRoutes.home);
                   await _refreshStatus();
@@ -131,6 +195,7 @@ class _HubViewState extends State<HubView> {
                 title: 'PocketStrike — AI Workstation',
                 sub: 'Multi-step ReAct agent, MCP tool servers, cloud + shared local & Assimilis models.',
                 accent: const Color(0xFF26C6DA),
+                agent: ShadowBrain.pocketStrike,
                 onTap: () => _go(const PocketStrikeApp()),
               ),
               _agentCard(
@@ -139,8 +204,14 @@ class _HubViewState extends State<HubView> {
                 title: 'PrivateAgent — Phone Automation',
                 sub: 'Autonomous Android screen control via Accessibility Service & skill memory.',
                 accent: AssimilisBrand.magenta,
-                onTap: () => _go(PrivateAgentApp(onboardingCompleted: phoneAgentOnboarded)),
+                agent: ShadowBrain.privateAgent,
+                // With "Same as HES core" there is nothing to set up: skip its API-key onboarding.
+                onTap: () => _go(PrivateAgentApp(
+                    onboardingCompleted: phoneAgentOnboarded || ShadowBrain.usesCore(ShadowBrain.privateAgent.id))),
               ),
+
+              const HudHeader('Hand-offs'),
+              _delegations(),
 
               const HudHeader('Model Sharing & Agent Network'),
               GridView.count(
@@ -205,6 +276,7 @@ class _HubViewState extends State<HubView> {
     required String sub,
     required Color accent,
     required VoidCallback onTap,
+    ShadowAgent? agent,
   }) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 10),
@@ -229,6 +301,7 @@ class _HubViewState extends State<HubView> {
                 Text(title, style: AssimilisBrand.body(14, w: FontWeight.w700)),
                 const SizedBox(height: 2),
                 Text(sub, style: AssimilisBrand.body(12, color: AssimilisBrand.muted)),
+                if (agent != null) _sourcePicker(agent, accent),
               ]),
             ),
             const Icon(Icons.chevron_right_rounded, color: AssimilisBrand.faint),
