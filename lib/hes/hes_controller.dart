@@ -45,6 +45,7 @@ import 'phone/messenger.dart';
 import 'phone/senses.dart';
 import 'tools/addon_fetch.dart';
 import 'tools/addon_io.dart';
+import 'tools/builder_run.dart';
 import 'tools/connectors.dart';
 import '../phone_agent/services/notification_service.dart';
 import 'tools/business_brief.dart';
@@ -798,7 +799,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
     return true;
   }
 
-  Future<void> send(String text, {String? imagePath, String? skill, String? shown}) async {
+  /// [voice]: it was spoken, so the answer comes from the faster sources (never the Agent CLI).
+  Future<void> send(String text, {String? imagePath, String? skill, String? shown, bool voice = false}) async {
     final t = text.trim();
     if (t.isEmpty && imagePath == null) return;
     if (imagePath == null && skill == null && t.startsWith('/') && await _slash(t)) return;
@@ -806,7 +808,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     busy.value = true;
     try {
       final history = chat.reversed.skip(1).take(8).toList().reversed.where((c) => c.source != 'system').map((c) => {'role': c.fromPlayer ? 'user' : 'assistant', 'content': c.text}).toList();
-      final r = await HesBrain.instance.think(t, e, history: history, imagePath: imagePath, extra: '${await signalsBrief()}${await sensesBrief()}', skill: skill);
+      final r = await HesBrain.instance.think(t, e, history: history, imagePath: imagePath, extra: '${await signalsBrief()}${await sensesBrief()}', skill: skill, fast: voice);
       final results = <String>[];
       final videos = <VideoHit>[];
       final links = <WebHit>[];
@@ -1882,33 +1884,27 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
     return error.isEmpty ? 'Changing $n… I will tell you when the new version is in.' : 'Fixing $n…';
   }
 
-  Future<String> _write(String request, {String? partial}) async {
-    final msgs = [
-      {'role': 'user', 'content': request},
-      if (partial != null) {'role': 'assistant', 'content': partial},
-      if (partial != null) {'role': 'user', 'content': 'You stopped before the end. Continue EXACTLY where you stopped (do not repeat anything); output only the rest of the file.'},
-    ];
-    return (await HesBrain.instance.complete(AddonBuilder.system, msgs, maxTokens: 32000, allowLocal: false)).text;
+  /// Who writes this job's code: the Builder setting (Claude Code / Codex in Termux), else the brain order.
+  BuilderRun _builder(String name) {
+    final b = state.settings.builder;
+    return BuilderRun.phone(
+      b,
+      // A CLI builder that failed falls back to the normal brain without trying a CLI brain source again.
+      (s, m) async {
+        final r = await HesBrain.instance.complete(s, m, maxTokens: 32000, allowLocal: false, cli: b == 'auto');
+        return r.source == 'cli' ? (text: r.text, source: 'cli:${await HesBrain.instance.cli}') : r;
+      },
+      onStatus: (t) => building.containsKey(name) ? building[name] = t : null,
+    );
   }
 
-  /// The model's HTML, continued once if it was cut off.
-  Future<String> _finish(String name, String raw, String request) async {
-    var html = AddonBuilder.extractHtml(raw);
-    if (html == null) throw Exception('the AI answered without an app. Try again, or describe it differently');
-    if (!html.toLowerCase().contains('</html>') && html.toLowerCase().contains('<html')) {
-      building[name] = 'finishing the code…';
-      final more = await _write(request, partial: html);
-      final tail = more.replaceAll(RegExp(r'^```(?:html)?\s*|```\s*$'), '');
-      html = '$html$tail';
-    }
-    return html;
-  }
-
-  void _built(String name, Map<String, dynamic> addon, List<String> warnings, {required bool created}) {
+  void _built(String name, Map<String, dynamic> addon, List<String> warnings, {required bool created, BuilderRun? run}) {
     building.remove(name);
     final w = warnings.isEmpty ? '' : ' (note: ${warnings.join('; ')})';
-    announce([SystemNotice('SYSTEM // EVOLUTION', created ? 'NEW APP BUILT' : 'APP UPDATED', '${addon['name']} v${addon['version']} is ready in System → Addons.', NoticeLevel.gold)]);
-    chat.add(ChatLine(false, '${addon['name']} ${created ? 'is built' : 'is updated (v${addon['version']})'}. Open it in System → Addons, or tap below.$w', source: 'builder', cards: [
+    final by = run?.by == null ? '' : ' Built by ${run!.by}.';
+    final fell = (run?.note ?? '').isEmpty ? '' : ' ${run!.note}.';
+    announce([SystemNotice('SYSTEM // EVOLUTION', created ? 'NEW APP BUILT' : 'APP UPDATED', '${addon['name']} v${addon['version']} is ready in System → Addons.$by$fell', NoticeLevel.gold)]);
+    chat.add(ChatLine(false, '${addon['name']} ${created ? 'is built' : 'is updated (v${addon['version']})'}.$by$fell Open it in System → Addons, or tap below.$w', source: 'builder', cards: [
       {'template': 'addon', 'title': addon['name'], 'id': addon['id']},
     ]));
     changed();
@@ -1925,7 +1921,8 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
     try {
       final fs = [for (final f in (fields is List ? fields : const [])) if (f is Map) f.cast<String, dynamic>()];
       final req = AddonBuilder.newRequest(name: name, brief: brief, fields: fs, perms: perms);
-      final html = await _finish(name, await _write(req), req);
+      final run = _builder(name);
+      final html = await run.finish(await run.write(req), req);
       final probs = AddonBuilder.problems(html);
       if (AddonBuilder.fatal(probs)) throw Exception(probs.join('; '));
       final f = Addons(e).forge({
@@ -1940,8 +1937,9 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
         'brief': brief,
         'perms': perms,
         'why': 'built',
+        'builtBy': run.by,
       }, exact: true);
-      _built(name, f.addon, probs, created: f.created);
+      _built(name, f.addon, probs, created: f.created, run: run);
     } catch (err) {
       _buildFailed(name, err);
     }
@@ -1952,7 +1950,8 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
       final addon = Addons(e).find(name);
       if (addon == null) throw Exception('it was removed');
       final req = AddonBuilder.editRequest(addon: addon, change: change, error: error);
-      final raw = await _write(req);
+      final run = _builder(name);
+      final raw = await run.write(req);
       final old = '${addon['html'] ?? ''}';
       String html;
       var missed = <String>[];
@@ -1963,12 +1962,12 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
         html = r.html;
         missed = r.missed;
       } else {
-        html = await _finish(name, raw, req);
+        html = await run.finish(raw, req);
       }
       final probs = AddonBuilder.problems(html);
       if (AddonBuilder.fatal(probs)) throw Exception(probs.join('; '));
-      final f = Addons(e).forge({'name': addon['name'], 'html': html, 'why': error.isEmpty ? change : 'fix: $error'}, exact: true);
-      _built(name, f.addon, [...probs, if (missed.isNotEmpty) '${missed.length} part${missed.length == 1 ? '' : 's'} of the change did not apply'], created: false);
+      final f = Addons(e).forge({'name': addon['name'], 'html': html, 'why': error.isEmpty ? change : 'fix: $error', 'builtBy': run.by}, exact: true);
+      _built(name, f.addon, [...probs, if (missed.isNotEmpty) '${missed.length} part${missed.length == 1 ? '' : 's'} of the change did not apply'], created: false, run: run);
     } catch (err) {
       _buildFailed(name, err);
     }

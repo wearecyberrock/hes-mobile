@@ -323,12 +323,14 @@ class _AddonViewState extends State<AddonView> {
         data: Hes.theme(),
         child: SafeArea(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(padding: const EdgeInsets.all(14), child: Text('[ VERSIONS ] now v${a['version'] ?? 1}', style: AssimilisBrand.label(12, color: Hes.sysSoft))),
+            Padding(
+                padding: const EdgeInsets.all(14),
+                child: Text('[ VERSIONS ] now v${a['version'] ?? 1}${a['builtBy'] == null ? '' : ' · built by ${a['builtBy']}'}', style: AssimilisBrand.label(12, color: Hes.sysSoft))),
             if (h.isEmpty) const Padding(padding: EdgeInsets.fromLTRB(14, 0, 14, 20), child: Text('No older versions yet. Every change keeps the one before.')),
             for (var i = 0; i < h.length; i++)
               ListTile(
                 dense: true,
-                title: Text('v${h[i]['v']} · ${_AddonViewState._date((h[i]['at'] as num?)?.toInt() ?? 0)}'),
+                title: Text('v${h[i]['v']}${h[i]['by'] == null ? '' : ' · built by ${h[i]['by']}'} · ${_AddonViewState._date((h[i]['at'] as num?)?.toInt() ?? 0)}'),
                 subtitle: Text('${h[i]['note'] ?? ''}${'${h[i]['note'] ?? ''}'.isEmpty ? '' : ' · '}${(('${h[i]['html']}').length / 1024).ceil()} KB', maxLines: 2),
                 trailing: TextButton(
                   onPressed: () {
@@ -1035,7 +1037,7 @@ class _AddonCodePageState extends State<AddonCodePage> {
       Hes.toast('No changes.');
       return;
     }
-    final f = Addons(hes.e).forge({'name': a['name'], 'html': html, 'why': 'edited by hand'}, exact: true);
+    final f = Addons(hes.e).forge({'name': a['name'], 'html': html, 'why': 'edited by hand', 'builtBy': 'you (by hand)'}, exact: true);
     hes.changed();
     Hes.toast('Saved as v${f.addon['version']}. The old version is in Versions.');
   }

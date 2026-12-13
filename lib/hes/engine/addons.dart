@@ -159,6 +159,9 @@ class Addons {
     if (perms.isNotEmpty) out['perms'] = perms;
     if (old?['grants'] is Map) out['grants'] = old!['grants'];
     if (old?['permUse'] != null) out['permUse'] = old!['permUse'];
+    // Who wrote this version's code (shown in Versions): new code names its writer; a design-only change keeps it.
+    final by = a.containsKey('builtBy') ? a['builtBy'] : (a.containsKey('html') ? null : old?['builtBy']);
+    if (by != null && '$by'.trim().isNotEmpty) out['builtBy'] = _cut(by, 40);
     return out;
   }
 
@@ -762,6 +765,11 @@ class Addons {
     final now = e.clock.now().millisecondsSinceEpoch;
     addon['history'] = AddonBuilder.pushHistory(addon, '${addon['html'] ?? ''}', at: now, note: 'before going back to v${h[index]['v']}');
     addon['html'] = target;
+    if (h[index]['by'] != null) {
+      addon['builtBy'] = h[index]['by'];
+    } else {
+      addon.remove('builtBy');
+    }
     final perms = AddonPerms.declared(addon['perms'], html: target);
     if (perms.isNotEmpty) addon['perms'] = perms;
     addon['version'] = ((addon['version'] as num?)?.toInt() ?? 1) + 1;

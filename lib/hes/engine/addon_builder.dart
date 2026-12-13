@@ -236,7 +236,7 @@ $html''';
     final h = [for (final x in (addon['history'] as List? ?? const [])) if (x is Map) x.cast<String, dynamic>()];
     if (oldHtml.isEmpty) return h;
     if (h.isNotEmpty && h.first['html'] == oldHtml) return h;
-    h.insert(0, {'v': addon['version'] ?? 1, 'at': at, 'html': oldHtml, if (note.isNotEmpty) 'note': note});
+    h.insert(0, {'v': addon['version'] ?? 1, 'at': at, 'html': oldHtml, if (note.isNotEmpty) 'note': note, if (addon['builtBy'] != null) 'by': addon['builtBy']});
     var total = 0;
     final kept = <Map<String, dynamic>>[];
     for (final x in h.take(keepVersions)) {
