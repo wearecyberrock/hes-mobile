@@ -292,7 +292,8 @@ class InstantParser {
     }
 
     // The post queue: "post this week's shorts", "post what's due", "check the post queue", "write captions for the queue"
-    if (RegExp(r"^(?:hes,? )?(?:check|show|how is|what's in|whats in)(?: on)? (?:the |my )?post(?:ing)? queue\??[.!]*$").hasMatch(l)) {
+    if (RegExp(r"^(?:hes,? )?(?:check|show|how is|what's in|whats in)(?: on)? (?:the |my )?post(?:ing)? queue\??[.!]*$").hasMatch(l) ||
+        RegExp(r"^(?:hes,? )?(?:how (?:did|are) my (?:posts|shorts|videos) (?:do(?:ing)?|perform(?:ing)?)|content report|(?:show )?(?:my )?content (?:this week|numbers))\??[.!]*$").hasMatch(l)) {
       return r('Checking the post queue.', [BrainAction('post_queue', {'do': 'check'})]);
     }
     if (RegExp(r"^(?:hes,? )?(?:write|fill(?: in)?|draft) (?:the )?captions? (?:for|in) (?:the |my )?(?:post )?queue[.!]*$").hasMatch(l)) {

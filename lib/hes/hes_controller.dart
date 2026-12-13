@@ -1379,10 +1379,24 @@ class HesController extends GetxService with WidgetsBindingObserver {
       final d = await PostQueue().read();
       final now = DateTime.now();
       final due = PostQueue.dueForPhone(d.rows, now);
+      _cardsOut.add(_contentCard(d.rows, now));
       return '${PostQueue.summary(d.rows, now)}\n${due.isEmpty ? 'Nothing is waiting on the phone.' : '${due.length} waiting on the phone (the laptop failed or is off).'}';
     } catch (err) {
       return 'Post queue: ${_plainError(err)}';
     }
+  }
+
+  /// The week's queue (7 days back, 7 ahead) and yesterday's numbers as a chat object.
+  Map<String, dynamic> _contentCard(List<PostRow> rows, DateTime now) {
+    final week = rows.where((r) {
+      final w = r.postAt;
+      return w == null || w.isAfter(now.subtract(const Duration(days: 7))) && w.isBefore(now.add(const Duration(days: 7)));
+    }).take(30);
+    final st = SocialStats(state.ext);
+    return ContentReport.card(
+      [for (final r in week) (file: r.file, platforms: r.platforms.join(', '), status: r.status, links: r.links, when: r.postAt)],
+      {for (final p in SocialStats.platforms) p: st.yesterday(p, now: now)},
+    );
   }
 
   /// Post what is due for the phone: claim the row (lock + read back), download from Drive, post to each platform
@@ -1432,6 +1446,11 @@ class HesController extends GetxService with WidgetsBindingObserver {
           await File(path).delete();
         } catch (_) {}
         out.add('"${row.file}": ${errs.isEmpty ? 'posted to ${row.remaining.join(', ')}' : 'failed (${errs.join('; ')})'}');
+      }
+      if (!quiet) {
+        try {
+          _cardsOut.add(_contentCard((await q.read()).rows, DateTime.now()));
+        } catch (_) {}
       }
       return 'Post queue:\n${out.join('\n')}';
     } catch (err) {

@@ -163,3 +163,38 @@ td,th{padding:4px 6px;border-bottom:1px solid #2a3140;text-align:left}th{font-si
     return {'template': 'object', 'title': 'Morning brief', 'html': html};
   }
 }
+
+/// CONTENT AUTOPILOT report: the week's queue rows (posted, waiting, failed, with links) and yesterday's numbers.
+class ContentReport {
+  static String _esc(Object? s) => const HtmlEscape().convert('${s ?? ''}');
+
+  /// [rows]: (file, platforms, status, links, when) for the last 7 days and the next 7.
+  static Map<String, dynamic> card(List<({String file, String platforms, String status, String links, DateTime? when})> rows,
+      Map<String, ({int? followers, int? newFollowers, int? newViews})?> stats) {
+    final posted = rows.where((r) => r.status.startsWith('posted')).length;
+    final failed = rows.where((r) => r.status.startsWith('failed')).length;
+    final waiting = rows.length - posted - failed;
+    String linkCell(String links) => links
+        .split(RegExp(r'[\s,]+'))
+        .where((u) => u.startsWith('http'))
+        .map((u) => '<a href="${_esc(u)}">${_esc(Uri.tryParse(u)?.host.replaceFirst('www.', '') ?? 'link')}</a>')
+        .join(' ');
+    final body = rows
+        .map((r) => '<tr><td>${_esc(r.file)}</td><td>${_esc(r.platforms)}</td>'
+            '<td class="${r.status.startsWith('posted') ? 'ok' : r.status.startsWith('failed') ? 'no' : 'na'}">${_esc(r.status.isEmpty ? 'draft' : r.status)}</td>'
+            '<td>${linkCell(r.links)}</td></tr>')
+        .join();
+    final numbers = SocialStats.platforms
+        .map((p) => '${p[0].toUpperCase()}${p.substring(1)} ${stats[p]?.newViews == null ? '—' : '${stats[p]!.newViews} views'}')
+        .join(' · ');
+    return {
+      'template': 'object',
+      'title': 'Content this week',
+      'html': '<style>body{font:12px system-ui;color:#e6edf3;margin:0;padding:8px}table{width:100%;border-collapse:collapse}'
+          'td,th{padding:4px 5px;border-bottom:1px solid #2a3140;text-align:left}th{font-size:10px;color:#8b949e}'
+          '.ok{color:#3fb950}.no{color:#f85149}.na{color:#8b949e}a{color:#58a6ff}</style>'
+          '<p>Posted <b>$posted</b> · waiting <b>$waiting</b> · failed <b>$failed</b></p><p>Yesterday: ${_esc(numbers)}</p>'
+          '<table><tr><th>File</th><th>Where</th><th>Status</th><th>Links</th></tr>${body.isEmpty ? '<tr><td colspan=4>Nothing this week.</td></tr>' : body}</table>',
+    };
+  }
+}

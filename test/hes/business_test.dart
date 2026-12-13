@@ -186,6 +186,18 @@ void main() {
     });
   });
 
+  test('content report: counts, links and yesterday', () {
+    final c = ContentReport.card([
+      (file: 'ep12.mp4', platforms: 'youtube, tiktok', status: 'posted (laptop) 2026-12-12', links: 'https://youtu.be/abc https://www.tiktok.com/@a/video/1', when: null),
+      (file: 'short3.mp4', platforms: 'instagram', status: 'failed: web', links: '', when: null),
+      (file: 'short4.mp4', platforms: 'tiktok', status: 'ready', links: '', when: null),
+    ], {'youtube': (followers: 10, newFollowers: 1, newViews: 320), 'tiktok': null, 'instagram': null});
+    final h = '${c['html']}';
+    expect(h, contains('Posted <b>1</b> · waiting <b>1</b> · failed <b>1</b>'));
+    expect(h, contains('youtu.be'));
+    expect(h, contains('Youtube 320 views'));
+  });
+
   group('instant commands', () {
     BrainAction one(String s) => InstantParser.parse(s)!.actions.single;
 
@@ -193,6 +205,7 @@ void main() {
       expect(one('morning brief').type, 'brief');
       expect(one('update my stats on tiktok').args['platform'], 'tiktok');
       expect(one('check my bills').type, 'costs');
+      expect(one('how did my posts do?').args['do'], 'check');
     });
 
     test('laptop jobs keep the original words', () {
