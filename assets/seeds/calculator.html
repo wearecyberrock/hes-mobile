@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Calculator</title>
+<style>
+:root{--bg:#0b0d12;--panel:#111827;--line:#1f2937;--text:#e6edf3;--dim:#8b98a9;--acc:#38bdf8;--gold:#fbbf24;--red:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:ui-monospace,Menlo,Consolas,monospace;user-select:none;-webkit-user-select:none}
+#app{max-width:480px;margin:0 auto;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:100vh}
+.top{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--dim);letter-spacing:.12em}
+.top b{color:var(--acc);font-weight:600}
+.chip{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:8px;padding:6px 10px;font:inherit;font-size:12px}
+.chip.on{border-color:var(--acc);color:var(--acc);box-shadow:0 0 8px #38bdf833}
+#screen{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-height:108px;display:flex;flex-direction:column;justify-content:flex-end;box-shadow:inset 0 0 24px #38bdf80f}
+#expr{font-size:20px;color:var(--dim);word-break:break-all;min-height:26px;text-align:right}
+#res{font-size:40px;text-align:right;word-break:break-all;transition:color .2s}
+#res.err{color:var(--red);font-size:22px}
+#res.done{color:var(--gold)}
+#mem{font-size:11px;color:var(--gold);min-height:14px}
+.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
+.grid.sci{grid-template-columns:repeat(5,1fr)}
+button.k{height:52px;border-radius:10px;border:1px solid var(--line);background:#0f1522;color:var(--text);font:inherit;font-size:19px;touch-action:manipulation;transition:transform .06s,background .15s}
+button.k:active{transform:scale(.95);background:#16213a}
+button.k.op{color:var(--acc)}
+button.k.fn{font-size:15px;color:#c4b5fd;height:44px}
+button.k.eq{background:var(--acc);color:#0b0d12;font-weight:700}
+button.k.cl{color:var(--red)}
+#hist{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 10px;max-height:180px;overflow:auto;font-size:14px}
+#hist div{padding:6px 2px;border-bottom:1px solid #1f293766;display:flex;justify-content:space-between;gap:10px}
+#hist div span:last-child{color:var(--acc)}
+#hist .none{color:var(--dim);justify-content:center}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top"><span><b>CALC</b> · HES</span>
+    <span><button class="chip" id="angle">DEG</button> <button class="chip" id="sciT">SCI</button> <button class="chip" id="histT">HISTORY</button></span></div>
+  <div id="screen"><div id="mem"></div><div id="expr"></div><div id="res">0</div></div>
+  <div class="grid sci hide" id="sci"></div>
+  <div class="grid" id="keys"></div>
+  <div id="hist" class="hide"></div>
+</div>
+<script>
+(function(){
+'use strict';
+var S={expr:'',last:'0',deg:true,sci:false,hist:[],mem:0,showHist:false};
+try{var st=window.HES&&HES.store;if(st&&typeof st==='object'){S.hist=Array.isArray(st.hist)?st.hist.slice(0,50):[];S.mem=+st.mem||0;S.deg=st.deg!==false;S.sci=!!st.sci;}}catch(e){}
+var $=function(id){return document.getElementById(id)};
+
+// ── A safe expression parser (no eval: the add-on sandbox forbids it, and it is safer) ──
+var FN={sin:1,cos:1,tan:1,asin:1,acos:1,atan:1,ln:1,log:1,sqrt:1,abs:1,exp:1};
+function tokens(s){
+  s=String(s).replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/√/g,'sqrt').replace(/π/g,'pi').replace(/\s+/g,'').toLowerCase();
+  var out=[],i=0;
+  while(i<s.length){
+    var c=s[i];
+    if(/[0-9.]/.test(c)){var j=i;while(j<s.length&&/[0-9.]/.test(s[j]))j++;
+      if(s[j]==='e'&&/[-+0-9]/.test(s[j+1]||'')&&!/[a-z]/.test(s[j+1]||'')){j++;if(s[j]==='-'||s[j]==='+')j++;while(j<s.length&&/[0-9]/.test(s[j]))j++;}
+      var n=s.slice(i,j);if((n.match(/\./g)||[]).length>1)throw new Error('bad number '+n);out.push({t:'n',v:parseFloat(n)});i=j;continue;}
+    if(/[a-z]/.test(c)){var k=i;while(k<s.length&&/[a-z]/.test(s[k]))k++;var w=s.slice(i,k);
+      if(w==='pi'){out.push({t:'n',v:Math.PI});}else if(w==='e'){out.push({t:'n',v:Math.E});}else if(w==='ans'){out.push({t:'n',v:parseFloat(S.last)||0});}
+      else if(FN[w]){out.push({t:'f',v:w});}else throw new Error('unknown "'+w+'"');i=k;continue;}
+    if('+-*/^()!%'.indexOf(c)>=0){out.push({t:'o',v:c});i++;continue;}
+    throw new Error('unexpected "'+c+'"');
+  }
+  // implicit multiplication: 2pi, 3(4), (1)(2), 2sin(30)
+  var r=[];for(var a=0;a<out.length;a++){var p=r[r.length-1],q=out[a];
+    if(p&&(p.t==='n'||(p.t==='o'&&(p.v===')'||p.v==='!'||p.v==='%')))&&(q.t==='n'||q.t==='f'||(q.t==='o'&&q.v==='(')))r.push({t:'o',v:'*'});r.push(q);}
+  return r;
+}
+function parse(s){
+  var tk=tokens(s),p=0;
+  function peek(){return tk[p]} function eat(v){var t=tk[p];if(!t||t.v!==v)throw new Error('expected '+v);p++;}
+  function expr(){var v=term();while(peek()&&(peek().v==='+'||peek().v==='-')){var o=tk[p++].v,r=term();v=o==='+'?v+r:v-r;}return v;}
+  function term(){var v=unary();while(peek()&&(peek().v==='*'||peek().v==='/')){var o=tk[p++].v,r=unary();if(o==='/'&&r===0)throw new Error('cannot divide by zero');v=o==='*'?v*r:v/r;}return v;}
+  function unary(){if(peek()&&peek().v==='-'){p++;return -unary();}if(peek()&&peek().v==='+'){p++;return unary();}return power();}
+  function power(){var b=post();if(peek()&&peek().v==='^'){p++;return Math.pow(b,unary());}return b;}
+  function post(){var v=atom();while(peek()&&(peek().v==='!'||peek().v==='%')){var o=tk[p++].v;if(o==='%')v=v/100;else v=fact(v);}return v;}
+  function atom(){var t=tk[p++];if(!t)throw new Error('incomplete');
+    if(t.t==='n')return t.v;
+    if(t.t==='f'){var a;if(peek()&&peek().v==='('){p++;a=expr();eat(')');}else a=post();return fn(t.v,a);}
+    if(t.v==='('){var v=expr();if(peek()&&peek().v===')')p++;return v;}
+    throw new Error('unexpected '+t.v);}
+  var v=expr();if(p<tk.length)throw new Error('unexpected '+tk[p].v);
+  if(typeof v!=='number'||isNaN(v))throw new Error('not a number');if(!isFinite(v))throw new Error('too big');return v;
+}
+function rad(x){return S.deg?x*Math.PI/180:x} function deg(x){return S.deg?x*180/Math.PI:x}
+function fn(f,a){switch(f){
+  case 'sin':return clean(Math.sin(rad(a)));case 'cos':return clean(Math.cos(rad(a)));
+  case 'tan':var c=Math.cos(rad(a));if(Math.abs(c)<1e-12)throw new Error('tan is undefined there');return clean(Math.tan(rad(a)));
+  case 'asin':return deg(Math.asin(a));case 'acos':return deg(Math.acos(a));case 'atan':return deg(Math.atan(a));
+  case 'ln':if(a<=0)throw new Error('ln needs a positive number');return Math.log(a);
+  case 'log':if(a<=0)throw new Error('log needs a positive number');return Math.log10(a);
+  case 'sqrt':if(a<0)throw new Error('no square root of a negative');return Math.sqrt(a);
+  case 'abs':return Math.abs(a);case 'exp':return Math.exp(a);}}
+function clean(x){return Math.abs(x)<1e-12?0:x}
+function fact(n){if(n<0||n!==Math.floor(n))throw new Error('! needs a whole number');if(n>170)throw new Error('too big');var r=1;for(var i=2;i<=n;i++)r*=i;return r;}
+function fmt(v){if(Math.abs(v)>=1e15||(Math.abs(v)<1e-9&&v!==0))return v.toExponential(8).replace(/\.?0+e/,'e');
+  var s=String(parseFloat(v.toPrecision(14)));return s;}
+window.hesCalc=function(s){return fmt(parse(s))}; // for HES and tests
+
+// ── Screen ──
+var KEYS=['C','(',')','⌫','÷','7','8','9','%','×','4','5','6','^','−','1','2','3','√','+','±','0','.','π','='];
+var SCI=['sin','cos','tan','ln','log','asin','acos','atan','!','e','x²','1/x','abs','MC','MR','M+','M−','ANS','exp','10^'];
+function btn(label,cls){var b=document.createElement('button');b.className='k '+cls;b.textContent=label;b.setAttribute('data-sq',label);b.addEventListener('click',function(){press(label)});return b;}
+KEYS.forEach(function(k){$('keys').appendChild(btn(k,k==='='?'eq':(k==='C'||k==='⌫')?'cl':'+−×÷^%√'.indexOf(k)>=0?'op':''))});
+SCI.forEach(function(k){$('sci').appendChild(btn(k,'fn'))});
+function beep(f){try{var A=window.__ac||(window.__ac=new (window.AudioContext||window.webkitAudioContext)());var o=A.createOscillator(),g=A.createGain();o.frequency.value=f;g.gain.value=.03;o.connect(g);g.connect(A.destination);o.start();o.stop(A.currentTime+.04);}catch(e){}}
+function live(){try{return S.expr?fmt(parse(S.expr)):''}catch(e){return ''}}
+function render(err){
+  $('expr').textContent=S.expr;var r=$('res');r.className='';
+  if(err){r.textContent=err;r.className='err';}else{var l=live();r.textContent=l||S.last||'0';}
+  $('angle').textContent=S.deg?'DEG':'RAD';$('sciT').classList.toggle('on',S.sci);$('sci').classList.toggle('hide',!S.sci);
+  $('histT').classList.toggle('on',S.showHist);$('hist').classList.toggle('hide',!S.showHist);
+  $('mem').textContent=S.mem?'M = '+fmt(S.mem):'';
+  var h=$('hist');h.innerHTML='';if(!S.hist.length){var d=document.createElement('div');d.className='none';d.textContent='No calculations yet';h.appendChild(d);}
+  S.hist.forEach(function(x){var d=document.createElement('div');var a=document.createElement('span'),b=document.createElement('span');a.textContent=x.e;b.textContent='= '+x.r;d.appendChild(a);d.appendChild(b);d.addEventListener('click',function(){S.expr=x.e;render();});h.appendChild(d);});
+  state();
+}
+function save(){try{hesSave({hist:S.hist.slice(0,50),mem:S.mem,deg:S.deg,sci:S.sci})}catch(e){}}
+function state(){try{hesState({expr:S.expr,result:S.last,mode:S.deg?'deg':'rad',memory:S.mem,history:S.hist.slice(0,3)})}catch(e){}}
+function equals(){
+  if(!S.expr)return S.last;
+  try{var v=fmt(parse(S.expr));S.hist.unshift({e:S.expr,r:v});S.hist=S.hist.slice(0,50);S.last=v;var e=S.expr;S.expr='';save();render();$('res').className='done';beep(880);
+    try{hesEvent('calculate',{expr:e,result:v})}catch(_){}return v;}
+  catch(err){render(err.message);beep(220);return 'error: '+err.message;}
+}
+function press(k){
+  var cur=function(){try{return parse(S.expr||S.last)}catch(e){return null}};
+  switch(k){
+    case 'C':S.expr='';S.last='0';break;
+    case '⌫':S.expr=S.expr.slice(0,-1);break;
+    case '=':equals();return;
+    case '±':S.expr=S.expr?'-('+S.expr+')':'-';break;
+    case '√':S.expr+='√(';break;
+    case 'x²':S.expr+=S.expr?'^2':S.last+'^2';break;
+    case '1/x':S.expr='1/('+(S.expr||S.last)+')';break;
+    case '10^':S.expr+='10^';break;
+    case 'MC':S.mem=0;save();break;
+    case 'MR':S.expr+=fmt(S.mem);break;
+    case 'M+':var a=cur();if(a!==null){S.mem+=a;save();}break;
+    case 'M−':var b=cur();if(b!==null){S.mem-=b;save();}break;
+    case 'ANS':S.expr+='ans';break;
+    default:
+      if(FN[k]||k==='asin'||k==='acos'||k==='atan')S.expr+=k+'(';
+      else{if(!S.expr&&'+−×÷^%!'.indexOf(k)>=0)S.expr=S.last;S.expr+=k;}
+  }
+  beep(600);render();
+}
+$('angle').addEventListener('click',function(){S.deg=!S.deg;save();render();});
+$('sciT').addEventListener('click',function(){S.sci=!S.sci;save();render();});
+$('histT').addEventListener('click',function(){S.showHist=!S.showHist;render();});
+document.addEventListener('keydown',function(e){var m={'*':'×','/':'÷','-':'−','Enter':'=','Backspace':'⌫','Escape':'C'};var k=m[e.key]||e.key;if(KEYS.indexOf(k)>=0||k==='!'){e.preventDefault();press(k);}});
+
+// HES can calculate here: {type:"calc", expr:"2^10/4"} · {type:"press", key:"7"} · {type:"clear"} · {type:"history"} · {type:"mode", deg:true}
+try{hesOnAction(function(a){
+  a=a||{};
+  if(a.type==='calc'||a.type==='calculate'){S.expr=String(a.expr||a.value||'');return equals();}
+  if(a.type==='press'){press(String(a.key||''));return 'ok: '+(S.expr||S.last);}
+  if(a.type==='clear'||a.type==='new'){press('C');return 'cleared';}
+  if(a.type==='history')return S.hist.slice(0,10).map(function(x){return x.e+' = '+x.r}).join('\n')||'no history yet';
+  if(a.type==='mode'){S.deg=a.deg!==false&&a.mode!=='rad';save();render();return S.deg?'degrees':'radians';}
+  return 'unknown action: try {type:"calc", expr:"..."}';
+});}catch(e){}
+render();
+})();
+</script>
+</body>
+</html>

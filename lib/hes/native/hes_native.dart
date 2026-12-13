@@ -191,6 +191,12 @@ class HesNative {
   /// Every hardware sensor on the phone.
   static Future<List<Map<String, dynamic>>> sensorList() async => _list(await _call<String>('sensorList'));
 
+  /// The Website Shield's verdict for [url] ({reason: adult|site, match}), or null when it may load. Off Android: null.
+  static Future<Map<String, dynamic>?> webCheck(String url, {required bool adult, List<String> sites = const []}) async {
+    final m = await _call<Map>('webCheck', {'url': url, 'adult': adult, 'sites': sites});
+    return m?.cast<String, dynamic>();
+  }
+
   /// A fresh location fix (up to 20 s), or the last known one. Null without the Location permission.
   static Future<Map<String, dynamic>?> currentLocation() async => _obj(await _call<String>('currentLocation'));
 

@@ -20,6 +20,7 @@ import '../engine/models.dart';
 import '../hes_controller.dart';
 import '../phone/senses.dart';
 import '../voice/hes_voice.dart';
+import 'addon_browser.dart';
 import 'cards.dart';
 import 'hes_ui.dart';
 
@@ -292,7 +293,7 @@ class _AddonViewState extends State<AddonView> {
     if (a != null) {
       hes.addonOpened(a);
       final sc = a['screen'];
-      if (sc is Map && sc['fullscreen'] == true && '${a['html'] ?? ''}'.isNotEmpty) {
+      if (sc is Map && sc['fullscreen'] == true && ('${a['html'] ?? ''}'.isNotEmpty || a['kind'] == 'browser')) {
         WidgetsBinding.instance.addPostFrameCallback((_) => Get.to(() => AddonPlay(id: widget.id)));
       }
     }
@@ -487,13 +488,14 @@ class _AddonViewState extends State<AddonView> {
       final autos = all.where((f) => f['auto'] != null).toList();
       final rules = ((a['rules'] as List?) ?? const []).whereType<Map>().toList();
       final items = ((a['items'] as List?) ?? const []).whereType<Map>().toList();
+      final browser = a['kind'] == 'browser';
       final hasHtml = '${a['html'] ?? ''}'.isNotEmpty;
       final panel = addonPanel(hes.e, a);
       return HesPage(
         title: '${a['name']}',
         subtitle: 'ADDON · v${a['version'] ?? 1} · ${'${a['domain'] ?? 'custom'}'.toUpperCase()}',
         actions: [
-          if (hasHtml)
+          if (hasHtml || browser)
             IconButton(tooltip: 'Play full screen', icon: const Icon(Icons.fullscreen, size: 22), onPressed: () => Get.to(() => AddonPlay(id: widget.id))),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert, size: 20),
@@ -560,7 +562,7 @@ class _AddonViewState extends State<AddonView> {
                 ]),
               ),
             ),
-          if (hasHtml) Padding(padding: const EdgeInsets.only(bottom: 10), child: AddonScreen(addon: a)),
+          if (hasHtml || browser) Padding(padding: const EdgeInsets.only(bottom: 10), child: AddonScreen(addon: a)),
           if ((panel['sections'] as List).isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: HesCard(panel)),
           if (fs.isNotEmpty)
             SysPanel(
@@ -757,7 +759,8 @@ class AddonScreen extends StatefulWidget {
   }
 
   @override
-  State<AddonScreen> createState() => _AddonScreenState();
+  // A browser add-on is a native web view HES drives (addon_browser.dart); every other add-on is its sandboxed HTML.
+  State<AddonScreen> createState() => addon['kind'] == 'browser' ? AddonBrowserState() : _AddonScreenState();
 }
 
 class _AddonScreenState extends State<AddonScreen> {

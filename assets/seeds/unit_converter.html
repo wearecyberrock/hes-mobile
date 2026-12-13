@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Unit Converter</title>
+<style>
+:root{--bg:#0b0d12;--panel:#111827;--line:#1f2937;--text:#e6edf3;--dim:#8b98a9;--acc:#38bdf8;--gold:#fbbf24;--red:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:ui-monospace,Menlo,Consolas,monospace}
+#app{max-width:480px;margin:0 auto;padding:10px;display:flex;flex-direction:column;gap:10px}
+h1{font-size:13px;letter-spacing:.14em;color:var(--dim);margin:2px 0}h1 b{color:var(--acc)}
+#cats{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+#cats button{flex:0 0 auto;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:18px;padding:9px 13px;font:inherit;font-size:13px}
+#cats button.on{border-color:var(--acc);color:var(--acc);box-shadow:0 0 10px #38bdf833}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.row{display:flex;gap:8px;align-items:center}
+input,select{background:#0b111c;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:12px;font:inherit;font-size:18px;min-width:0}
+input{flex:1}select{flex:0 0 46%;font-size:14px}
+input:focus,select:focus{outline:none;border-color:var(--acc)}
+#swap{align-self:center;border:1px solid var(--line);background:#0f1522;color:var(--acc);border-radius:50%;width:46px;height:46px;font-size:20px}
+#formula{font-size:12px;color:var(--dim);text-align:center;min-height:16px}
+#all{font-size:14px}
+#all div{display:flex;justify-content:space-between;padding:8px 2px;border-bottom:1px solid #1f293766}
+#all div span:first-child{color:var(--dim)}
+#all div.hit span:last-child{color:var(--gold)}
+#recent{display:flex;flex-wrap:wrap;gap:6px}
+#recent button{border:1px solid var(--line);background:transparent;color:var(--dim);border-radius:8px;padding:6px 9px;font:inherit;font-size:12px}
+.lbl{font-size:11px;color:var(--dim);letter-spacing:.1em}
+</style>
+</head>
+<body>
+<div id="app">
+  <h1><b>CONVERT</b> · HES</h1>
+  <div id="cats"></div>
+  <div class="box">
+    <div class="row"><input id="a" inputmode="decimal" value="1" aria-label="from value"><select id="ua" aria-label="from unit"></select></div>
+    <button id="swap" aria-label="swap">⇅</button>
+    <div class="row"><input id="b" inputmode="decimal" aria-label="to value"><select id="ub" aria-label="to unit"></select></div>
+    <div id="formula"></div>
+  </div>
+  <div class="lbl">EVERY UNIT</div>
+  <div class="box" id="all"></div>
+  <div class="lbl">RECENT</div>
+  <div id="recent"></div>
+</div>
+<script>
+(function(){
+'use strict';
+// Each unit: [symbol, name, factor to the category's base unit, aliases]. Temperature is special.
+var C={
+ length:{base:'m',u:[['mm','millimetre',.001],['cm','centimetre',.01],['m','metre',1],['km','kilometre',1000],['in','inch',.0254,'inches'],['ft','foot',.3048,'feet'],['yd','yard',.9144],['mi','mile',1609.344,'miles'],['nmi','nautical mile',1852]]},
+ mass:{base:'kg',u:[['mg','milligram',1e-6],['g','gram',.001],['kg','kilogram',1,'kilo kilos'],['t','tonne',1000],['oz','ounce',.028349523125],['lb','pound',.45359237,'lbs pounds'],['st','stone',6.35029318]]},
+ temperature:{base:'C',u:[['C','Celsius',0,'°c celsius'],['F','Fahrenheit',0,'°f fahrenheit'],['K','Kelvin',0,'kelvin']]},
+ volume:{base:'L',u:[['mL','millilitre',.001,'ml'],['L','litre',1,'l liter litre'],['m³','cubic metre',1000,'m3'],['tsp','teaspoon (US)',.00492892],['tbsp','tablespoon (US)',.0147868],['floz','fluid ounce (US)',.0295735,'fl oz'],['cup','cup (US)',.236588],['pt','pint (US)',.473176],['gal','gallon (US)',3.78541,'gallons'],['impgal','gallon (UK)',4.54609]]},
+ area:{base:'m²',u:[['cm²','square centimetre',1e-4,'cm2'],['m²','square metre',1,'m2'],['ha','hectare',1e4],['km²','square kilometre',1e6,'km2'],['ft²','square foot',.09290304,'ft2 sqft'],['ac','acre',4046.8564224,'acres'],['mi²','square mile',2589988.110336,'mi2']]},
+ speed:{base:'m/s',u:[['m/s','metres per second',1],['km/h','kilometres per hour',1/3.6,'kmh kph'],['mph','miles per hour',.44704],['kn','knot',.514444,'knots']]},
+ time:{base:'s',u:[['ms','millisecond',.001],['s','second',1,'sec'],['min','minute',60],['h','hour',3600,'hr hours'],['d','day',86400,'days'],['wk','week',604800,'weeks'],['yr','year (365.25 d)',31557600,'years']]},
+ data:{base:'B',u:[['b','bit',.125],['B','byte',1],['KB','kilobyte',1e3],['MB','megabyte',1e6],['GB','gigabyte',1e9],['TB','terabyte',1e12],['KiB','kibibyte',1024],['MiB','mebibyte',1048576],['GiB','gibibyte',1073741824]]},
+ energy:{base:'J',u:[['J','joule',1],['kJ','kilojoule',1000],['cal','calorie',4.184],['kcal','kilocalorie',4184,'calories'],['Wh','watt-hour',3600],['kWh','kilowatt-hour',3.6e6]]},
+ pressure:{base:'Pa',u:[['Pa','pascal',1],['kPa','kilopascal',1000],['bar','bar',1e5],['atm','atmosphere',101325],['psi','pound per sq inch',6894.757],['mmHg','millimetre of mercury',133.322]]}
+};
+function toBase(cat,u,v){if(cat!=='temperature')return v*u[2];return u[0]==='C'?v:u[0]==='F'?(v-32)*5/9:v-273.15;}
+function fromBase(cat,u,v){if(cat!=='temperature')return v/u[2];return u[0]==='C'?v:u[0]==='F'?v*9/5+32:v+273.15;}
+function conv(cat,a,b,v){return fromBase(cat,b,toBase(cat,a,v));}
+function fmt(v){if(!isFinite(v))return '—';var a=Math.abs(v);if(a!==0&&(a>=1e12||a<1e-6))return v.toExponential(6).replace(/\.?0+e/,'e');return String(parseFloat(v.toPrecision(10)));}
+function unit(cat,s){s=String(s||'').trim();var lo=s.toLowerCase().replace(/^°\s*/,'°');var one=lo.replace(/(e?s)$/,'');var us=C[cat].u;
+  var nm=function(u){return u[1].toLowerCase().replace(/\s*\(.*\)$/,'')};
+  return us.filter(function(u){return u[0]===s})[0]||us.filter(function(u){var al=(u[3]||'').split(' ');return u[0].toLowerCase()===lo||nm(u)===lo||nm(u)+'s'===lo||nm(u)===one||nm(u)+'e'===one||al.indexOf(lo)>=0})[0]||null;}
+function find(s){for(var k in C){var u=unit(k,s);if(u)return {cat:k,u:u};}return null;}
+
+var S={cat:'length',a:'m',b:'ft',v:'1',recent:[]};
+try{var st=window.HES&&HES.store;if(st&&C[st.cat]){S.cat=st.cat;S.a=st.a;S.b=st.b;S.v=String(st.v==null?'1':st.v);S.recent=Array.isArray(st.recent)?st.recent.slice(0,8):[];}}catch(e){}
+var $=function(id){return document.getElementById(id)};
+Object.keys(C).forEach(function(k){var b=document.createElement('button');b.textContent=k;b.setAttribute('data-sq',k);b.addEventListener('click',function(){pick(k)});$('cats').appendChild(b);});
+function pick(k){S.cat=k;var us=C[k].u;S.a=us[Math.min(2,us.length-1)][0];S.b=us[Math.min(3,us.length-1)][0];if(k==='temperature'){S.a='C';S.b='F';}fill();go();}
+function fill(){
+  [].forEach.call($('cats').children,function(b){b.classList.toggle('on',b.textContent===S.cat)});
+  ['ua','ub'].forEach(function(id){var s=$(id);s.innerHTML='';C[S.cat].u.forEach(function(u){var o=document.createElement('option');o.value=u[0];o.textContent=u[0]+' · '+u[1];s.appendChild(o);});});
+  if(!unit(S.cat,S.a))S.a=C[S.cat].u[0][0];if(!unit(S.cat,S.b))S.b=C[S.cat].u[1][0];
+  $('ua').value=S.a;$('ub').value=S.b;$('a').value=S.v;
+}
+var saveT;
+function go(from){
+  var cat=S.cat,A=unit(cat,S.a),B=unit(cat,S.b);
+  if(from==='b'){var w=parseFloat($('b').value.replace(',','.'));if(!isNaN(w)){S.v=fmt(conv(cat,B,A,w));$('a').value=S.v;}}
+  else{S.v=$('a').value;}
+  var v=parseFloat(String(S.v).replace(',','.'));
+  if(from!=='b')$('b').value=isNaN(v)?'':fmt(conv(cat,A,B,v));
+  $('formula').textContent=isNaN(v)?'Type a number':'1 '+A[0]+' = '+fmt(conv(cat,A,B,1))+' '+B[0];
+  var all=$('all');all.innerHTML='';
+  C[cat].u.forEach(function(u){var d=document.createElement('div');if(u[0]===B[0])d.className='hit';var x=document.createElement('span'),y=document.createElement('span');x.textContent=u[1];y.textContent=isNaN(v)?'—':fmt(conv(cat,A,u,v))+' '+u[0];d.appendChild(x);d.appendChild(y);d.addEventListener('click',function(){S.b=u[0];$('ub').value=u[0];go();});all.appendChild(d);});
+  var rec=$('recent');rec.innerHTML='';S.recent.forEach(function(r){var b=document.createElement('button');b.textContent=r.cat+': '+r.a+'→'+r.b;b.addEventListener('click',function(){S.cat=r.cat;S.a=r.a;S.b=r.b;fill();go();});rec.appendChild(b);});
+  clearTimeout(saveT);saveT=setTimeout(remember,900);
+  try{hesState({category:cat,value:S.v,from:A[0],to:B[0],result:$('b').value})}catch(e){}
+}
+function remember(){var k=S.cat+S.a+S.b;S.recent=[{cat:S.cat,a:S.a,b:S.b}].concat(S.recent.filter(function(r){return r.cat+r.a+r.b!==k})).slice(0,8);
+  try{hesSave({cat:S.cat,a:S.a,b:S.b,v:S.v,recent:S.recent})}catch(e){}}
+$('a').addEventListener('input',function(){go('a')});
+$('b').addEventListener('input',function(){go('b')});
+$('ua').addEventListener('change',function(){S.a=this.value;go();});
+$('ub').addEventListener('change',function(){S.b=this.value;go();});
+$('swap').addEventListener('click',function(){var t=S.a;S.a=S.b;S.b=t;$('a').value=$('b').value||S.v;fill();go();try{hesEvent('swap',{from:S.a,to:S.b})}catch(e){}});
+
+// For HES and tests: hesConvert(5, "km", "mi") → "3.106855961"
+window.hesConvert=function(v,from,to){var f=find(from);if(!f)throw new Error('unknown unit '+from);var t=unit(f.cat,to);if(!t)throw new Error('cannot convert '+f.u[1]+' to '+to);return fmt(conv(f.cat,f.u,t,+v));};
+// HES acts here: {type:"convert", value:5, from:"km", to:"mi"} · {type:"category", name:"mass"}
+try{hesOnAction(function(a){a=a||{};
+  if(a.type==='convert'){var f=find(a.from);if(!f)return 'unknown unit: '+a.from;var t=unit(f.cat,a.to);if(!t)return 'cannot convert '+f.u[1]+' to '+a.to;
+    S.cat=f.cat;S.a=f.u[0];S.b=t[0];S.v=String(a.value==null?1:a.value);fill();go();try{hesEvent('convert',{value:S.v,from:S.a,to:S.b,result:$('b').value})}catch(e){}
+    return S.v+' '+S.a+' = '+$('b').value+' '+S.b;}
+  if(a.type==='category'&&C[a.name]){pick(a.name);return 'showing '+a.name;}
+  return 'unknown action: try {type:"convert", value, from, to}';
+});}catch(e){}
+fill();go();
+})();
+</script>
+</body>
+</html>
