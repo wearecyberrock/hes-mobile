@@ -432,6 +432,31 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
     throw Exception(errors.isEmpty ? 'No brain connected. Pair Assimilis, sign in to ChatGPT, add an API key or install the System Core (System → Brain).' : errors.join(' · '));
   }
 
+  /// What a vision model sees in the image at [imagePath] (plain text): the screen agent's eyes. Only brains that
+  /// really receive the image are used: the Assimilis chat login, ChatGPT, an API key (never the text-only Link).
+  Future<String> see(String system, String prompt, String imagePath) async {
+    final chosen = await source;
+    final order = chosen == BrainSource.auto || chosen == BrainSource.local ? [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey] : [chosen];
+    final errors = <String>[];
+    for (final src in order) {
+      try {
+        final String out;
+        if (src == BrainSource.assimilis) {
+          if (!await HermesLink.instance.configured) continue;
+          HermesLink.instance.newConversation();
+          out = await HermesLink.instance.chat('$system\n\n$prompt', images: {'hes-screen-${DateTime.now().millisecondsSinceEpoch}.jpg': await File(imagePath).readAsBytes()});
+        } else {
+          if (!await available(src)) continue;
+          out = await _askRaw(src, system, prompt, const [], imagePath, lead: 'TASK', maxTokens: 700);
+        }
+        if (out.trim().isNotEmpty) return out;
+      } catch (err) {
+        errors.add('${src.label}: ${_short(err)}');
+      }
+    }
+    throw Exception(errors.isEmpty ? 'no brain that can see images is connected' : errors.join('; '));
+  }
+
   Future<String> _askRaw(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath, {String lead = 'PLAYER SAYS', int maxTokens = 400}) async {
     switch (src) {
       case BrainSource.assimilis:

@@ -9,6 +9,7 @@ import 'task_history_logger.dart';
 import 'shizuku_service.dart';
 import 'skill_memory_service.dart';
 import 'recovery_engine.dart';
+import 'screen_eyes.dart';
 import '../models/saved_skill.dart';
 
 /// Executes multi-step UI automation tasks using LLM-guided screen reading.
@@ -18,6 +19,7 @@ import '../models/saved_skill.dart';
 class TaskExecutor {
   final AiService _aiService;
   final ScreenAutomationService _screenService;
+  late final ScreenEyes _eyes = ScreenEyes(_screenService);
   final AppLauncherService _appLauncher;
   final ShizukuService _shizukuService;
   final NotificationService _notificationService = NotificationService();
@@ -111,6 +113,17 @@ Rules:
     return text.trim();
   }
 
+  /// Before a task is reported done, the eyes check the final screen (twice "not done" and the agent's word stands).
+  /// Returns why it is not done, or null when it is (or cannot be checked).
+  Future<String?> _verifyDone(String goal, int fails) async {
+    if (!ScreenEyes.available || fails >= 2) return null;
+    _report('Checking it worked…');
+    await Future.delayed(const Duration(milliseconds: 800));
+    final v = await _eyes.verify(goal);
+    if (v == null || v.done) return null;
+    return v.why.isEmpty ? 'the result is not visible' : v.why;
+  }
+
   /// Execute a multi-step task with LLM guidance
   /// [hints] = extra guidance for this job (how the target app is laid out), added under the task.
   Future<String> executeTask(String userGoal, {String hints = ''}) async {
@@ -174,6 +187,10 @@ Rules:
     String lastFailedAction = '';
     int totalTokens = 0;
     final List<ActionStep> executedSteps = [];
+    // HES eyes: did the last action change the screen, and how often "done" was checked and found not done.
+    bool lastNoChange = false;
+    int verifyFails = 0;
+    Future<String> dump() => _aiService.useScreenCompression ? _screenService.getCompressedScreenDescription(userGoal) : _screenService.getScreenDescription();
 
     if (shortcut != null && shortcut.isNotEmpty) {
       results.add('Using navigation shortcut: ${shortcut.length} steps');
@@ -246,9 +263,18 @@ Rules:
       await Future.delayed(Duration(milliseconds: delay));
 
       // 1. Read the current screen text
-      final screenContent = _aiService.useScreenCompression
-          ? await _screenService.getCompressedScreenDescription(userGoal)
-          : await _screenService.getScreenDescription();
+      final screenContent = await dump();
+      final beforeFp = ScreenEyes.fingerprint(screenContent);
+      // Better eyes: when the tree is thin (videos, unlabeled icons) or the agent is failing, a vision model reads
+      // a screenshot and its findings go into the prompt.
+      String eyesText = '';
+      if (ScreenEyes.available && (ScreenEyes.isThin(screenContent) || consecutiveFailures >= 2 || lastNoChange)) {
+        _report('Looking at the screen…');
+        final seen = await _eyes.look(userGoal);
+        if (seen != null && seen.trim().isNotEmpty) {
+          eyesText = '\n\nVISION (a vision model read a screenshot of this screen; positions are screen pixels you can use with click_at):\n${seen.trim()}';
+        }
+      }
       developer.log(
         '=== SCREEN DUMP (Step ${step + 1}) ===\n$screenContent',
         name: 'PrivateAgent',
@@ -271,7 +297,7 @@ Rules:
           '''TASK: $userGoal${hints.isEmpty ? '' : '\n\n$hints'}
 
 CURRENT SCREEN TEXT DUMP:
-$screenContent$prevResultStr$failureHint
+$screenContent$eyesText$prevResultStr$failureHint
 Step ${step + 1}/${_aiService.maxSteps}. Look at the text dump and coordinates. What is the next action?''';
 
       developer.log('=== AI PROMPT ===\n$prompt', name: 'PrivateAgent');
@@ -528,6 +554,13 @@ Step ${step + 1}/${_aiService.maxSteps}. Look at the text dump and coordinates. 
           break;
 
         case 'done':
+          final notYet = await _verifyDone(userGoal, verifyFails);
+          if (notYet != null) {
+            verifyFails++;
+            results.add('VERIFY: the screen shows it is not done yet: $notYet');
+            _report('Not done yet: $notYet');
+            continue;
+          }
           results.add('Task complete: $reasoning');
           _report('Task complete: $reasoning');
           await _notificationService.showTaskCompleteNotification(
@@ -539,6 +572,15 @@ Step ${step + 1}/${_aiService.maxSteps}. Look at the text dump and coordinates. 
 
         default:
           actionResult = 'Unknown action: $action';
+      }
+
+      // Act → verify: a tap or typing that changed nothing on screen probably did not work; say so.
+      if (success && const {'click_text', 'click_at', 'type_text', 'press_enter'}.contains(action)) {
+        await Future.delayed(const Duration(milliseconds: 900));
+        lastNoChange = ScreenEyes.fingerprint(await dump()) == beforeFp;
+        if (lastNoChange) actionResult = '$actionResult, but the screen did not change: it may not have worked (look again before repeating it)';
+      } else {
+        lastNoChange = false;
       }
 
       developer.log(
@@ -615,6 +657,13 @@ Step ${step + 1}/${_aiService.maxSteps}. Look at the text dump and coordinates. 
       }
 
       if (isComplete) {
+        final notYet = await _verifyDone(userGoal, verifyFails);
+        if (notYet != null) {
+          verifyFails++;
+          results.add('VERIFY: the screen shows it is not done yet: $notYet');
+          _report('Not done yet: $notYet');
+          continue;
+        }
         results.add('Task complete.');
         _report('Task complete.');
         await _notificationService.showTaskCompleteNotification(

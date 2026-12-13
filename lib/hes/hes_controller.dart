@@ -18,6 +18,7 @@ import '../assimilis/links/hermes_link.dart';
 import '../phone_agent/services/ai_service.dart';
 import '../phone_agent/services/app_launcher_service.dart';
 import '../phone_agent/services/screen_automation_service.dart';
+import '../phone_agent/services/screen_eyes.dart';
 import '../phone_agent/services/shizuku_service.dart';
 import '../phone_agent/services/task_executor.dart';
 import 'brain/actions.dart';
@@ -134,6 +135,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     unawaited(TokenMeter.instance.load());
     // Phone tasks (the screen agent) think with whatever brain HES has: no separate API key needed.
     AiService.sharedBrain = (sys, msgs) async => (await HesBrain.instance.complete(sys, msgs, maxTokens: 800)).text;
+    ScreenEyes.vision = (sys, prompt, image) => HesBrain.instance.see(sys, prompt, image);
     HesBrain.liveRead = _liveRead;
     WidgetsBinding.instance.addObserver(this);
     e.rollover(); // today's board is ready before the first frame
