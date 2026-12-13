@@ -491,7 +491,12 @@ class _Bubble extends StatelessWidget {
               ),
             ),
           SelectableText(l.text, style: AssimilisBrand.body(14, color: l.source == 'error' ? Hes.red : AssimilisBrand.text)),
-          for (final c in l.cards) c['template'] == 'addon' ? _addonCard(c) : HesCard(c),
+          for (final c in l.cards)
+            c['template'] == 'addon'
+                ? _addonCard(c)
+                : c['template'] == 'object'
+                    ? ChatObjectView(c)
+                    : HesCard(c),
           for (final v in l.videos.take(5))
             InkWell(
               onTap: () => launchUrl(Uri.parse(v.url), mode: LaunchMode.externalApplication),

@@ -69,6 +69,17 @@ void main() {
     AutoMode(hes.state.ext).killed = true;
     return show(t, const AutoModeView(), scaffold: false);
   });
+  testWidgets('A chat object in a chat answer, and KEEP makes it an addon', (t) async {
+    final card = {'template': 'object', 'title': 'Sleep this week', 'html': '<div id=c>7h</div>', 'data': {'mon': 7}};
+    await show(t, ChatObjectView(card));
+    final a = ChatObjectView.asAddon(card);
+    expect(identical(a, ChatObjectView.asAddon(card)), isTrue);
+    final kept = ChatObjectView.keep(hes, card, quiet: true)!;
+    expect(kept['html'], '<div id=c>7h</div>');
+    expect(hes.state.addons.where((x) => x['name'] == 'Sleep this week'), hasLength(1));
+    expect(identical(ChatObjectView.keep(hes, card, quiet: true), kept), isTrue); // no duplicate
+    await t.pump(const Duration(seconds: 1)); // let the save timer run
+  });
   testWidgets('Achievements', (t) {
     HesEngine(hes.state).logActivity('did 40 push-ups', StatId.STR);
     return show(t, const AchievementsView(), scaffold: false);

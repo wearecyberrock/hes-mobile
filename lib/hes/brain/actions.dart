@@ -63,7 +63,7 @@ class BrainResult {
   final String reply;
   final List<BrainAction> actions;
   final String source; // instant | assimilis | chatgpt | api | local | offline
-  /// Things to draw under the reply: `{"template": "food|workout|panel", "title": ..., "data"/"sections": ...}`.
+  /// Things to draw under the reply: `{"template": "food|workout|panel|object", "title": ..., "data"/"sections"/"html": ...}`.
   final List<Map<String, dynamic>> cards;
   const BrainResult(this.reply, this.actions, this.source, {this.cards = const []});
 

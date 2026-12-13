@@ -950,3 +950,110 @@ class _AddonCodePageState extends State<AddonCodePage> {
     );
   }
 }
+
+/// A CHAT OBJECT: a small live screen the Core drew inside its answer (a chart, a table, a card), run in the same
+/// sandbox as addon screens. KEEP makes it an addon; IMPROVE keeps it and hands it to the builder, like EVOLVE.
+class ChatObjectView extends StatelessWidget {
+  final Map<String, dynamic> card;
+  const ChatObjectView(this.card, {super.key});
+
+  static const maxHtml = 24 * 1024;
+
+  /// The object as an (uninstalled) addon map, made once per card so the web view keeps its state.
+  static Map<String, dynamic> asAddon(Map<String, dynamic> card) {
+    final cached = card['_addon'];
+    if (cached is Map<String, dynamic>) return cached;
+    var html = '${card['html'] ?? ''}';
+    if (html.length > maxHtml) html = '<p style="padding:12px">This object was too big to show (over 24 KB).</p>';
+    final title = '${card['title'] ?? 'Object'}'.trim();
+    final a = <String, dynamic>{
+      'id': 'obj-${html.hashCode.toUnsigned(32).toRadixString(36)}',
+      'name': title.isEmpty ? 'Object' : title,
+      'kind': 'object',
+      'domain': 'object',
+      'fields': <Map<String, dynamic>>[],
+      'entries': <Map<String, dynamic>>[],
+      'views': [
+        {'kind': 'html'}
+      ],
+      'html': html,
+      'store': card['data'],
+      'version': 1,
+    };
+    card['_addon'] = a;
+    return a;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    final a = asAddon(card);
+    if ('${a['html']}'.trim().isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: SysPanel(
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('${a['name']}'.toUpperCase(), style: AssimilisBrand.display(12, color: Hes.sysSoft)),
+          const SizedBox(height: 6),
+          AddonScreen(addon: a),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            TextButton(onPressed: () => keep(hes, card), child: const Text('KEEP')),
+            TextButton(
+              onPressed: () async {
+                final change = await _ask(context);
+                if (change == null || change.isEmpty) return;
+                final kept = keep(hes, card, quiet: true);
+                if (kept != null) Hes.toast(hes.startEdit(kept, change));
+              },
+              child: const Text('IMPROVE'),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  /// Installs the object as an addon (System → Addons). Returns the installed addon.
+  static Map<String, dynamic>? keep(HesController hes, Map<String, dynamic> card, {bool quiet = false}) {
+    final a = asAddon(card);
+    final have = Addons(hes.e).find('${a['name']}');
+    if (have != null && '${have['html']}' == '${a['html']}') {
+      if (!quiet) Hes.toast('${a['name']} is already in System → Addons.');
+      return have;
+    }
+    try {
+      final f = Addons(hes.e).forge({
+        'name': a['name'],
+        'kind': 'app',
+        'domain': 'tools',
+        'description': 'Kept from a chat answer',
+        'fields': const [],
+        'views': const [
+          {'kind': 'html'}
+        ],
+        'html': a['html'],
+        'why': 'kept from chat',
+      }, exact: true);
+      if (a['store'] != null) Addons(hes.e).save(f.addon, a['store']);
+      hes.changed();
+      if (!quiet) Hes.toast('${a['name']} is kept: System → Addons.');
+      return f.addon;
+    } catch (err) {
+      Hes.toast('$err'.replaceFirst('Bad state: ', ''));
+      return null;
+    }
+  }
+
+  static Future<String?> _ask(BuildContext context) {
+    final c = TextEditingController();
+    return Get.dialog<String>(AlertDialog(
+      title: const Text('Improve it'),
+      content: TextField(controller: c, autofocus: true, maxLines: 3, decoration: const InputDecoration(hintText: 'e.g. add last month, show averages, make it a line chart')),
+      actions: [
+        TextButton(onPressed: () => Get.back(), child: const Text('CANCEL')),
+        TextButton(onPressed: () => Get.back(result: c.text.trim()), child: const Text('IMPROVE')),
+      ],
+    ));
+  }
+}
