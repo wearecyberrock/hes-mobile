@@ -3,6 +3,7 @@ import 'dart:math';
 
 import '../signals/phone_signals.dart';
 import 'addon_builder.dart';
+import 'addon_perms.dart';
 import 'engine.dart';
 import 'models.dart';
 
@@ -153,6 +154,11 @@ class Addons {
       out['html'] = html;
       if (!views.any((v) => v['kind'] == 'html')) (out['views'] as List).insert(0, {'kind': 'html'});
     }
+    // Capabilities beyond the sandbox: what the design asks for plus what its code calls. The owner's decisions stay.
+    final perms = AddonPerms.declared(a.containsKey('perms') ? a['perms'] : old?['perms'], html: html);
+    if (perms.isNotEmpty) out['perms'] = perms;
+    if (old?['grants'] is Map) out['grants'] = old!['grants'];
+    if (old?['permUse'] != null) out['permUse'] = old!['permUse'];
     return out;
   }
 
@@ -511,7 +517,7 @@ class Addons {
     if (prior?['declined'] == true && now - ((prior!['at'] as num?)?.toInt() ?? 0) < const Duration(days: 30).inMilliseconds) return null;
     final old = find(name);
     final spec_ = spec(design, old: old, now: now);
-    final clean = {for (final key in spec_.keys) if (!const {'id', 'entries', 'createdAt', 'updatedAt', 'version', 'store', 'use', 'history', 'stats'}.contains(key)) key: spec_[key]};
+    final clean = {for (final key in spec_.keys) if (!const {'id', 'entries', 'createdAt', 'updatedAt', 'version', 'store', 'use', 'history', 'stats', 'grants', 'permUse'}.contains(key)) key: spec_[key]};
     if (old != null && !design.keys.any((key) => key != 'name' && key != 'why')) return null;
     final x = <String, dynamic>{'id': 'sug-$now-${s.addonSuggestions.length}', 'design': clean, 'why': _cut(why, 200), 'from': from, 'at': now, if (old != null) 'evolves': old['id']};
     if (prior != null) s.addonSuggestions.remove(prior);
@@ -756,6 +762,8 @@ class Addons {
     final now = e.clock.now().millisecondsSinceEpoch;
     addon['history'] = AddonBuilder.pushHistory(addon, '${addon['html'] ?? ''}', at: now, note: 'before going back to v${h[index]['v']}');
     addon['html'] = target;
+    final perms = AddonPerms.declared(addon['perms'], html: target);
+    if (perms.isNotEmpty) addon['perms'] = perms;
     addon['version'] = ((addon['version'] as num?)?.toInt() ?? 1) + 1;
     addon['updatedAt'] = now;
     e.event('system', 'Addon ${addon['name']}: back to the code of v${h[index]['v']} (now v${addon['version']})');
@@ -790,7 +798,7 @@ class Addons {
   /// The design only (no entries, no saved data): what you send a friend so their HES can install the same addon.
   static Map<String, dynamic> shareable(Map<String, dynamic> addon) => {
         'hesAddon': 1,
-        for (final k in const ['name', 'domain', 'description', 'accent', 'fields', 'goal', 'views', 'rules', 'log_words', 'skill', 'html', 'items', 'screen'])
+        for (final k in const ['name', 'domain', 'description', 'accent', 'fields', 'goal', 'views', 'rules', 'log_words', 'skill', 'html', 'items', 'screen', 'perms'])
           if (addon[k] != null) k: addon[k],
       };
 
@@ -814,7 +822,8 @@ class Addons {
     final g = goalStatus(addon);
     final fs = ((addon['fields'] as List?) ?? const []).whereType<Map>();
     return {
-      'addon': {for (final k in addon.keys) if (!const {'html', 'entries', 'skill', 'store', 'use', 'history', 'stats'}.contains(k)) k: addon[k]},
+      'addon': {for (final k in addon.keys) if (!const {'html', 'entries', 'skill', 'store', 'use', 'history', 'stats', 'grants', 'permUse'}.contains(k)) k: addon[k]},
+      'perms': AddonPerms.view(addon),
       'entries': ((addon['entries'] as List?) ?? const []).reversed.take(300).toList().reversed.toList(),
       'today': {for (final f in fs) '${f['key']}': dayTotal(addon, '${f['key']}', e.today)},
       'week': {for (final f in fs) '${f['key']}': [for (final d in series(addon, '${f['key']}')) d.value]},

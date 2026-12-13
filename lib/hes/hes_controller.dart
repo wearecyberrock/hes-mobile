@@ -31,6 +31,7 @@ import 'brain/token_meter.dart';
 import 'chat/chat_sessions.dart';
 import 'engine/addon_builder.dart';
 import 'engine/addon_live.dart';
+import 'engine/addon_perms.dart';
 import 'engine/addons.dart';
 import 'engine/engine.dart';
 import 'engine/models.dart';
@@ -42,6 +43,8 @@ import 'engine/screen_memory.dart';
 import 'phone/auto_reply.dart';
 import 'phone/messenger.dart';
 import 'phone/senses.dart';
+import 'tools/addon_fetch.dart';
+import 'tools/addon_io.dart';
 import 'tools/connectors.dart';
 import '../phone_agent/services/notification_service.dart';
 import 'tools/business_brief.dart';
@@ -1046,7 +1049,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'social':
         return _social(a);
       case 'build':
-        return startBuild(a.str('name'), a.str('brief', a.str('description')), fields: a.args['fields'], fullscreen: a.args['fullscreen'] == true);
+        return startBuild(a.str('name'), a.str('brief', a.str('description')), fields: a.args['fields'], fullscreen: a.args['fullscreen'] == true, perms: a.args['perms']);
       case 'edit_addon':
         final target = Addons(eng).find(a.str('addon', a.str('name')));
         if (target == null) return 'No addon called "${a.str('addon')}". Ask me to build it.';
@@ -1860,12 +1863,12 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
   // ── The addon builder: any app or game, built on request ──
 
   /// Starts building an app or game in the background. Returns a line for the chat at once.
-  String startBuild(String name, String brief, {Object? fields, bool fullscreen = false}) {
+  String startBuild(String name, String brief, {Object? fields, bool fullscreen = false, Object? perms}) {
     final n = name.trim().isEmpty ? 'New App' : (name.trim().length > 40 ? name.trim().substring(0, 40) : name.trim());
     if (brief.trim().isEmpty) return 'What should $n do?';
     if (building.containsKey(n)) return '$n is already being built.';
     building[n] = 'writing the code…';
-    unawaited(_build(n, brief.trim(), fields, fullscreen));
+    unawaited(_build(n, brief.trim(), fields, fullscreen, AddonPerms.declared(perms)));
     return 'Building $n… a whole app takes a minute or two. I will tell you when it is ready (System → Addons).';
   }
 
@@ -1918,10 +1921,10 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
     chat.add(ChatLine(false, 'I could not build $name: $why.${why.contains('No brain') || why.contains('too small') ? ' Building apps needs Assimilis, a ChatGPT sign-in or an API key (the on-phone model is too small).' : ' Ask again and I will retry.'}', source: 'error'));
   }
 
-  Future<void> _build(String name, String brief, Object? fields, bool fullscreen) async {
+  Future<void> _build(String name, String brief, Object? fields, bool fullscreen, List<String> perms) async {
     try {
       final fs = [for (final f in (fields is List ? fields : const [])) if (f is Map) f.cast<String, dynamic>()];
-      final req = AddonBuilder.newRequest(name: name, brief: brief, fields: fs);
+      final req = AddonBuilder.newRequest(name: name, brief: brief, fields: fs, perms: perms);
       final html = await _finish(name, await _write(req), req);
       final probs = AddonBuilder.problems(html);
       if (AddonBuilder.fatal(probs)) throw Exception(probs.join('; '));
@@ -1935,6 +1938,7 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
         'html': html,
         'screen': {'fullscreen': fullscreen},
         'brief': brief,
+        'perms': perms,
         'why': 'built',
       }, exact: true);
       _built(name, f.addon, probs, created: f.created);
@@ -2335,6 +2339,21 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
     final reply = r?.reply.trim() ?? '';
     if (reply.isEmpty) return 'No AI reachable right now. Pair Assimilis or sign in to ChatGPT in Brain & Voice.';
     return reply.length > 1200 ? reply.substring(0, 1200) : reply;
+  }
+
+  AddonCapabilities? _caps;
+
+  /// Add-on permissions: the owner's approvals, limits and the fetch log (`state.ext['addonFetchLog']`).
+  AddonCapabilities get addonCaps => _caps ??= AddonCapabilities(AddonGate(() => state.ext), PhoneAddonIo.build(), changed: changed);
+
+  /// A capability request from an add-on's bridge (location, map tiles, web images, YouTube, camera, files).
+  Future<Map<String, dynamic>> addonCapability(Map<String, dynamic> addon, Map<String, dynamic> m) => addonCaps.handle(addon, m);
+
+  /// The owner turns one capability on or off in the add-on's settings.
+  void addonPermission(Map<String, dynamic> addon, String perm, bool allow) {
+    AddonPerms.decide(addon, perm, allow: allow, at: DateTime.now().millisecondsSinceEpoch);
+    e.event('system', 'Add-on ${addon['name']}: ${AddonPerms.labels[perm] ?? perm} ${allow ? 'allowed' : 'turned off'}');
+    changed();
   }
 
   /// What a custom screen gets: its addon's data, its storage, the player and the last week of phone data.

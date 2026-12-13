@@ -13,6 +13,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../engine/addon_builder.dart';
 import '../engine/addon_live.dart';
+import '../engine/addon_perms.dart';
 import '../engine/addons.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
@@ -344,6 +345,37 @@ class _AddonViewState extends State<AddonView> {
     );
   }
 
+  void _fetchLog(Map<String, dynamic> a) {
+    final l = AddonGate(() => hes.state.ext).entries(addon: a, limit: 150);
+    Get.bottomSheet(
+      Theme(
+        data: Hes.theme(),
+        child: SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.7),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(padding: const EdgeInsets.all(14), child: Text('[ WHAT ${'${a['name']}'.toUpperCase()} FETCHED ]', style: AssimilisBrand.label(12, color: Hes.sysSoft))),
+              if (l.isEmpty) const Padding(padding: EdgeInsets.fromLTRB(14, 0, 14, 20), child: Text('Nothing yet.')),
+              Flexible(
+                child: ListView(shrinkWrap: true, children: [
+                  for (final x in l)
+                    ListTile(
+                      dense: true,
+                      leading: Icon(x['ok'] == true ? Icons.check_circle_outline : Icons.block, size: 16, color: x['ok'] == true ? Hes.green : Hes.red),
+                      title: Text('${AddonPerms.labels['${x['perm']}'] ?? x['perm']} · ${x['what']}', maxLines: 2, overflow: TextOverflow.ellipsis),
+                      subtitle: Text('${_date((x['at'] as num?)?.toInt() ?? 0)}${x['result'] == null ? '' : ' · ${x['result']}'}${x['bytes'] == null ? '' : ' · ${((x['bytes'] as num) / 1024).ceil()} KB'}'),
+                    ),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      ),
+      backgroundColor: AssimilisBrand.panel,
+      isScrollControlled: true,
+    );
+  }
+
   static String _date(int ms) {
     final t = DateTime.fromMillisecondsSinceEpoch(ms);
     return '${t.day}/${t.month} ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
@@ -590,6 +622,35 @@ class _AddonViewState extends State<AddonView> {
               ]),
             ),
           ],
+          if (((a['perms'] as List?) ?? const []).isNotEmpty) ...[
+            const SizedBox(height: 10),
+            SysPanel(
+              title: 'PERMISSIONS',
+              accent: Hes.sys,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (final p in (a['perms'] as List).map((x) => '$x'))
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(AddonPerms.labels[p] ?? p, style: AssimilisBrand.body(13)),
+                    subtitle: Text(
+                        '${AddonPerms.all[p] ?? p} · ${switch (AddonPerms.status(a, p)) { 'granted' => 'allowed', 'denied' => 'off', _ => 'asks the first time it is used' }}',
+                        style: AssimilisBrand.label(9)),
+                    value: AddonPerms.status(a, p) == 'granted',
+                    onChanged: (v) => hes.addonPermission(a, p, v),
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.receipt_long, size: 16),
+                    onPressed: () => _fetchLog(a),
+                    label: Text('WHAT IT FETCHED (${AddonGate(() => hes.state.ext).entries(addon: a).length})'),
+                  ),
+                ),
+                Text('HES does every download for the add-on and logs it; each one has limits per minute and per day.', style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
+              ]),
+            ),
+          ],
           const SizedBox(height: 10),
           SysPanel(
             title: 'EVOLVE',
@@ -656,6 +717,15 @@ class AddonScreen extends StatefulWidget {
       'function hesSpeak(t){__hesPost({speak:String(t==null?"":t)})}'
       'function hesVibrate(ms){__hesPost({vibrate:ms||40})}'
       'function hesFullscreen(){__hesPost({fullscreen:1})}'
+      // Permissions: HES does the work (the page itself stays off the network) and answers with data or {error}.
+      'function hesLocation(cb){__hesAsk({cap:"location"},cb)}'
+      'function hesTile(z,x,y,cb){__hesAsk({cap:"tile",z:z,x:x,y:y},cb)}'
+      'function hesImage(u,cb){__hesAsk({cap:"image",url:String(u||"")},cb)}'
+      'function hesYoutube(q,cb){__hesAsk({cap:"youtube",q:String(q||"")},cb)}'
+      'function hesOpenYoutube(u,cb){__hesAsk({cap:"youtube_open",url:String(u||"")},cb)}'
+      'function hesCamera(cb){__hesAsk({cap:"camera"},cb)}'
+      'function hesPickFile(cb,a){__hesAsk({cap:"file",accept:String(a||"")},cb)}'
+      'function hesPermissions(cb){__hesAsk({perms:1},cb)}'
       // The live bridge: what the agent sees and how it acts. Taps are reported for every add-on, old ones too.
       'function hesState(s){__hesPost({live:1,state:s||{}})}'
       'function hesEvent(t,d){__hesPost({live:1,event:String(t||"event"),data:d===undefined?null:d})}'
@@ -694,6 +764,7 @@ class _AddonScreenState extends State<AddonScreen> {
   String _error = '';
   String _sig = '';
   bool _reported = false;
+  bool _osm = false; // it drew OpenStreetMap tiles: HES shows the attribution too
 
   /// Changes only when this addon's own data does: other activity in HES must not reset a running screen.
   String get _now {
@@ -804,10 +875,19 @@ class _AddonScreenState extends State<AddonScreen> {
       } else if (j['notify'] != null) {
         hes.announce([Addons(hes.e).screenNotice(widget.addon, '${j['notify']}', '${j['body'] ?? ''}')], speak: false);
         hes.changed();
+      } else if (j['cap'] != null && id != null) {
+        if (j['cap'] == 'tile' && !_osm) setState(() => _osm = true);
+        hes.addonCapability(widget.addon, j).then((r) => _reply(id, r));
+      } else if (j['perms'] != null && id != null) {
+        _reply(id, AddonPerms.view(widget.addon));
       } else if (j['ask'] != null && id != null) {
         hes.addonAsk(widget.addon, '${j['ask']}').then((answer) => _reply(id, answer));
       } else if (j['sensors'] != null && id != null) {
-        HesSenses.instance.read(maxAge: const Duration(seconds: 5)).then((s) => _reply(id, s ?? const {}));
+        HesSenses.instance.read(maxAge: const Duration(seconds: 5)).then((s) {
+          final m = Map<String, dynamic>.of(s ?? const {});
+          if (AddonPerms.status(widget.addon, 'location') != 'granted') m.remove('location'); // where you are needs the permission
+          _reply(id, m);
+        });
       } else if (j['data'] != null && id != null) {
         _reply(id, _other('${j['data']}'));
       } else if (j['copy'] != null) {
@@ -846,9 +926,19 @@ class _AddonScreenState extends State<AddonScreen> {
               ),
             ]),
           );
-    if (widget.fill) return Column(children: [Expanded(child: view), ?err]);
+    final osm = !_osm
+        ? null
+        : Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 2, 6, 2),
+              child: Text('Map data ${AddonPerms.osmAttribution}', style: AssimilisBrand.label(8, color: AssimilisBrand.faint)),
+            ),
+          );
+    if (widget.fill) return Column(children: [Expanded(child: view), ?osm, ?err]);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       ClipRRect(borderRadius: BorderRadius.circular(6), child: SizedBox(height: _height, child: view)),
+      ?osm,
       ?err,
     ]);
   }
