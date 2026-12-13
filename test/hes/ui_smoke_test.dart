@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hes/hes/engine/engine.dart';
 import 'package:hes/hes/engine/models.dart';
 import 'package:hes/hes/hes_controller.dart';
 import 'package:hes/hes/phone/auto_mode.dart';
 import 'package:hes/hes/ui/addon_view.dart';
 import 'package:hes/hes/ui/auto_view.dart';
+import 'package:hes/hes/ui/connectors_view.dart';
 import 'package:hes/hes/ui/guard_view.dart';
 import 'package:hes/hes/ui/hes_ui.dart';
 import 'package:hes/hes/ui/launcher_view.dart';
@@ -58,6 +61,16 @@ void main() {
   testWidgets('Shop', (t) => show(t, const ShopView(), scaffold: false));
   testWidgets('Skills', (t) => show(t, const SkillsView(), scaffold: false));
   testWidgets('Addons', (t) => show(t, const AddonsView(), scaffold: false));
+  testWidgets('Connected apps with the post queue', (t) async {
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'), (c) async => null);
+    SharedPreferences.setMockInitialValues({});
+    hes.postQueueAuto = true;
+    await show(t, const ConnectorsView(), scaffold: false);
+    await t.scrollUntilVisible(find.text('CHECK QUEUE'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('CHECK QUEUE'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pump(const Duration(seconds: 1));
+  });
   testWidgets('Settings', (t) => show(t, const SettingsView(), scaffold: false));
   testWidgets('Auto mode with a log', (t) {
     final am = AutoMode(hes.state.ext)..setOn('like', true);

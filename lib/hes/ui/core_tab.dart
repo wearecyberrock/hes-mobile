@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../brain/token_meter.dart';
 import '../hes_controller.dart';
+import '../phone/undo_window.dart';
 import '../voice/hes_voice.dart';
 import 'addon_view.dart';
 import 'core_view.dart';
@@ -279,6 +280,20 @@ class _CoreTabState extends State<CoreTab> {
                 const SizedBox(width: 6),
                 Expanded(child: Text('WATCHING ${hes.watching.value.toUpperCase()}', style: AssimilisBrand.label(9), maxLines: 1, overflow: TextOverflow.ellipsis)),
                 TextButton(onPressed: () => Hes.toast(hes.unwatch()), child: const Text('STOP')),
+              ]),
+            )),
+      Obx(() => hes.undoPending.value.isEmpty
+          ? const SizedBox.shrink()
+          : Container(
+              key: const ValueKey('undo_strip'),
+              margin: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+              padding: const EdgeInsets.only(left: 10),
+              decoration: BoxDecoration(border: Border.all(color: Hes.red.withValues(alpha: 0.6))),
+              child: Row(children: [
+                const Icon(Icons.timer_outlined, size: 14, color: Hes.red),
+                const SizedBox(width: 6),
+                Expanded(child: Text('SENDING SOON · ${hes.undoPending.value}', style: AssimilisBrand.label(9), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                TextButton(onPressed: UndoWindow.undoAll, child: const Text('UNDO')),
               ]),
             )),
       Obx(() => hes.syncStatus.value.isEmpty || !hes.busy.value

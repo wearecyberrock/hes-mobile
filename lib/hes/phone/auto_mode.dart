@@ -80,6 +80,10 @@ class AutoMode {
     return m;
   }
 
+  /// Seconds an automatic send, comment or post waits behind its UNDO notification (0 = no undo window).
+  int get undoSeconds => (config['undoSec'] as num?)?.toInt() ?? 10;
+  set undoSeconds(int v) => config['undoSec'] = v.clamp(0, 60);
+
   bool get killed => config['kill'] == true;
   set killed(bool v) => config['kill'] = v;
 

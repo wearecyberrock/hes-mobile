@@ -82,13 +82,16 @@ class ScreenAutomationService {
   /// Dump the current screen — returns a list of UI elements
   /// Each element has: text, contentDescription, className, isClickable,
   /// isEditable, isScrollable, bounds, index, depth
+  /// The nodes of the last dump: what the indexes in the agent's prompt point at.
+  List<Map<String, dynamic>> lastNodes = const [];
+
   Future<List<Map<String, dynamic>>> dumpScreen() async {
     try {
       final result = await _channel.invokeMethod<List>('dumpScreen');
-      if (result == null) return [];
-      return result.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      if (result == null) return lastNodes = [];
+      return lastNodes = result.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     } catch (e) {
-      return [];
+      return lastNodes = [];
     }
   }
 

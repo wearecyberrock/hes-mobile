@@ -21,6 +21,8 @@ import '../widgets/chat_drawer.dart';
 import '../widgets/home_empty_state.dart';
 import '../core/ui.dart';
 import '../widgets/thought_disclosure.dart';
+import '../hes/tools/termux_cli.dart';
+import '../hub/shadow_brain.dart';
 import '../core/haptics.dart';
 
 // ── Apple-style color helpers ──
@@ -232,6 +234,14 @@ class ChatView extends GetView<ChatController> {
     String pretty(String n) => n.replaceAll(
         RegExp(r'\.(gguf|litertlm|task|bin)$', caseSensitive: false), '');
 
+    if (settings.inferenceMode.value == 'cli') {
+      return (
+        name: TermuxCli.clis[ShadowBrain.cliOf(ShadowBrain.privateLM.id)] ?? 'Agent CLI',
+        meta: 'CLI in Termux',
+        dot: green,
+        canUnload: false,
+      );
+    }
     if (settings.inferenceMode.value == 'core') {
       return (
         name: 'HES core brain',

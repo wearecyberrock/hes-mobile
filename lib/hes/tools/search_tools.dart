@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'serp.dart';
+
 class VideoHit {
   final String id;
   final String title;
@@ -71,7 +73,19 @@ class SearchTools {
     return out;
   }
 
+  /// Web search: SerpApi (Google) when its key is set (cached, counted), else DuckDuckGo with no key.
   static Future<List<WebHit>> web(String query, {int limit = 6}) async {
+    if (await Serp.instance.ready) {
+      try {
+        return (await Serp.instance.search(query, limit: limit)).map((h) => WebHit(h.title, h.url, h.snippet)).toList();
+      } catch (_) {
+        // out of searches or offline: the free route below
+      }
+    }
+    return duck(query, limit: limit);
+  }
+
+  static Future<List<WebHit>> duck(String query, {int limit = 6}) async {
     final r = await http.post(Uri.parse('https://html.duckduckgo.com/html/'),
         headers: {'User-Agent': _ua, 'Content-Type': 'application/x-www-form-urlencoded'},
         body: {'q': query}).timeout(const Duration(seconds: 15));

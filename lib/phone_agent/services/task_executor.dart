@@ -1,3 +1,4 @@
+import 'navigator.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
@@ -68,6 +69,8 @@ Respond with ONLY a JSON object (no markdown, no code fences):
 }
 
 Available actions:
+- tap: {"index": 12} - BEST WAY TO CLICK: tap the element whose [index] is shown in the screen dump. HES checks it is still there (and follows it if it moved) before tapping
+- type_into: {"index": 7, "text": "hello"} - Tap the editable field with that [index], then type into it
 - click_text: {"text": "exact text to click"} - Click an element by its visible text or its icon label (content description, e.g. "like this video", "Send", "Search")
 - click_at: {"x": 540, "y": 960} - Click at screen coordinates (use bounds from screen dump)
 - type_text: {"text": "hello", "field_hint": "optional hint"} - Type into the focused/first edit field
@@ -83,7 +86,8 @@ Available actions:
 Rules:
 - You will receive a TEXT DUMP of the accessibility tree containing exact text strings and center coordinates.
 - ALWAYS use the text dump to decide your next action.
-- If you need to click something, prefer using `click_text`. If the element does not have text, use `click_at` with the coordinates provided in the text dump.
+- To click something, use `tap` with its [index] from the CURRENT dump (indexes change between screens). Use `click_text` when you know the label but not the index, and `click_at` only for things missing from the dump (e.g. found by VISION).
+- Read SO FAR before choosing: do not redo a step that already worked, and do not repeat one marked ✗ the same way.
 - When typing in a search box, you MUST click it first, wait a step, and THEN type.
 - After typing a search query, use `press_enter` once. If the screen does not change, click the exact visible suggestion text. Do not repeat the same submit action more than twice.
 - Never scroll or swipe more than three times in a row. After three scrolls, choose the best visible result or take a different action instead of continuing to browse indefinitely.
@@ -93,6 +97,17 @@ Rules:
 - If stuck after 3 attempts, set is_complete=true and explain in reasoning.
 - Keep reasoning very brief (1 sentence)
 ''';
+
+  /// The pre-action target check: up to 3 looks, 400 ms apart (screens settle), before giving up on a target.
+  Future<TargetVerdict> _checkTarget(UiElement target) async {
+    var v = const TargetVerdict(TargetCheck.ok, null, '');
+    for (var attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await Future.delayed(const Duration(milliseconds: 400));
+      v = TargetGuard.check(target, ScreenIndex.fromNodes(await _screenService.dumpScreen()));
+      if (v.go) return v;
+    }
+    return v;
+  }
 
   /// Extract JSON safely even if wrapped in markdown or conversational text
   String _extractJson(String text) {
@@ -190,6 +205,9 @@ Rules:
     // HES eyes: did the last action change the screen, and how often "done" was checked and found not done.
     bool lastNoChange = false;
     int verifyFails = 0;
+    // ARTEMIS techniques (navigator.dart): the screen as an index, a target check before each tap, a ledger of steps.
+    var screen = const ScreenIndex([]);
+    final ledger = StepLedger();
     Future<String> dump() => _aiService.useScreenCompression ? _screenService.getCompressedScreenDescription(userGoal) : _screenService.getScreenDescription();
 
     if (shortcut != null && shortcut.isNotEmpty) {
@@ -264,6 +282,7 @@ Rules:
 
       // 1. Read the current screen text
       final screenContent = await dump();
+      screen = ScreenIndex.fromNodes(_screenService.lastNodes);
       final beforeFp = ScreenEyes.fingerprint(screenContent);
       // Better eyes: when the tree is thin (videos, unlabeled icons) or the agent is failing, a vision model reads
       // a screenshot and its findings go into the prompt.
@@ -293,8 +312,9 @@ Rules:
       }
 
       // 2. Build the prompt (system prompt is sent separately via sendTaskMessage)
+      final soFar = ledger.isEmpty ? '' : '\n\n${ledger.render()}';
       final prompt =
-          '''TASK: $userGoal${hints.isEmpty ? '' : '\n\n$hints'}
+          '''TASK: $userGoal${hints.isEmpty ? '' : '\n\n$hints'}$soFar
 
 CURRENT SCREEN TEXT DUMP:
 $screenContent$eyesText$prevResultStr$failureHint
@@ -484,19 +504,66 @@ Step ${step + 1}/${_aiService.maxSteps}. Look at the text dump and coordinates. 
       String actionResult = '';
 
       switch (action) {
+        case 'tap':
+        case 'type_into':
+          final i = (params['index'] as num?)?.toInt();
+          final target = i == null ? null : screen.byIndex(i);
+          if (target == null) {
+            actionResult = 'There is no element [$i] on this screen: use an index from the CURRENT dump';
+            break;
+          }
+          final v = await _checkTarget(target);
+          if (!v.go) {
+            actionResult = 'Did not tap: ${v.reason}${v.check == TargetCheck.occupied ? ' (close or dismiss it first)' : ''}';
+            break;
+          }
+          final el = v.element ?? target;
+          success = el.hasBounds ? await _screenService.clickAt(el.cx, el.cy) : await _screenService.clickByText(el.label);
+          actionResult = success ? 'Tapped ${el.describe()}${v.check == TargetCheck.healed ? ' (${v.reason})' : ''}' : 'Tap on ${el.describe()} failed';
+          if (success && action == 'type_into') {
+            await Future.delayed(const Duration(milliseconds: 700));
+            final text = params['text'] as String? ?? '';
+            success = await _screenService.typeText(text, fieldHint: el.label.isEmpty ? null : el.label);
+            actionResult = success ? 'Typed "$text" into ${el.describe()}' : '$actionResult, but could not type';
+          }
+          break;
+
         case 'click_text':
           final text = params['text'] as String? ?? '';
           success = await _screenService.clickByText(text);
+          if (!success) {
+            // Fuzzy fallback: the closest label on screen ("Sned" → "Send", "search" → "Search YouTube").
+            final near = screen.find(text);
+            if (near != null && near.hasBounds) {
+              success = await _screenService.clickAt(near.cx, near.cy);
+              actionResult = success ? 'Tapped the closest match ${near.describe()}' : 'Could not find "$text" to click';
+              break;
+            }
+          }
           actionResult = success
               ? 'Clicked "$text"'
               : 'Could not find "$text" to click';
           break;
 
         case 'click_at':
-          final x = (params['x'] as num?)?.toDouble() ?? 0;
-          final y = (params['y'] as num?)?.toDouble() ?? 0;
+          var x = (params['x'] as num?)?.toDouble() ?? 0;
+          var y = (params['y'] as num?)?.toDouble() ?? 0;
+          // If the point was on a known element, check it is still there first and follow it if it moved.
+          final hit = screen.hitTest(x, y);
+          var note = '';
+          if (hit != null && hit.label.isNotEmpty) {
+            final v = await _checkTarget(hit);
+            if (v.check == TargetCheck.healed && v.element != null) {
+              x = v.element!.cx;
+              y = v.element!.cy;
+              note = ' (${v.reason})';
+            } else if (v.check == TargetCheck.occupied) {
+              actionResult = 'Did not tap: ${v.reason} (close or dismiss it first)';
+              break;
+            }
+          }
           success = await _screenService.clickAt(x, y);
-          actionResult = success ? 'Clicked at ($x, $y)' : 'Click failed';
+          actionResult = success ? 'Clicked at ($x, $y)$note' : 'Click failed';
           break;
 
         case 'type_text':
@@ -575,13 +642,14 @@ Step ${step + 1}/${_aiService.maxSteps}. Look at the text dump and coordinates. 
       }
 
       // Act → verify: a tap or typing that changed nothing on screen probably did not work; say so.
-      if (success && const {'click_text', 'click_at', 'type_text', 'press_enter'}.contains(action)) {
+      if (success && const {'tap', 'type_into', 'click_text', 'click_at', 'type_text', 'press_enter'}.contains(action)) {
         await Future.delayed(const Duration(milliseconds: 900));
         lastNoChange = ScreenEyes.fingerprint(await dump()) == beforeFp;
         if (lastNoChange) actionResult = '$actionResult, but the screen did not change: it may not have worked (look again before repeating it)';
       } else {
         lastNoChange = false;
       }
+      ledger.add(step, action, actionResult, ok: success && !lastNoChange);
 
       developer.log(
         '=== NATIVE EXECUTION RESULT ===\n$actionResult',

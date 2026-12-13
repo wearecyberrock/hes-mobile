@@ -115,7 +115,7 @@ $tools''';
   Stream<ChatStreamEvent> streamMessage(ChatRequest request) async* {
     final String reply;
     try {
-      reply = await ShadowBrain.think(systemFor(request), turnsFor(request));
+      reply = await ShadowBrain.think(systemFor(request), turnsFor(request), agent: ShadowBrain.pocketStrike.id);
     } catch (e) {
       yield StreamErrorEvent(e.toString().replaceFirst('Exception: ', '').replaceFirst('Bad state: ', ''));
       return;

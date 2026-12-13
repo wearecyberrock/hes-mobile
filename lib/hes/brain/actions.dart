@@ -35,6 +35,12 @@ class BrainAction {
     'close_app', // {app}
     'phone_task', // {goal}  hands a multi-step job to the phone agent
     'delegate', // {to: privatelm|pocketstrike|privateagent|auto, task, why?}  hands work to the shadow agent best at it
+    'post_queue', // {do: post|check|captions, file?}  the Drive "Agentsar Posts" + "Post queue" Sheet
+    'laptop', // {task, agent?: auto|claude|antigravity|codex}  a job on the laptop's Assimilis Delegation Board
+    'brief', // {}  the morning brief chat object
+    'stats', // {platform?, followers?, views?}  record or read follower / view numbers
+    'costs', // {}  the cost watcher: bills due or failed
+    'sales', // {do: draft|approve|send|list|drop|approvers, handle?, platform?, note?, text?, names?}
     'watch', // {addon?, play?, stop?}  live commentary on an add-on the player is using (voice + chat)
     'addon_act', // {addon?, action:{...}}  act inside an open add-on through its live bridge
     'youtube', // {query}
@@ -250,6 +256,51 @@ class InstantParser {
       final to = _words(raw, vn.group(1)!.replaceFirst(RegExp(r'^to '), ''));
       final text = raw.substring(l.lastIndexOf(vn.group(2)!)).trim();
       return r('Recording a voice note for $to in your voice.', [BrainAction('voice_note', {'to': to, 'text': text, 'app': 'whatsapp'})]);
+    }
+
+    // Business: morning brief, stats, bills, laptop jobs, sales DMs
+    if (RegExp(r"^(?:hes,? )?(?:(?:give me |show me |what'?s )?(?:my |the )?morning brief(?:ing)?|brief me|daily brief)[.!?]*$").hasMatch(l)) {
+      return r('Your morning brief.', [BrainAction('brief', {})]);
+    }
+    if (RegExp(r"^(?:hes,? )?(?:update|refresh|check|read) (?:my )?(?:stats|numbers|followers|views)(?: on (youtube|tiktok|instagram))?[.!?]*$").hasMatch(l)) {
+      final p = RegExp(r'(youtube|tiktok|instagram)').firstMatch(l)?.group(1);
+      return r('Reading your numbers.', [BrainAction('stats', {if (p != null) 'platform': p})]);
+    }
+    if (RegExp(r"^(?:hes,? )?(?:check|watch|show|any) (?:my )?(?:bills|renewals|subscriptions|costs|payments due)[.!?]*$|^(?:hes,? )?cost watch(?:er)?[.!?]*$").hasMatch(l)) {
+      return r('Checking your bills.', [BrainAction('costs', {})]);
+    }
+    final lap = RegExp(r"^(?:hes,? )?(?:on my laptop,? |(?:use|ask|have) my laptop'?s? (claude(?: code)?|antigravity|codex)(?: to)? |(?:tell|ask|get) (?:the |my )?laptop to )(.+)$").firstMatch(l);
+    if (lap != null) {
+      final task = raw.substring(raw.toLowerCase().lastIndexOf(lap.group(2)!)).trim();
+      final agent = switch (lap.group(1)?.split(' ').first) { 'claude' => 'claude', 'antigravity' => 'antigravity', 'codex' => 'codex', _ => 'auto' };
+      return r('Sending it to your laptop.', [BrainAction('laptop', {'task': task, 'agent': agent})]);
+    }
+    final render = RegExp(r"^(?:hes,? )?render (.+?) (?:in|with|on) carmic[.!]*$").firstMatch(l);
+    if (render != null) {
+      return r('Sending the render to your laptop.', [BrainAction('laptop', {'task': 'Render ${raw.substring(l.indexOf(render.group(1)!), l.indexOf(render.group(1)!) + render.group(1)!.length)} in Carmic', 'agent': 'auto'})]);
+    }
+    final dm = RegExp(r"^(?:hes,? )?(?:draft|write) (?:a )?(?:free )?(?:teardown )?dm (?:to|for) @?([\w.]+)(?: on (instagram|tiktok|whatsapp))?(?:[,:]? (.+))?$").firstMatch(l);
+    if (dm != null) {
+      return r('Drafting the teardown DM.', [BrainAction('sales', {'do': 'draft', 'handle': '@${dm.group(1)}', 'platform': dm.group(2) ?? 'instagram', if (dm.group(3) != null) 'note': raw.substring(raw.length - dm.group(3)!.length)})]);
+    }
+    final dmAct = RegExp(r"^(?:hes,? )?(approve|send|drop) the dm (?:to|for) @?([\w.]+)[.!]*$").firstMatch(l);
+    if (dmAct != null) {
+      return r('On it.', [BrainAction('sales', {'do': dmAct.group(1)!, 'handle': dmAct.group(2)!})]);
+    }
+    if (RegExp(r"^(?:hes,? )?(?:show )?(?:my |the )?(?:sales )?pipeline[.!?]*$|^(?:hes,? )?(?:show )?(?:my )?(?:leads|dms)[.!?]*$").hasMatch(l)) {
+      return r('Your pipeline.', [BrainAction('sales', {'do': 'list'})]);
+    }
+
+    // The post queue: "post this week's shorts", "post what's due", "check the post queue", "write captions for the queue"
+    if (RegExp(r"^(?:hes,? )?(?:check|show|how is|what's in|whats in)(?: on)? (?:the |my )?post(?:ing)? queue\??[.!]*$").hasMatch(l) ||
+        RegExp(r"^(?:hes,? )?(?:how (?:did|are) my (?:posts|shorts|videos) (?:do(?:ing)?|perform(?:ing)?)|content report|(?:show )?(?:my )?content (?:this week|numbers))\??[.!]*$").hasMatch(l)) {
+      return r('Checking the post queue.', [BrainAction('post_queue', {'do': 'check'})]);
+    }
+    if (RegExp(r"^(?:hes,? )?(?:write|fill(?: in)?|draft) (?:the )?captions? (?:for|in) (?:the |my )?(?:post )?queue[.!]*$").hasMatch(l)) {
+      return r('Writing captions for the queue.', [BrainAction('post_queue', {'do': 'captions'})]);
+    }
+    if (RegExp(r"^(?:hes,? )?(?:post (?:this week'?s (?:shorts|videos|posts)|what'?s due|the queue|from the queue|my shorts)|run the post queue)[.!]*$").hasMatch(l)) {
+      return r('Working through the post queue.', [BrainAction('post_queue', {'do': 'post'})]);
     }
 
     // Live add-on watching: "watch me", "talk while I play chess", "play against me", "stop watching"

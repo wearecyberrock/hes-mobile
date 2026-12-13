@@ -71,7 +71,7 @@ class ShadowRunners {
     }
     return (await ShadowBrain.think(sys, [
       {'role': 'user', 'content': task},
-    ]))
+    ], agent: ShadowBrain.privateLM.id))
         .trim();
   }
 

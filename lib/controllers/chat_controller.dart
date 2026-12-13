@@ -806,9 +806,9 @@ class ChatController extends GetxController {
             },
           );
         }
-      } else if (inferenceMode == 'core') {
-        // "Same as HES core": PrivateLM's own system prompt and chat, HES's brain.
-        rawResponse = await ShadowBrain.think(_effectiveSystemPrompt, history);
+      } else if (inferenceMode == 'core' || inferenceMode == 'cli') {
+        // "Same as HES core" or "CLI (Termux)": PrivateLM's own system prompt and chat, that brain.
+        rawResponse = await ShadowBrain.think(_effectiveSystemPrompt, history, agent: ShadowBrain.privateLM.id);
         if (generationId == _generationSerial) streamingResponse.value = rawResponse;
       } else {
         final cloud = Get.find<CloudService>();

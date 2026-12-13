@@ -1,3 +1,4 @@
+import '../hes/tools/termux_cli.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -44,7 +45,7 @@ class _HubViewState extends State<HubView> {
   /// Flip an agent between "Same as HES core" and its own model. PrivateLM's own source is its inference mode.
   Future<void> _setSource(ShadowAgent a, ShadowSource s) async {
     if (a.id == ShadowBrain.privateLM.id && Get.isRegistered<SettingsController>()) {
-      await Get.find<SettingsController>().setInferenceMode(s == ShadowSource.core ? 'core' : 'local');
+      await Get.find<SettingsController>().setInferenceMode(switch (s) { ShadowSource.core => 'core', ShadowSource.cli => 'cli', _ => 'local' });
     } else {
       await ShadowBrain.setSource(a.id, s);
     }
@@ -52,10 +53,10 @@ class _HubViewState extends State<HubView> {
   }
 
   Widget _sourcePicker(ShadowAgent a, Color accent) {
-    final core = ShadowBrain.sourceOf(a.id) == ShadowSource.core;
-    Widget chip(String label, ShadowSource s, bool on) => GestureDetector(
-          key: ValueKey('src_${a.id}_${s.name}'),
-          onTap: () => _setSource(a, s),
+    final src = ShadowBrain.sourceOf(a.id);
+    Widget chip(String label, ShadowSource s, bool on, {VoidCallback? tap, String? key}) => GestureDetector(
+          key: ValueKey(key ?? 'src_${a.id}_${s.name}'),
+          onTap: tap ?? () => _setSource(a, s),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
             decoration: BoxDecoration(
@@ -69,8 +70,15 @@ class _HubViewState extends State<HubView> {
       padding: const EdgeInsets.only(top: 8),
       child: Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
         Text('BRAIN', style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
-        chip('SAME AS HES CORE', ShadowSource.core, core),
-        chip('OWN MODEL', ShadowSource.own, !core),
+        chip('SAME AS HES CORE', ShadowSource.core, src == ShadowSource.core),
+        chip('OWN MODEL', ShadowSource.own, src == ShadowSource.own),
+        chip('CLI (TERMUX)', ShadowSource.cli, src == ShadowSource.cli),
+        if (src == ShadowSource.cli)
+          for (final c in TermuxCli.clis.keys)
+            chip(c.toUpperCase(), ShadowSource.cli, ShadowBrain.cliOf(a.id) == c, key: 'cli_${a.id}_$c', tap: () async {
+              await ShadowBrain.setCli(a.id, c);
+              if (mounted) setState(() {});
+            }),
       ]),
     );
   }

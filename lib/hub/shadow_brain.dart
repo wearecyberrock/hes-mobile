@@ -7,8 +7,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///   setup of its own. This is the default, so a fresh install works as soon as the core works.
 /// * [own]: the agent's own model or system, exactly as before (PrivateLM's local/cloud model, PocketStrike's
 ///   providers, PrivateAgent's API key).
+/// * [cli]: one of the owner's agent CLIs in Termux (Claude Code, Gemini CLI, Codex), logged in by the owner, with the
+///   HES Android toolkit as its tools (see TermuxCli).
 /// Only the model source changes: each agent keeps its own prompts, tools and pipelines.
-enum ShadowSource { core, own }
+enum ShadowSource { core, own, cli }
 
 /// One of the three shadow agents, and what it is best at (used to route delegated work).
 class ShadowAgent {
@@ -46,7 +48,11 @@ class ShadowBrain {
   /// Runs delegated work on an agent (set by HesController: it knows how to start each agent headless).
   static Future<String> Function(ShadowAgent to, String task, String from)? runner;
 
+  /// Asks an agent CLI in Termux (set by HesController to TermuxCli.run).
+  static Future<String> Function(String cli, String system, List<Map<String, String>> messages)? cliRunner;
+
   static final Map<String, ShadowSource> _src = {};
+  static final Map<String, String> _cli = {};
   static const _kLog = 'shadow_delegations';
   static final List<Map<String, dynamic>> log = [];
   static int _depth = 0;
@@ -57,7 +63,8 @@ class ShadowBrain {
     final p = await SharedPreferences.getInstance();
     for (final a in agents) {
       final v = p.getString(_key(a.id));
-      _src[a.id] = v == 'own' ? ShadowSource.own : ShadowSource.core;
+      _src[a.id] = switch (v) { 'own' => ShadowSource.own, 'cli' => ShadowSource.cli, _ => ShadowSource.core };
+      _cli[a.id] = p.getString('shadow_cli_${a.id}') ?? 'claude';
     }
     log
       ..clear()
@@ -80,11 +87,25 @@ class ShadowBrain {
     await (await SharedPreferences.getInstance()).setString(_key(id), s.name);
   }
 
-  /// True when [id] should think with the core brain right now.
-  static bool usesCore(String id) => sourceOf(id) == ShadowSource.core && core != null;
+  /// Which CLI an agent uses when its source is [ShadowSource.cli]: claude (default), gemini or codex.
+  static String cliOf(String id) => _cli[id] ?? 'claude';
 
-  /// Think with the core brain on behalf of agent [id] (its own system prompt, the core's model).
-  static Future<String> think(String system, List<Map<String, String>> messages) async {
+  static Future<void> setCli(String id, String cli) async {
+    _cli[id] = cli;
+    await (await SharedPreferences.getInstance()).setString('shadow_cli_$id', cli);
+  }
+
+  /// True when [id] thinks through HES right now: the core brain, or its agent CLI in Termux. False = its own model.
+  static bool usesCore(String id) => switch (sourceOf(id)) {
+        ShadowSource.core => core != null,
+        ShadowSource.cli => cliRunner != null,
+        ShadowSource.own => false,
+      };
+
+  /// Think on behalf of [agent] with its own system prompt: through its CLI when its source is CLI, else the core.
+  static Future<String> think(String system, List<Map<String, String>> messages, {String? agent}) async {
+    final r = cliRunner;
+    if (agent != null && sourceOf(agent) == ShadowSource.cli && r != null) return r(cliOf(agent), system, messages);
     final c = core;
     if (c == null) throw StateError('The HES core brain has not started yet.');
     return c(system, messages);
@@ -165,6 +186,8 @@ class ShadowBrain {
   /// For tests.
   static void reset() {
     _src.clear();
+    _cli.clear();
+    cliRunner = null;
     log.clear();
     core = null;
     runner = null;

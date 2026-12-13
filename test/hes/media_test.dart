@@ -9,6 +9,7 @@ import 'package:hes/hes/brain/brain_router.dart';
 import 'package:hes/hes/engine/engine.dart';
 import 'package:hes/hes/hes_controller.dart';
 import 'package:hes/hes/phone/messenger.dart';
+import 'package:hes/hes/phone/undo_window.dart';
 import 'package:hes/hes/voice/hes_voice.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -77,6 +78,7 @@ void main() {
       Get.testMode = true;
       hes = HesController();
       hes.state = HesEngine.newPlayer(name: 'Shakir');
+      VoiceAllow(hes.state.ext).add('Mom'); // voice notes only go to people on the owner's list
       Get.put(hes);
     });
     tearDown(Get.reset);

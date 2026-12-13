@@ -165,6 +165,32 @@ object HesChannel {
                     }
                     "lockNow" -> result.success(HesSecurity.lockNow(ctx))
                     "theftAlarm" -> { HesSecurity.alarm(ctx, call.argument<Boolean>("on") ?: false, call.argument<Int>("seconds") ?: 90); result.success(true) }
+                    // ── Undo window ──
+                    "undoShow" -> {
+                        HesUndo.show(ctx, call.argument<Int>("id") ?: 0, call.argument<String>("title") ?: "Sending soon",
+                            call.argument<String>("text") ?: "", (call.argument<Int>("seconds") ?: 10).coerceIn(1, 120))
+                        result.success(true)
+                    }
+                    "undoTaken" -> result.success(HesUndo.taken(call.argument<Int>("id") ?: 0))
+                    "undoDismiss" -> { HesUndo.dismiss(ctx, call.argument<Int>("id") ?: 0); result.success(true) }
+                    // ── Termux: the owner's agent CLIs ──
+                    "termuxStatus" -> result.success(mapOf("installed" to TermuxBridge.installed(ctx), "permitted" to TermuxBridge.permitted(ctx)))
+                    "termuxRequestPermission" -> { TermuxBridge.requestPermission(activity); result.success(true) }
+                    "termuxOpen" -> {
+                        val i = ctx.packageManager.getLaunchIntentForPackage(TermuxBridge.PKG)
+                            ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://f-droid.org/packages/com.termux/"))
+                        activity.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        result.success(true)
+                    }
+                    "termuxRun" -> TermuxBridge.run(
+                        ctx,
+                        call.argument<String>("path") ?: "",
+                        call.argument<List<String>>("args") ?: emptyList(),
+                        call.argument<String>("workdir"),
+                        call.argument<String>("stdin"),
+                        ((call.argument<Int>("timeoutSec") ?: 600).coerceIn(10, 3600)) * 1000L,
+                        result,
+                    )
                     else -> result.notImplemented()
                 }
             } catch (e: Exception) {

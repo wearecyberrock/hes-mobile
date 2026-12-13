@@ -83,6 +83,12 @@ class HesNative {
   static Future<void> openWirelessSettings() => _call('openWirelessSettings');
   static Future<void> openBatterySettings() => _call('openBatterySettings');
 
+  // ── Undo window ──
+  static Future<void> undoShow(int id, String title, String text, int seconds) =>
+      _call('undoShow', {'id': id, 'title': title, 'text': text, 'seconds': seconds});
+  static Future<bool> undoTaken(int id) async => await _call<bool>('undoTaken', {'id': id}) ?? false;
+  static Future<void> undoDismiss(int id) => _call('undoDismiss', {'id': id});
+
   /// Sends the app to the background and kills it (needs the accessibility service).
   static Future<bool> closeApp(String packageName) async => await _call<bool>('closeApp', {'package': packageName}) ?? false;
 

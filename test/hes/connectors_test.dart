@@ -120,6 +120,7 @@ void main() {
       });
       hes = HesController();
       hes.state = HesEngine.newPlayer(name: 'Shakir');
+      AutoMode(hes.state.ext).undoSeconds = 0;
       Get.put(hes);
     });
     tearDown(Get.reset);
