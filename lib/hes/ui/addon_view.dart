@@ -20,7 +20,9 @@ import '../engine/models.dart';
 import '../hes_controller.dart';
 import '../phone/senses.dart';
 import '../voice/hes_voice.dart';
+import '../engine/upgrades.dart';
 import 'addon_browser.dart';
+import 'upgrades_view.dart';
 import 'cards.dart';
 import 'hes_ui.dart';
 
@@ -317,6 +319,21 @@ class _AddonViewState extends State<AddonView> {
     }
   }
 
+  /// Asks Claude Code / Codex (Termux) for a better version; it comes back as a proposal to approve.
+  Future<void> _askUpgrade(Map<String, dynamic> a, String cli) async {
+    final goal = TextEditingController();
+    final go = await Get.dialog<bool>(AlertDialog(
+      title: Text('Ask ${cli == 'codex' ? 'Codex' : 'Claude Code'}'),
+      content: TextField(controller: goal, maxLines: 3, decoration: const InputDecoration(hintText: 'What should be better? (empty = its own best ideas)')),
+      actions: [
+        TextButton(onPressed: () => Get.back(result: false), child: const Text('CANCEL')),
+        FilledButton(onPressed: () => Get.back(result: true), child: const Text('ASK')),
+      ],
+    ));
+    if (go == true) Hes.toast(await hes.startUpgrade('${a['name']}', agent: cli, goal: goal.text));
+    goal.dispose();
+  }
+
   void _versions(Map<String, dynamic> a) {
     final h = ((a['history'] as List?) ?? const []).whereType<Map>().toList();
     Get.bottomSheet(
@@ -505,6 +522,8 @@ class _AddonViewState extends State<AddonView> {
                   Get.to(() => AddonCodePage(id: widget.id));
                 case 'versions':
                   _versions(a);
+                case 'up_claude' || 'up_codex':
+                  _askUpgrade(a, v == 'up_codex' ? 'codex' : 'claude');
                 default:
                   _export(a, v);
               }
@@ -512,6 +531,8 @@ class _AddonViewState extends State<AddonView> {
             itemBuilder: (_) => [
               if (hasHtml) const PopupMenuItem(value: 'code', child: Text('View / edit code')),
               const PopupMenuItem(value: 'versions', child: Text('Versions')),
+              if (hasHtml) const PopupMenuItem(value: 'up_claude', child: Text('Ask Claude Code for an upgrade')),
+              if (hasHtml) const PopupMenuItem(value: 'up_codex', child: Text('Ask Codex for an upgrade')),
               const PopupMenuItem(value: 'csv', child: Text('Export data (CSV)')),
               const PopupMenuItem(value: 'json', child: Text('Export everything (JSON)')),
               const PopupMenuItem(value: 'copy', child: Text('Copy data')),
@@ -560,6 +581,17 @@ class _AddonViewState extends State<AddonView> {
                     label: const Text('FIX IT'),
                   ),
                 ]),
+              ),
+            ),
+          if (Upgrades(hes.state.ext).pendingFor('addon', '${a['name']}') case final u?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: SysPanel(
+                title: 'UPGRADE PROPOSED',
+                accent: Hes.gold,
+                onTap: () => Get.to(() => UpgradeView(id: '${u['id']}')),
+                child: Text('${u['by']}: ${'${u['why'] ?? ''}'.isEmpty ? 'a better version' : u['why']} (+${u['added']} −${u['removed']} lines). Tap to read the changes and decide.',
+                    style: AssimilisBrand.body(12)),
               ),
             ),
           if (hasHtml || browser) Padding(padding: const EdgeInsets.only(bottom: 10), child: AddonScreen(addon: a)),
@@ -1138,7 +1170,7 @@ class ChatObjectView extends StatelessWidget {
           Text('${a['name']}'.toUpperCase(), style: AssimilisBrand.display(12, color: Hes.sysSoft)),
           const SizedBox(height: 6),
           AddonScreen(addon: a),
-          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+          Wrap(alignment: WrapAlignment.end, children: [
             TextButton(onPressed: () => keep(hes, card), child: const Text('KEEP')),
             TextButton(
               onPressed: () async {
@@ -1148,6 +1180,10 @@ class ChatObjectView extends StatelessWidget {
                 if (kept != null) Hes.toast(hes.startEdit(kept, change));
               },
               child: const Text('IMPROVE'),
+            ),
+            TextButton(
+              onPressed: () async => Hes.toast(await hes.startUpgrade('', object: a)),
+              child: Text(hes.state.settings.builder == 'codex' ? 'ASK CODEX' : 'ASK CLAUDE CODE'),
             ),
           ]),
         ]),

@@ -20,10 +20,12 @@ import 'auto_view.dart';
 import 'connectors_view.dart';
 import 'brain_view.dart';
 import 'guard_view.dart';
+import '../engine/upgrades.dart';
 import 'hes_ui.dart';
 import 'launcher_view.dart';
 import 'onboarding_view.dart';
 import 'phone_views.dart';
+import 'upgrades_view.dart';
 
 /// SYSTEM: everything else, in one calm list. Fog of War hides what is not unlocked yet.
 class SystemTab extends StatelessWidget {
@@ -69,6 +71,10 @@ class SystemTab extends StatelessWidget {
         tile(Icons.storefront_outlined, 'System Shop', '${hes.state.coins} coins', () => const ShopView(), f: HesFeature.shop, color: Hes.gold),
         tile(Icons.auto_graph, 'Skills', '${hes.state.skills.length} learned · rust after 21 days', () => const SkillsView(), f: HesFeature.skills),
         tile(Icons.extension_outlined, 'Addons', '${hes.state.addons.length} built · apps, games, tutors, trackers${hes.building.isEmpty ? '' : ' · building ${hes.building.length}'}', () => const AddonsView(), f: HesFeature.addons),
+        tile(Icons.upgrade, 'Upgrades', () {
+          final p = Upgrades(hes.state.ext).pending.length;
+          return p == 0 ? 'Claude Code / Codex propose better add-ons and skills; you approve' : '$p waiting for you · read the changes, approve or say no';
+        }(), () => const UpgradesView(), f: HesFeature.addons, color: Upgrades(hes.state.ext).pending.isEmpty ? Hes.sysSoft : Hes.gold),
         tile(Icons.history, 'Log', 'Everything the System recorded', () => const LogView(), f: HesFeature.analytics),
         tile(Icons.groups_outlined, 'Shadow Army', 'PrivateLM · PocketStrike · PrivateAgent', () => const HubView(), color: Hes.purple),
         tile(Icons.sensors, 'Senses', 'Steps, motion, compass, light, battery, signal, location', () => const SensesView(), color: Hes.green),

@@ -38,6 +38,7 @@ class BrainAction {
     'delegate', // {to: privatelm|pocketstrike|privateagent|auto, task, why?}  hands work to the shadow agent best at it
     'post_queue', // {do: post|check|captions, file?}  the Drive "Agentsar Posts" + "Post queue" Sheet
     'laptop', // {task, agent?: auto|claude|antigravity|codex}  a job on the laptop's Assimilis Delegation Board
+    'upgrade', // {target, agent?: claude|codex, goal?}  a shadow agent proposes a better add-on/skill; the owner approves the diff
     'brief', // {}  the morning brief chat object
     'stats', // {platform?, followers?, views?}  record or read follower / view numbers
     'costs', // {}  the cost watcher: bills due or failed
@@ -275,6 +276,16 @@ class InstantParser {
     }
     if (RegExp(r"^(?:hes,? )?(?:check|watch|show|any) (?:my )?(?:bills|renewals|subscriptions|costs|payments due)[.!?]*$|^(?:hes,? )?cost watch(?:er)?[.!?]*$").hasMatch(l)) {
       return r('Checking your bills.', [BrainAction('costs', {})]);
+    }
+    // "have Claude Code upgrade my Calculator (so it …)", "ask Codex to improve /gym_coach".
+    final up = RegExp(r"^(?:hes,? )?(?:have|ask|let|get) (claude(?: code)?|codex) (?:to )?(?:upgrade|improve|polish|evolve) (?:my |the )?(.+?)(?:\s+(?:so (?:that )?|to |by |with )(.+?))?[.!]?$", caseSensitive: false)
+        .firstMatch(raw);
+    if (up != null && !l.contains("laptop")) {
+      final agent = up.group(1)!.toLowerCase().startsWith('codex') ? 'codex' : 'claude';
+      final target = up.group(2)!.trim();
+      return r('Asking ${agent == 'codex' ? 'Codex' : 'Claude Code'} for an upgrade.', [
+        BrainAction('upgrade', {'target': target, 'agent': agent, 'goal': up.group(3) ?? ''})
+      ]);
     }
     final lap = RegExp(r"^(?:hes,? )?(?:on my laptop,? |(?:use|ask|have) my laptop'?s? (claude(?: code)?|antigravity|codex)(?: to)? |(?:tell|ask|get) (?:the |my )?laptop to )(.+)$").firstMatch(l);
     if (lap != null) {

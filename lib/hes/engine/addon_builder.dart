@@ -82,7 +82,9 @@ THE LIVE BRIDGE (required in every addon: HES watches it live, comments by voice
   hesOnAction(function(a){...})  register once: HES sends actions as objects, e.g. chess {type:"move", move:"e7e5"}
                                  (UCI or SAN), {type:"new_game"}, quizzes {type:"answer", value:"B"}. Apply them like a
                                  user action (with the same rules), then return a short result string ("ok: e5",
-                                 "illegal move"). Also call hesState/hesEvent after it.
+                                 "illegal move"). Also call hesState/hesEvent after it. Never let an action delete or
+                                 wipe the player's saved things (places, notes, history): deleting stays the player's own
+                                 tap, behind a confirm on screen; answer such actions with "deleting is your tap".
 
 QUALITY BAR: polished like a store app. Clear title bar, a short how-to, smooth animations (CSS transitions or
 requestAnimationFrame), sound with the WebAudio API where it helps (beeps you synthesise), a pause/restart, and

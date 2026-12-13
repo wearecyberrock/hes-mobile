@@ -23,6 +23,7 @@ class BrainSkill {
   static String saveCustom(Map<String, dynamic> ext, Map<String, dynamic> args) {
     final name = '${args['name'] ?? ''}'.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_').replaceAll(RegExp(r'^_+|_+$'), '');
     if (name.isEmpty) return 'A skill needs a name.';
+    final old = [for (final k in (ext['skills'] as List? ?? const [])) if (k is Map && k['name'] == name) Map<String, dynamic>.from(k)].firstOrNull;
     final list = [for (final k in (ext['skills'] as List? ?? const [])) if (k is Map && k['name'] != name) Map<String, dynamic>.from(k)];
     if (args['remove'] == true) {
       ext['skills'] = list;
@@ -30,18 +31,53 @@ class BrainSkill {
     }
     final body = '${args['body'] ?? ''}'.trim();
     if (body.isEmpty) return 'Skill /$name needs a playbook (body).';
+    // Every change keeps the version before it (the last [keepVersions]), so any change can be undone.
+    final history = [
+      if (old != null && old['body'] != null) {'body': old['body'], 'when': old['when'] ?? '', 'triggers': old['triggers'] ?? const [], 'at': old['at'], if (old['by'] != null) 'by': old['by']},
+      for (final h in (old?['history'] as List? ?? const [])) if (h is Map) Map<String, dynamic>.from(h),
+    ].take(keepVersions).toList();
+    final triggers = args['triggers'] is List ? args['triggers'] as List : (old?['triggers'] as List? ?? const []);
     list.add({
       'name': name,
-      'when': '${args['when'] ?? ''}'.trim(),
-      'triggers': [for (final t in (args['triggers'] as List? ?? const [])) if ('$t'.trim().isNotEmpty) '$t'.trim().toLowerCase()].take(12).toList(),
+      'when': '${args['when'] ?? old?['when'] ?? ''}'.trim(),
+      'triggers': [for (final t in triggers) if ('$t'.trim().isNotEmpty) '$t'.trim().toLowerCase()].take(12).toList(),
       'body': body.length > 4000 ? body.substring(0, 4000) : body,
       'at': DateTime.now().millisecondsSinceEpoch,
+      if (args['by'] != null) 'by': '${args['by']}',
+      if (history.isNotEmpty) 'history': history,
     });
     while (list.length > 40) {
       list.removeAt(0);
     }
     ext['skills'] = list;
-    return 'New skill learned: /$name.';
+    return old == null ? 'New skill learned: /$name.' : 'Skill /$name updated (the old version is kept).';
+  }
+
+  static const keepVersions = 6;
+
+  /// One of the owner's own skills by name ("/gym_coach", "gym coach"), or null.
+  static Map<String, dynamic>? customByName(Map<String, dynamic> ext, String name) {
+    final n = name.trim().toLowerCase().replaceFirst(RegExp(r'^/'), '').replaceAll(RegExp(r'[^a-z0-9]+'), '_').replaceAll(RegExp(r'^_+|_+$'), '');
+    for (final k in (ext['skills'] as List? ?? const [])) {
+      if (k is Map && k['name'] == n) return k.cast<String, dynamic>();
+    }
+    return null;
+  }
+
+  /// Puts a skill back to an older version ([index] into its history; 0 = the one before). The current one is kept.
+  static String rollbackCustom(Map<String, dynamic> ext, String name, [int index = 0]) {
+    final k = customByName(ext, name);
+    final h = (k?['history'] as List?)?.whereType<Map>().toList() ?? const [];
+    if (k == null) return 'No skill called /$name.';
+    if (index < 0 || index >= h.length) return '/${k['name']} has no older version.';
+    final back = h[index];
+    final r = saveCustom(ext, {'name': k['name'], 'body': back['body'], 'when': back['when'], 'triggers': back['triggers'], if (back['by'] != null) 'by': back['by']});
+    // The restored version should not also stay in the history list as a duplicate of itself.
+    final now = customByName(ext, '${k['name']}')!;
+    final hs = (now['history'] as List).whereType<Map>().toList();
+    if (index + 1 < hs.length && hs[index + 1]['body'] == back['body']) hs.removeAt(index + 1);
+    now['history'] = hs;
+    return r.startsWith('Skill') ? '/${k['name']} is back to the older version.' : r;
   }
 
   /// Each installed addon brings its own playbook: its words route messages to it ("had a coke" → Sugar Tracker).

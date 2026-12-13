@@ -14,6 +14,10 @@ class BuilderRun {
   /// The normal brain; returns the text and the source that answered (e.g. "assimilis").
   final Future<({String text, String source})> Function(String system, List<Map<String, String>> messages) brain;
   final void Function(String status)? onStatus;
+  /// False for a shadow agent's proposal: if the CLI fails, the job fails (no brain writes it instead).
+  final bool fallback;
+  /// The builder instructions (a shadow upgrade adds its own lines).
+  final String system;
 
   /// Who wrote it ("Claude Code", "My Assimilis"...), once something answered.
   String? by;
@@ -21,7 +25,8 @@ class BuilderRun {
   String note = '';
   bool _cliFailed = false;
 
-  BuilderRun({required this.builder, required this.cli, required this.brain, this.onStatus});
+  BuilderRun({required this.builder, required this.cli, required this.brain, this.onStatus, this.fallback = true, String? system})
+      : system = system ?? AddonBuilder.system;
 
   static const cliNames = {'claude': 'Claude Code', 'codex': 'Codex'};
   static const sourceNames = {
@@ -54,16 +59,17 @@ class BuilderRun {
       final name = cliNames[builder]!;
       onStatus?.call(partial == null ? 'writing with $name…' : 'finishing with $name…');
       try {
-        final out = await cli(builder, AddonBuilder.system, msgs);
+        final out = await cli(builder, system, msgs);
         by = name;
         return out;
       } catch (err) {
+        if (!fallback) throw Exception('$name could not do it: ${'$err'.replaceFirst('Exception: ', '')}');
         _cliFailed = true;
         note = '$name could not build it (${'$err'.replaceFirst('Exception: ', '')}), so the normal brain did';
         onStatus?.call('$name failed; the normal brain is writing it…');
       }
     }
-    final r = await brain(AddonBuilder.system, msgs);
+    final r = await brain(system, msgs);
     by = r.source.startsWith('cli:') ? (cliNames[r.source.substring(4)] ?? 'Agent CLI') : (sourceNames[r.source] ?? r.source);
     return r.text;
   }
