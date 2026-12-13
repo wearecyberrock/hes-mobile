@@ -139,6 +139,52 @@ class HesMessenger {
     return null;
   }
 
+  /// The file's type, from its name.
+  static String mimeOf(String path) {
+    final p = path.toLowerCase();
+    if (p.endsWith('.opus') || p.endsWith('.ogg')) return 'audio/ogg';
+    if (p.endsWith('.mp3')) return 'audio/mpeg';
+    if (p.endsWith('.m4a')) return 'audio/mp4';
+    if (p.endsWith('.png')) return 'image/png';
+    if (p.endsWith('.webp')) return 'image/webp';
+    if (p.endsWith('.gif')) return 'image/gif';
+    if (RegExp(r'\.(jpe?g)$').hasMatch(p)) return 'image/jpeg';
+    if (p.endsWith('.mp4') || p.endsWith('.mov')) return 'video/mp4';
+    if (p.endsWith('.pdf')) return 'application/pdf';
+    return '*/*';
+  }
+
+  /// WhatsApp's id for a number: digits with the country code, then @s.whatsapp.net.
+  static String? jidFor(String number) {
+    final n = normalize(number);
+    return n == null ? null : '$n@s.whatsapp.net';
+  }
+
+  /// Sends a file (a voice note, a photo, a video) to [to] on [app]. WhatsApp: the chat opens straight on the
+  /// person with the file attached, then HES presses Send ([send] false leaves that to the owner).
+  /// Other apps get the file through their own share screen (null = the caller hands the rest to the screen agent).
+  Future<String?> sendFile({required String app, required String to, required String path, String caption = '', bool send = true, String what = 'file'}) async {
+    final which = appFor(app);
+    final mime = mimeOf(path);
+    switch (which) {
+      case 'whatsapp' || 'whatsapp_business':
+        final c = await resolve(to);
+        final jid = jidFor(c.number);
+        if (jid == null) return '${c.name}\'s number (${c.number}) does not look like a phone number.';
+        final pkg = which == 'whatsapp' ? whatsapp : whatsappBusiness;
+        final err = await HesNative.shareFile(path, mime, package: pkg, jid: jid, text: caption.isEmpty ? null : caption);
+        if (err != null) return 'WhatsApp did not open the $what: $err';
+        if (!send) return 'WhatsApp is open on ${c.name} with the $what attached. Tap send when it looks right.';
+        if (!await HesNative.accessibilityOn()) return 'WhatsApp is open on ${c.name} with the $what. Turn on HES Phone Control and I will press Send myself.';
+        final sent = await tapSend(pkg, const ['Send']);
+        return sent ? 'Sent the $what to ${c.name} on WhatsApp.' : 'WhatsApp is open on ${c.name} with the $what, but I could not press Send (did you deny it?). Tap it to finish.';
+      case 'telegram':
+        final err = await HesNative.shareFile(path, mime, package: 'org.telegram.messenger', text: caption.isEmpty ? null : caption);
+        return err ?? 'Telegram is open with the $what: pick ${to.trim()} and send.';
+    }
+    return null;
+  }
+
   /// Waits for [pkg] to come to the front, then presses the first of [labels] (a button's text or its icon label).
   /// Tries for about 8 seconds: chats take a moment to open on slow phones.
   Future<bool> tapSend(String? pkg, List<String> labels) async {

@@ -152,6 +152,26 @@ class HesNative {
 
   // ── Texting ──
   /// Sends an SMS straight away. Null when it went, else why not ("SMS permission is off"...).
+  /// Raw PCM (s16le mono) → Ogg/Opus voice note. Null when it worked, else what went wrong.
+  static Future<String?> encodeVoiceNote(String pcmPath, String outPath, {int rate = 48000}) async {
+    if (!_android) return 'Voice notes are made on Android only.';
+    try {
+      return await _ch.invokeMethod<String>('encodeVoiceNote', {'pcm': pcmPath, 'out': outPath, 'rate': rate});
+    } catch (e) {
+      return '$e';
+    }
+  }
+
+  /// Hands a file to [package] (or the share sheet). [jid] opens that WhatsApp chat directly. Null when it opened.
+  static Future<String?> shareFile(String path, String mime, {String? package, String? jid, String? text}) async {
+    if (!_android) return 'Sharing files works on Android only.';
+    try {
+      return await _ch.invokeMethod<String>('shareFile', {'path': path, 'mime': mime, 'package': package, 'jid': jid, 'text': text});
+    } catch (e) {
+      return '$e';
+    }
+  }
+
   static Future<String?> sendSms(String to, String text) async {
     if (!_android) return 'Texting works on Android only.';
     final r = await _call<String>('sendSms', {'to': to, 'text': text});

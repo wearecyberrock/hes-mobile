@@ -134,6 +134,8 @@ Action types:
 {"type":"track","addon":"Sugar Tracker","values":{"sugar":35},"note":"can of coke"}
 {"type":"read","addon":"Sugar Tracker","days":30}  or  {"type":"read","what":"events|meals|quests|facts|sensors|notifications|security|location","days":7}  (when you need data that is not below: HES sends it back and asks you again; "sensors" = steps, motion, how the phone is held, compass, light, battery, network, sound; "notifications" = recent messages and alerts)
 {"type":"send_message","app":"whatsapp|sms|telegram","to":"Mom or +18765551234","text":"On my way"}  (texts someone; HES finds the contact and presses Send)
+{"type":"voice_note","to":"Mom","text":"Running ten minutes late, save me a plate","app":"whatsapp"}  (records it in the player's own Fish voice and sends it as a WhatsApp voice message)
+{"type":"send_media","to":"Dana","app":"whatsapp","photo":true,"caption":"look at this"}  (sends the photo attached to this message; or "url":"https://…" / "path":"…" for another image, video or file)
 {"type":"social","app":"youtube|instagram|tiktok|facebook|x","do":"like|comment|subscribe|follow|share|search|open","target":"video title, channel or @handle","text":"comment text"}  (acts in that app on the phone screen)
 {"type":"build","name":"Chess","brief":"chess against the computer with 3 difficulty levels, undo, move list","fullscreen":true}  (the addon builder writes a complete app or game: any game, tutor, tool or visual. Use this, not "addon" with html, whenever the player wants an app, game or interactive screen)
 {"type":"edit_addon","addon":"Chess","change":"add a timer and a dark wood board"}  (changes or fixes an existing addon's screen; HES keeps the old version)

@@ -51,6 +51,8 @@ class BrainAction {
     'lock_phone', // {}  locks the screen now
     'profile', // {name?, class?, subclass?, title?, remove_title?, bio?, paths?, why?}  the player's own profile change
     'achievement', // {title, desc}  marks a real-life milestone the player reported (max 3 a day)
+    'voice_note', // {to, text, app?: whatsapp}  says the text in the owner's Fish voice and sends it as a voice message
+    'send_media', // {to, app?: whatsapp, path? | url? | photo: true, caption?}  sends a photo, video or file (photo: the one attached to this chat)
     'auto_mode', // {kill: true}  the kill switch; turning auto actions on is only in Settings
   };
 }
@@ -233,6 +235,15 @@ class InstantParser {
     // Auto mode kill switch: "kill switch", "stop all auto", "stop everything"
     if (RegExp(r'^(?:hes,? )?(?:kill switch|(?:hit|pull|turn on) the kill switch|stop (?:all )?auto(?: ?mode| actions)?|stop everything)[.!]*$').hasMatch(l)) {
       return r('Kill switch on.', [const BrainAction('auto_mode', {'kill': true})]);
+    }
+
+    // Voice note: "send mom a voice note saying I'm on my way", "voice note Dana: see you at 8"
+    final vn = RegExp(r'^(?:send|voice ?note) (.+?)(?: a)? voice (?:note|message|memo) (?:on whatsapp )?(?:saying|that says|:)\s*(.+)$').firstMatch(l) ??
+        RegExp(r'^voice ?note (?:to )?(.+?)(?: on whatsapp)?\s*[:,-]\s*(.+)$').firstMatch(l);
+    if (vn != null) {
+      final to = _words(raw, vn.group(1)!.replaceFirst(RegExp(r'^to '), ''));
+      final text = raw.substring(l.lastIndexOf(vn.group(2)!)).trim();
+      return r('Recording a voice note for $to in your voice.', [BrainAction('voice_note', {'to': to, 'text': text, 'app': 'whatsapp'})]);
     }
 
     // Profile: "change my class to Shadow Monarch", "set my title to Iron Will", "call me Shak", "class auto"

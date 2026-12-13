@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 
 import '../../assimilis/voice/jarvis_voice.dart';
+import '../native/hes_native.dart';
 
 /// The System's voice. Order: Fish Audio straight from the phone (if you saved a Fish key here) →
 /// your Assimilis core voice (Fish JARVIS on the server) → Edge Ryan → the phone's own TTS.
@@ -96,15 +99,23 @@ class HesVoice {
 
   /// MP3 of [text] in the Fish voice [reference]. Throws a message that says what to fix.
   @visibleForTesting
-  Future<Uint8List> fishSpeech(String text, String key, String reference, String model) async {
-    final body = jsonEncode({'text': text, 'reference_id': reference, 'format': 'mp3', 'mp3_bitrate': 128, 'normalize': true, 'latency': 'balanced'});
+  Future<Uint8List> fishSpeech(String text, String key, String reference, String model, {String format = 'mp3'}) async {
+    final body = jsonEncode({
+      'text': text,
+      'reference_id': reference,
+      'format': format,
+      if (format == 'mp3') 'mp3_bitrate': 128,
+      if (format == 'pcm') 'sample_rate': voiceNoteRate,
+      'normalize': true,
+      'latency': 'balanced',
+    });
     var why = '';
     for (final m in modelChain(model)) {
       final http.Response r;
       try {
         r = await client
             .post(Uri.parse('$api/v1/tts'),
-                headers: {'Authorization': 'Bearer $key', 'Content-Type': 'application/json', 'Accept': 'audio/mpeg', 'model': m}, body: body)
+                headers: {'Authorization': 'Bearer $key', 'Content-Type': 'application/json', 'Accept': format == 'mp3' ? 'audio/mpeg' : '*/*', 'model': m}, body: body)
             .timeout(const Duration(seconds: 25));
       } on TimeoutException {
         throw Exception('Fish Audio did not answer in time');
@@ -122,6 +133,35 @@ class HesVoice {
       throw Exception('Fish Audio failed ($why)');
     }
     throw Exception('Fish Audio refused every model (${modelChain(model).join(', ')}; last $why). Check the voice reference id and your Fish plan');
+  }
+
+  static const voiceNoteRate = 48000;
+
+  /// [text] in the owner's Fish voice as an Ogg/Opus voice note (what WhatsApp plays as a voice message).
+  /// Fish gives raw 48 kHz PCM; the phone's own Opus encoder packs it (HesMedia.kt). Throws what to fix.
+  Future<File> voiceNote(String text) async {
+    final clean = text.replaceAll(RegExp(r'[\[\]*_#>`|]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (clean.isEmpty) throw Exception('What should the voice note say?');
+    final fish = await fishConfig();
+    if (fish.key.isEmpty) throw Exception('Voice notes use your Fish Audio voice: save your Fish key in System → Brain & Voice first');
+    final pcm = await fishSpeech(clean, fish.key, fish.reference, fish.model, format: 'pcm');
+    final dir = Directory('${(await getTemporaryDirectory()).path}/hes_media');
+    await dir.create(recursive: true);
+    // Old notes are not needed once sent.
+    for (final f in dir.listSync().whereType<File>()) {
+      if (DateTime.now().difference(f.statSync().modified).inHours > 24) f.deleteSync();
+    }
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final raw = File('${dir.path}/voice-$stamp.pcm');
+    await raw.writeAsBytes(pcm, flush: true);
+    final out = File('${dir.path}/HES-voice-$stamp.opus');
+    final err = await HesNative.encodeVoiceNote(raw.path, out.path, rate: voiceNoteRate);
+    try {
+      await raw.delete();
+    } catch (_) {}
+    if (err != null) throw Exception(err);
+    if (!await out.exists() || await out.length() < 200) throw Exception('The voice note came out empty');
+    return out;
   }
 
   /// Speaks a test line with Fish Audio only. Returns what happened, for the settings screen.
