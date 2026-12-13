@@ -53,6 +53,11 @@ class PhoneToolkit {
   /// True while the kill switch is on (set by HesController).
   bool Function() killed = () => false;
 
+  /// The HES core, for agents (set by HesController): [coreState] is the player's System as text; [coreAct] runs one
+  /// HES action (the same `BrainAction` JSON the brain answers in, through the same checks) and says what happened.
+  Future<String> Function()? coreState;
+  Future<String> Function(Map<String, dynamic> action)? coreAct;
+
   bool get running => _server != null;
   bool get lan => _server != null && _server!.address.address == InternetAddress.anyIPv4.address;
 
@@ -177,6 +182,22 @@ class PhoneToolkit {
     double? n(String k) => (a[k] as num?)?.toDouble();
     int? i(String k) => (a[k] as num?)?.toInt();
     if (reads.contains(tool)) return (200, tool == 'screen' ? await o.screen() : await o.screenshot());
+    if (tool == 'core_state') {
+      final f = coreState;
+      if (f == null) return (503, <String, Object?>{'ok': false, 'error': 'The HES core is still starting'});
+      return (200, <String, Object?>{'ok': true, 'text': await f()});
+    }
+    if (tool == 'core_action') {
+      final f = coreAct;
+      if (f == null) return (503, <String, Object?>{'ok': false, 'error': 'The HES core is still starting'});
+      final act = a['action'] is Map ? (a['action'] as Map).cast<String, dynamic>() : a;
+      if ('${act['type'] ?? ''}'.isEmpty) return (400, <String, Object?>{'ok': false, 'error': 'Give an action: {"type": "...", ...}'});
+      try {
+        return (200, <String, Object?>{'ok': true, 'result': await f(act)});
+      } catch (e) {
+        return (200, <String, Object?>{'ok': false, 'error': '$e'.replaceFirst('Exception: ', '')});
+      }
+    }
     if (!actions.contains(tool)) return (404, <String, Object?>{'ok': false, 'error': 'unknown tool $tool'});
     final what = switch (tool) {
       'tap' => 'tap ${a['index'] != null ? '[${a['index']}]' : a['text'] ?? '(${a['x']},${a['y']})'}',

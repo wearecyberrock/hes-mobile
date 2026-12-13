@@ -196,12 +196,44 @@ object HesChannel {
                         ((call.argument<Int>("timeoutSec") ?: 600).coerceIn(10, 3600)) * 1000L,
                         result,
                     )
+                    // ── HES's own Linux (proot + Ubuntu), the Termux-free home of Claude Code / Antigravity ──
+                    "setSeeSelf" -> { AgentAccessibilityService.seeSelf = call.argument<Boolean>("on") ?: false; result.success(true) }
+                    "linuxStatus" -> result.success(BuiltinLinux.status(ctx))
+                    "linuxInstall" -> result.success(
+                        BuiltinLinux.install(ctx, call.argument<String>("url") ?: "", call.argument<String>("sha256") ?: "")
+                    )
+                    "linuxReset" -> background(activity, result) { BuiltinLinux.reset(ctx); true }
+                    "linuxRun" -> background(activity, result) {
+                        BuiltinLinux.run(
+                            ctx,
+                            call.argument<String>("script") ?: "true",
+                            call.argument<String>("stdin"),
+                            (call.argument<Int>("timeoutSec") ?: 600).coerceIn(5, 7200),
+                            call.argument<Map<String, String>>("env") ?: emptyMap(),
+                        )
+                    }
+                    "linuxShellStart" -> result.success(
+                        BuiltinLinux.shellStart(ctx, call.argument<String>("command") ?: "bash", call.argument<Map<String, String>>("env") ?: emptyMap())
+                    )
+                    "linuxShellRead" -> result.success(BuiltinLinux.shellRead(call.argument<Int>("id") ?: 0))
+                    "linuxShellWrite" -> { BuiltinLinux.shellWrite(call.argument<Int>("id") ?: 0, call.argument<String>("text") ?: ""); result.success(true) }
+                    "linuxShellStop" -> { BuiltinLinux.shellStop(call.argument<Int>("id") ?: 0); result.success(true) }
                     else -> result.notImplemented()
                 }
             } catch (e: Exception) {
                 result.error("HES_NATIVE", e.message ?: e.toString(), null)
             }
         }
+    }
+
+    /** Runs [work] off the main thread and answers on it (long Linux commands must not freeze the UI). */
+    private fun background(activity: Activity, result: MethodChannel.Result, work: () -> Any?) {
+        Thread {
+            val r = runCatching(work)
+            activity.runOnUiThread {
+                r.fold({ result.success(it) }, { e -> result.error("HES_LINUX", e.message ?: e.toString(), null) })
+            }
+        }.apply { isDaemon = true; name = "hes-linux-call" }.start()
     }
 
     @Suppress("DEPRECATION")

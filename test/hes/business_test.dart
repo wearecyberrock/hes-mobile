@@ -1,3 +1,4 @@
+import 'dart:math';
 // Morning brief, stats, money in, cost watcher, sales sidekick and phone-to-laptop jobs.
 import 'dart:convert';
 
@@ -159,6 +160,18 @@ void main() {
   });
 
   group('sales sidekick', () {
+    test('two drafts in the same millisecond never share an id or an approval code', () {
+      final ext = <String, dynamic>{};
+      final s = Sales(ext, random: _SameEveryTime())..approvers = ['Melburn'];
+      final a = s.addDraft('@kemar', 'tiktok', 'Yo Kemar', now: 1765600000000);
+      final b = s.addDraft('@shan', 'instagram', 'Hi Shan', now: 1765600000000);
+      expect(a['id'], isNot(b['id']));
+      expect(a['code'], isNot(b['code']));
+      expect(s.leads.length, 2);
+      expect(s.approverReply('Melburn', 'YES ${a['code']}'), contains('Melburn said yes'));
+      expect(s.find('@shan')!['status'], 'draft');
+    });
+
     test('draft → approve → sent → reply, and an approver code approves only that draft', () {
       final ext = <String, dynamic>{};
       final s = Sales(ext)..approvers = ['Melburn'];
@@ -226,4 +239,14 @@ void main() {
       expect(one('set dm approvers to nobody').args['names'], '');
     });
   });
+}
+
+/// A Random that always answers the same: forces the id and code collisions the sales sidekick must survive.
+class _SameEveryTime implements Random {
+  @override
+  int nextInt(int max) => 7 % max;
+  @override
+  double nextDouble() => 0.5;
+  @override
+  bool nextBool() => true;
 }

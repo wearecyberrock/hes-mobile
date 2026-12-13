@@ -26,6 +26,8 @@ import 'launcher_view.dart';
 import 'onboarding_view.dart';
 import 'phone_views.dart';
 import 'upgrades_view.dart';
+import 'linux_view.dart';
+import 'self_pages.dart';
 
 /// SYSTEM: everything else, in one calm list. Fog of War hides what is not unlocked yet.
 class SystemTab extends StatelessWidget {
@@ -44,7 +46,7 @@ class SystemTab extends StatelessWidget {
           child: SysPanel(
             accent: locked ? AssimilisBrand.faint : Hes.sys,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            onTap: locked ? () => Hes.toast('$t unlocks in ${e.daysUntil(f)} days.') : () => Get.to(page),
+            onTap: locked ? () => Hes.toast('$t unlocks in ${e.daysUntil(f)} days.') : () => Get.to(() => SelfView.wrap(page())),
             child: Row(children: [
               Icon(locked ? Icons.lock_outline : i, color: locked ? AssimilisBrand.faint : color, size: 22),
               const SizedBox(width: 12),
@@ -80,6 +82,7 @@ class SystemTab extends StatelessWidget {
         tile(Icons.sensors, 'Senses', 'Steps, motion, compass, light, battery, signal, location', () => const SensesView(), color: Hes.green),
         tile(Icons.bolt, 'Auto mode', AutoMode(hes.state.ext).killed ? 'KILL SWITCH ON · everything asks first' : '${AutoMode.kinds.where(AutoMode(hes.state.ext).isOn).length} of ${AutoMode.kinds.length} on · send, comment, like, post, tools · action log', () => const AutoModeView(),
             color: AutoMode(hes.state.ext).killed ? Hes.red : Hes.gold),
+        tile(Icons.terminal, 'Built-in Linux', 'Claude Code & Antigravity inside HES · no Termux · sign in, pick the Core\'s brain', () => const LinuxView(), color: Hes.purple),
         tile(Icons.hub_outlined, 'Connected apps', 'Gmail, Calendar, Docs, Drive, Sheets, YouTube… through Composio', () => const ConnectorsView()),
         tile(Icons.mark_chat_unread_outlined, 'Messages & auto-reply', 'Notification feed · HES answers WhatsApp for you', () => const AutoReplyView()),
         tile(Icons.lock_outline, 'Security', 'App locks, seals, anti-theft · confidence ${hes.ownerConfidence.value}/100', () => const SecurityView(), color: hes.ownerConfidence.value < 70 ? Hes.red : Hes.sysSoft),

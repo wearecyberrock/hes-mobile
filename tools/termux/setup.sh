@@ -79,7 +79,7 @@ PYEOF
 
 cat > "$HES_DIR/run-agent.sh" <<'SH'
 #!/data/data/com.termux/files/usr/bin/bash
-# Called by HES through Termux RUN_COMMAND: run-agent.sh <claude|gemini|codex>, prompt on stdin, answer on stdout.
+# Called by HES through Termux RUN_COMMAND: run-agent.sh <claude|gemini|agy|codex>, prompt on stdin, answer on stdout.
 CLI="${1:-claude}"
 PROMPT="$(cat)"
 HES_DIR="$HOME/.hes"
@@ -93,6 +93,8 @@ case "$CLI" in
     exec gemini -p "$PROMPT" ;;
   codex)
     exec codex exec --skip-git-repo-check "$PROMPT" ;;
+  agy)
+    exec agy -p "$PROMPT" --output-format text --disable-slash-commands ;;
   *)
     echo "Unknown CLI: $CLI" >&2; exit 2 ;;
 esac

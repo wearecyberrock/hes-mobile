@@ -1,0 +1,506 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:get/get.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../brain/brain_router.dart';
+import '../brain/hes_self.dart';
+import '../hes_controller.dart';
+import '../native/hes_native.dart';
+import '../tools/builtin_linux.dart';
+import 'hes_ui.dart';
+import 'self_pages.dart';
+
+/// System → Built-in Linux: HES's own Ubuntu (no Termux) with Claude Code and Antigravity. It sets itself up on first
+/// start; here the owner watches that, signs in, picks which CLI is the Core's brain, and tests it.
+class LinuxView extends StatefulWidget {
+  const LinuxView({super.key});
+  @override
+  State<LinuxView> createState() => _LinuxViewState();
+}
+
+class _LinuxViewState extends State<LinuxView> {
+  Map<String, Object?> _s = const {};
+  bool _base = false;
+  bool _builtin = false;
+  Map<String, bool> _clis = const {};
+  bool _claudeToken = false;
+  bool _geminiKey = false;
+  String _brainCli = 'claude';
+  bool _brainIsCli = false;
+  String _busy = '';
+  String _note = '';
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    BuiltinLinux.autoStatus.addListener(_onAuto);
+    _refresh();
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (_s['installing'] == true || BuiltinLinux.autoRunning) _refresh(light: true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    BuiltinLinux.autoStatus.removeListener(_onAuto);
+    super.dispose();
+  }
+
+  void _onAuto() {
+    if (mounted) setState(() {});
+    if (!BuiltinLinux.autoRunning) _refresh();
+  }
+
+  Future<void> _refresh({bool light = false}) async {
+    final s = await BuiltinLinux.status();
+    final base = await BuiltinLinux.baseReady();
+    final builtin = await BuiltinLinux.selected();
+    final clis = light || !base || BuiltinLinux.autoRunning ? _clis : await BuiltinLinux.installed();
+    final ct = await BuiltinLinux.hasClaudeToken();
+    final gk = await BuiltinLinux.hasGeminiKey();
+    final bc = await HesBrain.instance.cli;
+    final src = await HesBrain.instance.source;
+    if (!mounted) return;
+    setState(() {
+      _s = s;
+      _base = base;
+      _builtin = builtin;
+      _clis = clis;
+      _claudeToken = ct;
+      _geminiKey = gk;
+      _brainCli = bc;
+      _brainIsCli = src == BrainSource.cli;
+    });
+  }
+
+  Future<void> _work(String what, Future<String?> Function() job) async {
+    if (_busy.isNotEmpty) return;
+    setState(() {
+      _busy = what;
+      _note = '';
+    });
+    try {
+      final r = await job();
+      if (mounted) setState(() => _note = r ?? '');
+    } catch (e) {
+      if (mounted) setState(() => _note = '$e'.replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _busy = '');
+      await _refresh();
+      unawaited(HesSelf.refresh());
+    }
+  }
+
+  String get _stateLine {
+    if (_s['supported'] != true) return 'Not available: this phone is not arm64, or this HES build has no built-in Linux.';
+    final auto = BuiltinLinux.autoStatus.value;
+    if (_s['installing'] == true) return 'Installing: ${_s['stage']} ${((((_s['progress'] as num?) ?? 0) * 100).round())}%';
+    if (BuiltinLinux.autoRunning && auto.isNotEmpty) return 'Setting itself up: $auto';
+    if (_s['stage'] == 'error') return 'Last install failed: ${_s['error']}';
+    if (_base) return 'Installed: Ubuntu 24.04 with Node.js and Python.${auto.isNotEmpty && auto != 'ready' ? ' $auto' : ''}';
+    if (_s['ready'] == true) return 'Ubuntu is unpacked; the base tools are not in yet. Tap SET UP.';
+    return auto.isNotEmpty ? auto : 'Not installed yet. It sets itself up on first start, or tap SET UP.';
+  }
+
+  Future<void> _setBrain(String cli) async {
+    await HesBrain.instance.setCli(cli);
+    await HesBrain.instance.setSource(BrainSource.cli);
+    if (!_builtin && _base) await BuiltinLinux.select(true);
+    HesController.to.changed();
+    await _refresh();
+    unawaited(HesSelf.refresh());
+    Hes.toast('The Core now thinks with ${HesBrain.brainClis[cli]}.');
+  }
+
+  Future<void> _pasteToken(String id) async {
+    final c = TextEditingController();
+    final isClaude = id == 'claude';
+    final v = await Get.dialog<String>(AlertDialog(
+      title: Text(isClaude ? 'Claude Code token' : 'Gemini API key'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+            isClaude
+                ? 'The long-lived token from `claude setup-token` (starts with sk-ant-oat01-). SIGN IN gets it for you; paste one here if you made it elsewhere.'
+                : 'Optional: a key from aistudio.google.com, for Gemini CLI without the Google sign-in.',
+            style: AssimilisBrand.label(10)),
+        TextField(controller: c, obscureText: true, autocorrect: false, decoration: const InputDecoration(hintText: 'Paste here')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Get.back(), child: const Text('CANCEL')),
+        FilledButton(onPressed: () => Get.back(result: c.text.trim()), child: const Text('SAVE')),
+      ],
+    ));
+    if (v == null || v.isEmpty) return;
+    if (isClaude && !BuiltinLinux.claudeTokenPattern.hasMatch(v)) {
+      Hes.toast('That is not a Claude Code token (it starts with sk-ant-oat01-).');
+      return;
+    }
+    isClaude ? await BuiltinLinux.saveClaudeToken(v) : await BuiltinLinux.saveGeminiKey(v);
+    await _refresh();
+    Hes.toast('Saved.');
+  }
+
+  Widget _engine(LinuxEngine e) {
+    final has = _clis[e.id] == true;
+    final signed = switch (e.id) { 'claude' => _claudeToken, 'gemini' => _geminiKey, _ => false };
+    final isBrain = _brainIsCli && _brainCli == e.id && _builtin;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: SysPanel(
+        accent: isBrain ? Hes.gold : (has ? Hes.green : AssimilisBrand.faint),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Icon(has ? Icons.check_circle : Icons.circle_outlined, size: 16, color: has ? Hes.green : AssimilisBrand.faint),
+            const SizedBox(width: 8),
+            Expanded(child: Text(e.name, style: AssimilisBrand.body(14, w: FontWeight.w600))),
+            if (isBrain) Text('CORE BRAIN', style: AssimilisBrand.label(9, color: Hes.gold)),
+          ]),
+          const SizedBox(height: 4),
+          Text('${has ? 'Installed' : 'Not installed'}${signed ? ' · token saved' : ''}. ${e.note}', style: AssimilisBrand.label(9)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, runSpacing: 4, children: [
+            if (!has)
+              OutlinedButton(
+                onPressed: !_base || _busy.isNotEmpty ? null : () => _work('Installing ${e.name}', () => BuiltinLinux.installEngine(e.id).then((v) => '${e.name}: $v')),
+                child: const Text('INSTALL'),
+              ),
+            if (has)
+              FilledButton(
+                onPressed: () => Get.to(() => SelfView.wrap(LinuxTerminalView(command: BuiltinLinux.loginCommand(e.id), title: 'Sign in: ${e.name}', engine: e.id)))
+                    ?.then((_) => _refresh()),
+                child: const Text('SIGN IN'),
+              ),
+            if (has && (e.id == 'claude' || e.id == 'gemini'))
+              OutlinedButton(onPressed: () => _pasteToken(e.id), child: Text(e.id == 'claude' ? 'PASTE TOKEN' : 'API KEY')),
+            if (has && HesBrain.brainClis.containsKey(e.id) && !isBrain)
+              OutlinedButton(onPressed: () => _setBrain(e.id), child: const Text('USE AS CORE BRAIN')),
+            if (has)
+              OutlinedButton(
+                onPressed: _busy.isNotEmpty
+                    ? null
+                    : () => _work('Testing ${e.name}', () async {
+                          final out = await BuiltinLinux.runLong(e.id, 'Reply with exactly: HES LINK OK', timeoutSec: 180);
+                          return '${e.name} answered: ${out.length > 200 ? '${out.substring(0, 200)}…' : out}';
+                        }),
+                child: const Text('TEST'),
+              ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final installing = _s['installing'] == true || BuiltinLinux.autoRunning;
+    return HesPage(
+      title: 'Built-in Linux',
+      subtitle: 'CLAUDE CODE · ANTIGRAVITY · INSIDE HES · NO TERMUX',
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(padding: const EdgeInsets.all(14), children: [
+          Text(
+              'HES carries its own Ubuntu (run with proot, in HES\'s private storage). It set itself up with Claude Code and '
+              'Antigravity on first start; you only sign in. The CLI you pick becomes the Core\'s brain, writes add-ons, '
+              'and drives the phone and the HES core through the HES toolkit, under Auto mode and the kill switch.',
+              style: AssimilisBrand.label(9)),
+          const SizedBox(height: 10),
+          SysPanel(
+            accent: _base ? Hes.green : (installing ? Hes.gold : Hes.sys),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(_stateLine, key: const ValueKey('linux_state'), style: AssimilisBrand.body(12)),
+              if (installing) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
+              if (_busy.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(children: [
+                    const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('$_busy… (keep HES open)', style: AssimilisBrand.label(10, color: Hes.gold))),
+                  ]),
+                ),
+              if (_note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: SelectableText(_note, style: AssimilisBrand.label(10, color: Hes.sysSoft))),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 4, children: [
+                if (!_base || BuiltinLinux.autoStatus.value.startsWith('setup stopped'))
+                  FilledButton(
+                    onPressed: installing || _busy.isNotEmpty || _s['supported'] != true
+                        ? null
+                        : () => _work('Setting up', () async {
+                              final said = await BuiltinLinux.autoSetup(force: true);
+                              if (said != null) HesController.to.chat.add(ChatLine(false, said, source: 'system'));
+                              return said ?? BuiltinLinux.autoStatus.value;
+                            }),
+                    child: const Text('SET UP'),
+                  ),
+                OutlinedButton(onPressed: HesNative.openBatterySettings, child: const Text('BATTERY: UNRESTRICTED')),
+                if (_base)
+                  OutlinedButton(
+                    onPressed: () => Get.to(() => SelfView.wrap(const LinuxTerminalView(command: 'bash', title: 'Terminal'))),
+                    child: const Text('TERMINAL'),
+                  ),
+              ]),
+            ]),
+          ),
+          const SysHeader('Agent CLIs'),
+          for (final e in BuiltinLinux.engines.values) _engine(e),
+          const SysHeader('Where the CLIs run'),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('Use HES\'s built-in Linux', style: AssimilisBrand.label(11)),
+            subtitle: Text(
+                _builtin
+                    ? 'On: the Core brain, Builder, Shadow Army and Upgrades use the CLIs here.'
+                    : 'Off: they use Termux (System → Connected apps → Agent CLIs).',
+                style: AssimilisBrand.label(9)),
+            value: _builtin,
+            onChanged: (v) async {
+              await BuiltinLinux.select(v);
+              await _refresh();
+              unawaited(HesSelf.refresh());
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('Let HES see and use its own screens', style: AssimilisBrand.label(11)),
+            subtitle: Text(
+                'The navigator can open and work HES pages ("In HES, …"). Never the Allow card, locks or overlays; '
+                'Auto mode, Security, Upgrades and this page stay hidden from it while open.',
+                style: AssimilisBrand.label(9)),
+            value: SelfView.wanted,
+            onChanged: (v) async {
+              await SelfView.setWanted(v);
+              if (mounted) setState(() {});
+            },
+          ),
+          const SysHeader('Core brain'),
+          Text(
+              _brainIsCli
+                  ? 'The Core thinks with ${HesBrain.brainClis[_brainCli] ?? _brainCli} first, then the normal order if it fails or is slow.'
+                  : 'The Core uses the normal order (Brain & Voice). Tap USE AS CORE BRAIN on a CLI above to switch.',
+              style: AssimilisBrand.label(10, color: Hes.sysSoft)),
+          if (_brainIsCli)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () async {
+                  await HesBrain.instance.setSource(BrainSource.auto);
+                  await _refresh();
+                  unawaited(HesSelf.refresh());
+                },
+                child: const Text('BACK TO AUTO'),
+              ),
+            ),
+          const SizedBox(height: 18),
+          if (_s['ready'] == true)
+            TextButton(
+              onPressed: _busy.isNotEmpty
+                  ? null
+                  : () async {
+                      final ok = await Get.dialog<bool>(AlertDialog(
+                        title: const Text('Remove the built-in Linux?'),
+                        content: const Text('Deletes Ubuntu, every CLI and their sign-ins from this phone. Tokens HES keeps stay.'),
+                        actions: [
+                          TextButton(onPressed: () => Get.back(result: false), child: const Text('CANCEL')),
+                          FilledButton(onPressed: () => Get.back(result: true), child: const Text('REMOVE')),
+                        ],
+                      ));
+                      if (ok == true) {
+                        await _work('Removing', () async {
+                          await BuiltinLinux.reset();
+                          return 'Removed.';
+                        });
+                      }
+                    },
+              child: Text('REMOVE THE LINUX', style: AssimilisBrand.label(10, color: Hes.red)),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// A small terminal into HES's Linux, for signing in to a CLI (`claude setup-token`, `agy`, `gemini`, `codex login`).
+/// Links in the output open in the browser; a Claude Code token in the output is saved by itself.
+class LinuxTerminalView extends StatefulWidget {
+  final String command;
+  final String title;
+  final String engine;
+  const LinuxTerminalView({super.key, required this.command, required this.title, this.engine = ''});
+  @override
+  State<LinuxTerminalView> createState() => _LinuxTerminalViewState();
+}
+
+class _LinuxTerminalViewState extends State<LinuxTerminalView> {
+  final _in = TextEditingController();
+  final _scroll = ScrollController();
+  String _raw = '';
+  int _id = 0;
+  bool _done = false;
+  bool _tokenSaved = false;
+  Timer? _t;
+  final _opened = <String>{};
+
+  static final _url = RegExp(r'https?://[^\s<>"]+');
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  Future<void> _start() async {
+    try {
+      _id = await BuiltinLinux.shellStart(widget.command);
+    } catch (e) {
+      setState(() {
+        _raw = 'Could not start: $e';
+        _done = true;
+      });
+      return;
+    }
+    _t = Timer.periodic(const Duration(milliseconds: 400), (_) => _read());
+  }
+
+  Future<void> _read() async {
+    if (_id == 0) return;
+    final r = await BuiltinLinux.shellRead(_id);
+    if (!mounted) return;
+    if (r.text.isNotEmpty) {
+      setState(() => _raw += r.text);
+      if (_raw.length > 200000) _raw = _raw.substring(_raw.length - 150000);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      });
+      await _catchToken();
+    }
+    if (r.done && !_done) {
+      _t?.cancel();
+      setState(() => _done = true);
+    }
+  }
+
+  Future<void> _catchToken() async {
+    if (widget.engine != 'claude' || _tokenSaved) return;
+    final m = BuiltinLinux.claudeTokenPattern.firstMatch(BuiltinLinux.plain(_raw).replaceAll(RegExp(r'\s+'), ''));
+    if (m == null) return;
+    await BuiltinLinux.saveClaudeToken(m.group(0)!);
+    _tokenSaved = true;
+    if (mounted) setState(() {});
+    Hes.toast('Claude Code is signed in: HES saved the token.');
+  }
+
+  Future<void> _send(String text) async {
+    if (_done || _id == 0) return;
+    try {
+      await BuiltinLinux.shellWrite(_id, text);
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    if (_id != 0 && !_done) BuiltinLinux.shellStop(_id);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = BuiltinLinux.plain(_raw);
+    final urls = _url.allMatches(text).map((m) => m.group(0)!.replaceAll(RegExp(r'[).,]+$'), '')).toSet().toList();
+    return HesPage(
+      title: widget.title,
+      subtitle: '\$ ${widget.command}'.toUpperCase(),
+      body: Column(children: [
+        if (_tokenSaved)
+          Container(
+            width: double.infinity,
+            color: Hes.green.withValues(alpha: 0.15),
+            padding: const EdgeInsets.all(10),
+            child: Text('Signed in: HES saved your Claude Code token. You can go back.', style: AssimilisBrand.label(11, color: Hes.green)),
+          ),
+        if (urls.isNotEmpty)
+          SizedBox(
+            height: 44,
+            child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), children: [
+              for (final u in urls.reversed.take(3))
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilledButton.tonal(
+                    onPressed: () {
+                      _opened.add(u);
+                      launchUrl(Uri.parse(u), mode: LaunchMode.externalApplication);
+                    },
+                    child: Text(_opened.contains(u) ? 'OPEN LINK AGAIN' : 'OPEN SIGN-IN LINK'),
+                  ),
+                ),
+              TextButton(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: urls.last));
+                  Hes.toast('Link copied.');
+                },
+                child: const Text('COPY LINK'),
+              ),
+            ]),
+          ),
+        Expanded(
+          child: Container(
+            color: Colors.black,
+            width: double.infinity,
+            child: SingleChildScrollView(
+              controller: _scroll,
+              padding: const EdgeInsets.all(10),
+              child: SelectableText(text.isEmpty ? 'Starting…' : text,
+                  style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, color: Color(0xFFD1FAE5), height: 1.3)),
+            ),
+          ),
+        ),
+        if (_done) Padding(padding: const EdgeInsets.all(8), child: Text('Finished.', style: AssimilisBrand.label(10, color: Hes.sysSoft))),
+        if (!_done)
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+              child: Column(children: [
+                Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _in,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12),
+                      decoration: const InputDecoration(hintText: 'Type or paste (a code, a choice)…', isDense: true),
+                      onSubmitted: (v) {
+                        _send('$v\r');
+                        _in.clear();
+                      },
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.send),
+                    onPressed: () {
+                      _send('${_in.text}\r');
+                      _in.clear();
+                    },
+                  ),
+                ]),
+                Wrap(spacing: 6, children: [
+                  for (final k in const {'ENTER': '\r', '↑': '\x1B[A', '↓': '\x1B[B', 'Y': 'y', 'ESC': '\x1B', 'CTRL-C': '\x03'}.entries)
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10), minimumSize: const Size(0, 30)),
+                      onPressed: () => _send(k.value),
+                      child: Text(k.key, style: const TextStyle(fontSize: 11)),
+                    ),
+                ]),
+              ]),
+            ),
+          ),
+      ]),
+    );
+  }
+}

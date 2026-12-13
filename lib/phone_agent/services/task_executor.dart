@@ -239,7 +239,9 @@ Rules:
       // If no shortcut is used, and we are currently inside the PrivateAgent app,
       // press Home so the AI doesn't see its own chat bubbles and get confused by the task text.
       final currentPkg = await _screenService.getCurrentPackage();
-      if (currentPkg == 'com.assimilis.hes') {
+      // A task about HES itself ("In HES, open System → …") stays in HES: the navigator may see HES's own screens.
+      final aboutHes = RegExp(r"^\s*in hes\b|\bhes(?:'s)? (?:own )?(?:screen|page|settings|system|app)\b", caseSensitive: false).hasMatch(userGoal);
+      if (currentPkg == 'com.assimilis.hes' && !aboutHes) {
         _report('Moving to background...');
         await _screenService.pressHome();
         await Future.delayed(const Duration(milliseconds: 1500));

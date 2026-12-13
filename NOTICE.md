@@ -40,3 +40,10 @@ New for Assimilis Mobile: `lib/hub/`, `SafetyGate.kt`, `AgentChannel.kt`, the Fu
   (`artemis/agents/flash/context_compressor.py`). No ARTEMIS source file is copied. The Apache-2.0 text is in
   `third_party/LICENSE-ARTEMIS`.
 * ARTEMIS itself runs on the laptop as an external MCP server; it is not bundled in HES.
+* **Built-in Linux (proot).** `android/app/src/main/jniLibs/arm64-v8a/libproot.so` and `libproot-loader.so` are the
+  unmodified Termux builds of PRoot 5.1.107.105 (GPL-2.0, source: https://github.com/termux/proot), with the one
+  library name `libtalloc.so.2` rewritten to `libtalloc.so` in place so Android packages it. `libtalloc.so` is talloc
+  2.5.0 (LGPL-3.0, https://talloc.samba.org) and `libandroid-shmem.so` is libandroid-shmem 0.7 (BSD-3-Clause,
+  https://github.com/termux/libandroid-shmem), both from packages.termux.dev. They run as separate programs; HES's own
+  code does not link them. The Ubuntu root filesystem, Node.js and the agent CLIs are downloaded on the phone from
+  their official sources and are not part of the APK.

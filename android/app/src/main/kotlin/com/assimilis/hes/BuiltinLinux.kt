@@ -1,0 +1,505 @@
+package com.assimilis.hes
+
+import android.content.Context
+import android.os.Build
+import android.system.Os
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.GZIPInputStream
+
+/**
+ * HES's own Linux: an Ubuntu arm64 root filesystem in the app's private storage, run with proot (no root, no Termux).
+ *
+ * proot, its loader and their two small libraries ship inside the APK as lib*.so (android/app/src/main/jniLibs), so
+ * Android extracts them to nativeLibraryDir, the one place an app may still execute files from (Android 10+ blocks
+ * exec from app data). proot then runs every Linux program through its loader, so the Ubuntu files themselves never
+ * need exec rights from Android.
+ *
+ * Layout under filesDir/linux: rootfs/ (Ubuntu), tmp/ (proot's own scratch), ready (marker once unpacked).
+ */
+object BuiltinLinux {
+    private const val MAX_OUT = 16 * 1024 * 1024
+
+    @Volatile private var stage = "idle" // idle | downloading | verifying | unpacking | ready | error
+    @Volatile private var progress = 0.0
+    @Volatile private var error = ""
+    @Volatile private var installing = false
+
+    private fun base(ctx: Context) = File(ctx.filesDir, "linux")
+    fun rootfs(ctx: Context) = File(base(ctx), "rootfs")
+    private fun marker(ctx: Context) = File(base(ctx), "ready")
+    private fun libDir(ctx: Context) = File(ctx.applicationInfo.nativeLibraryDir)
+    private fun proot(ctx: Context) = File(libDir(ctx), "libproot.so")
+    private fun loader(ctx: Context) = File(libDir(ctx), "libproot-loader.so")
+
+    fun supported(ctx: Context): Boolean =
+        Build.SUPPORTED_64_BIT_ABIS.contains("arm64-v8a") && proot(ctx).exists() && loader(ctx).exists()
+
+    fun ready(ctx: Context) = marker(ctx).exists() && File(rootfs(ctx), "bin").exists()
+
+    fun status(ctx: Context): Map<String, Any?> = mapOf(
+        "supported" to supported(ctx),
+        "ready" to ready(ctx),
+        "installing" to installing,
+        "stage" to (if (!installing && ready(ctx)) "ready" else stage),
+        "progress" to progress,
+        "error" to error,
+        "rootfs" to rootfs(ctx).absolutePath,
+        "abi" to (Build.SUPPORTED_ABIS.firstOrNull() ?: ""),
+    )
+
+    /** Downloads [url], checks [sha256], unpacks it as the root filesystem. Runs in the background; poll [status]. */
+    fun install(ctx: Context, url: String, sha256: String): Boolean {
+        synchronized(this) {
+            if (installing) return false
+            installing = true
+        }
+        stage = "downloading"; progress = 0.0; error = ""
+        Thread {
+            val tmp = File(ctx.cacheDir, "hes-rootfs.tar.gz")
+            try {
+                if (!supported(ctx)) throw IOException("This phone is not arm64, or this HES build has no built-in Linux.")
+                download(url, tmp)
+                stage = "verifying"; progress = 0.0
+                val got = sha256Of(tmp)
+                if (!got.equals(sha256, ignoreCase = true)) throw IOException("The download is damaged (checksum mismatch). Try again.")
+                stage = "unpacking"; progress = 0.0
+                val staging = File(base(ctx), "rootfs.new")
+                deleteTree(staging)
+                staging.mkdirs()
+                untarGz(tmp, staging)
+                prepare(staging)
+                deleteTree(rootfs(ctx))
+                if (!staging.renameTo(rootfs(ctx))) throw IOException("Could not move the new Linux into place.")
+                File(base(ctx), "tmp").mkdirs()
+                marker(ctx).writeText(sha256)
+                stage = "ready"; progress = 1.0
+            } catch (e: Throwable) {
+                stage = "error"; error = e.message ?: e.toString()
+            } finally {
+                tmp.delete()
+                installing = false
+            }
+        }.apply { name = "hes-linux-install"; isDaemon = true }.start()
+        return true
+    }
+
+    /** Removes the whole Linux (every installed CLI and its logins). */
+    fun reset(ctx: Context) {
+        if (installing) throw IOException("Still installing")
+        marker(ctx).delete()
+        deleteTree(rootfs(ctx))
+        deleteTree(File(base(ctx), "rootfs.new"))
+        deleteTree(File(base(ctx), "tmp"))
+        stage = "idle"; progress = 0.0; error = ""
+    }
+
+    private fun download(url: String, to: File) {
+        var u = URL(url)
+        var conn: HttpURLConnection
+        var hops = 0
+        while (true) {
+            conn = u.openConnection() as HttpURLConnection
+            conn.connectTimeout = 20000
+            conn.readTimeout = 60000
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("User-Agent", "HES/1 (Android)")
+            val code = conn.responseCode
+            if (code in 300..399 && hops < 5) {
+                val next = conn.getHeaderField("Location") ?: throw IOException("Redirect without a location")
+                u = URL(u, next)
+                if (u.protocol != "https") throw IOException("Refused a non-https download")
+                hops++
+                conn.disconnect()
+                continue
+            }
+            if (code != 200) throw IOException("Download failed: HTTP $code")
+            break
+        }
+        val total = conn.contentLengthLong.toDouble()
+        conn.inputStream.use { inp ->
+            FileOutputStream(to).use { out ->
+                val buf = ByteArray(64 * 1024)
+                var done = 0L
+                while (true) {
+                    val n = inp.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    done += n
+                    if (total > 0) progress = done / total
+                }
+            }
+        }
+        conn.disconnect()
+    }
+
+    private fun sha256Of(f: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { i ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = i.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    // ── tar.gz (ustar / GNU long names / pax paths), symlinks and hard links kept ──
+
+    private fun untarGz(file: File, into: File) {
+        val total = file.length().toDouble()
+        val counted = CountingStream(BufferedInputStream(file.inputStream(), 256 * 1024))
+        GZIPInputStream(counted, 64 * 1024).use { gz ->
+            val hdr = ByteArray(512)
+            var longName: String? = null
+            var longLink: String? = null
+            var paxPath: String? = null
+            var paxLink: String? = null
+            val hardLinks = mutableListOf<Pair<File, File>>()
+            while (true) {
+                if (!readFully(gz, hdr)) break
+                if (hdr.all { it.toInt() == 0 }) break
+                var name = str(hdr, 0, 100)
+                val prefix = str(hdr, 345, 155)
+                if (prefix.isNotEmpty() && hdr[257].toInt() == 'u'.code) name = "$prefix/$name"
+                val mode = oct(hdr, 100, 8).toInt()
+                val size = oct(hdr, 124, 12)
+                val type = hdr[156].toInt().toChar()
+                var link = str(hdr, 157, 100)
+                when (type) {
+                    'L' -> { longName = String(readData(gz, size), Charsets.UTF_8).trimEnd('\u0000'); continue }
+                    'K' -> { longLink = String(readData(gz, size), Charsets.UTF_8).trimEnd('\u0000'); continue }
+                    'x' -> {
+                        val pax = parsePax(readData(gz, size))
+                        paxPath = pax["path"]; paxLink = pax["linkpath"]
+                        continue
+                    }
+                    'g' -> { skip(gz, size); continue }
+                }
+                name = paxPath ?: longName ?: name
+                link = paxLink ?: longLink ?: link
+                longName = null; longLink = null; paxPath = null; paxLink = null
+                val rel = name.removePrefix("./").trimEnd('/')
+                if (rel.isEmpty()) { skip(gz, size); continue }
+                if (rel.startsWith("/") || rel.split('/').any { it == ".." }) {
+                    // A path that climbs out of the rootfs. Only possible with a bad archive: skip it. (No canonicalPath
+                    // here: it would follow the rootfs's absolute symlinks into Android's own filesystem.)
+                    skip(gz, size); continue
+                }
+                val out = File(into, rel)
+                out.parentFile?.mkdirs()
+                when (type) {
+                    '5' -> { out.mkdirs(); chmod(out, mode or 0b111_000_000) }
+                    '2' -> {
+                        deleteIfExists(out)
+                        Os.symlink(link, out.path)
+                    }
+                    '1' -> if (!link.split('/').any { it == ".." }) hardLinks += out to File(into, link.removePrefix("./"))
+                    '0', '\u0000', '7' -> {
+                        deleteIfExists(out)
+                        FileOutputStream(out).use { o -> copyN(gz, o, size) }
+                        chmod(out, mode or 0b110_000_000)
+                    }
+                    else -> skip(gz, size) // devices, fifos: proot binds the real /dev
+                }
+                skipPadding(gz, size)
+                if (total > 0) progress = counted.count / total
+            }
+            for ((dst, src) in hardLinks) {
+                runCatching {
+                    deleteIfExists(dst)
+                    if (Files.isSymbolicLink(src.toPath())) Os.symlink(Files.readSymbolicLink(src.toPath()).toString(), dst.path)
+                    else { src.copyTo(dst, overwrite = true); chmod(dst, Os.stat(src.path).st_mode and 0b111_111_111) }
+                }
+            }
+        }
+    }
+
+    private class CountingStream(private val i: InputStream) : InputStream() {
+        var count = 0L
+        override fun read(): Int = i.read().also { if (it >= 0) count++ }
+        override fun read(b: ByteArray, off: Int, len: Int): Int = i.read(b, off, len).also { if (it > 0) count += it }
+        override fun close() = i.close()
+    }
+
+    private fun str(b: ByteArray, off: Int, len: Int): String {
+        var end = off
+        while (end < off + len && b[end].toInt() != 0) end++
+        return String(b, off, end - off, Charsets.UTF_8)
+    }
+
+    private fun oct(b: ByteArray, off: Int, len: Int): Long {
+        if (b[off].toInt() and 0x80 != 0) { // GNU base-256 for big sizes
+            var v = 0L
+            for (i in off + 1 until off + len) v = (v shl 8) or (b[i].toLong() and 0xff)
+            return v
+        }
+        val s = str(b, off, len).trim().trim('\u0000')
+        return if (s.isEmpty()) 0 else s.toLong(8)
+    }
+
+    private fun parsePax(data: ByteArray): Map<String, String> {
+        val m = HashMap<String, String>()
+        var i = 0
+        while (i < data.size) {
+            var sp = i
+            while (sp < data.size && data[sp] != ' '.code.toByte()) sp++
+            val len = String(data, i, sp - i).toIntOrNull() ?: break
+            if (len <= 0 || i + len > data.size) break
+            val rec = String(data, sp + 1, len - (sp - i) - 2, Charsets.UTF_8)
+            val eq = rec.indexOf('=')
+            if (eq > 0) m[rec.substring(0, eq)] = rec.substring(eq + 1)
+            i += len
+        }
+        return m
+    }
+
+    private fun readFully(i: InputStream, b: ByteArray): Boolean {
+        var off = 0
+        while (off < b.size) {
+            val n = i.read(b, off, b.size - off)
+            if (n < 0) return false
+            off += n
+        }
+        return true
+    }
+
+    private fun readData(i: InputStream, size: Long): ByteArray {
+        if (size > 1024 * 1024) throw IOException("Header record too large")
+        val b = ByteArray(size.toInt())
+        if (!readFully(i, b)) throw IOException("Archive ended early")
+        skipPadding(i, size)
+        return b
+    }
+
+    private fun copyN(i: InputStream, o: FileOutputStream, size: Long) {
+        val buf = ByteArray(64 * 1024)
+        var left = size
+        while (left > 0) {
+            val n = i.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+            if (n < 0) throw IOException("Archive ended early")
+            o.write(buf, 0, n)
+            left -= n
+        }
+    }
+
+    private fun skip(i: InputStream, size: Long) {
+        var left = size
+        val buf = ByteArray(64 * 1024)
+        while (left > 0) {
+            val n = i.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+            if (n < 0) throw IOException("Archive ended early")
+            left -= n
+        }
+        skipPadding(i, size)
+    }
+
+    private fun skipPadding(i: InputStream, size: Long) {
+        val pad = ((512 - (size % 512)) % 512).toInt()
+        if (pad > 0) {
+            val b = ByteArray(pad)
+            readFully(i, b)
+        }
+    }
+
+    private fun chmod(f: File, mode: Int) = runCatching { Os.chmod(f.path, mode and 0b111_111_111) }
+
+    private fun deleteIfExists(f: File) {
+        runCatching { Files.deleteIfExists(f.toPath()) }
+    }
+
+    /** Deletes a tree without ever following a symlink (the rootfs is full of absolute links). */
+    fun deleteTree(dir: File) {
+        val p = dir.toPath()
+        if (!Files.exists(p, LinkOption.NOFOLLOW_LINKS)) return
+        Files.walkFileTree(p, object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                runCatching { file.toFile().setWritable(true) }
+                Files.deleteIfExists(file); return FileVisitResult.CONTINUE
+            }
+            override fun preVisitDirectory(d: Path, attrs: BasicFileAttributes): FileVisitResult {
+                runCatching { Os.chmod(d.toString(), 0b111_000_000) }
+                return FileVisitResult.CONTINUE
+            }
+            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
+                runCatching { Files.deleteIfExists(file) }; return FileVisitResult.CONTINUE
+            }
+            override fun postVisitDirectory(d: Path, exc: IOException?): FileVisitResult {
+                Files.deleteIfExists(d); return FileVisitResult.CONTINUE
+            }
+        })
+    }
+
+    /** What a fresh Ubuntu needs to work under proot on Android. */
+    private fun prepare(r: File) {
+        File(r, "etc").mkdirs()
+        File(r, "etc/resolv.conf").apply { delete(); writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n") }
+        File(r, "etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n")
+        File(r, "etc/apt/apt.conf.d").mkdirs()
+        // apt drops to the _apt user for downloads; under proot's fake root that user cannot write anywhere.
+        File(r, "etc/apt/apt.conf.d/01-hes").writeText("APT::Sandbox::User \"root\";\nAcquire::Retries \"3\";\n")
+        File(r, "tmp").apply { mkdirs(); chmod(this, 0b111_111_111) }
+        File(r, "root/.hes").mkdirs()
+        // Android hides some of /proc from apps; programs that read them (Node's os.cpus(), uptime, top) get these.
+        val fake = File(r, "proc-fake").apply { mkdirs() }
+        File(fake, "loadavg").writeText("0.12 0.07 0.02 2/165 765\n")
+        File(fake, "uptime").writeText("124.08 932.80\n")
+        File(fake, "version").writeText("Linux version 6.1.0-hes (hes@android) #1 SMP PREEMPT\n")
+        File(fake, "stat").writeText(
+            "cpu  1957 0 2877 93280 262 342 254 87 0 0\n" +
+                (0 until Runtime.getRuntime().availableProcessors()).joinToString("") { "cpu$it 200 0 300 9000 30 40 30 10 0 0\n" } +
+                "intr 0\nctxt 0\nbtime 0\nprocesses 0\nprocs_running 1\nprocs_blocked 0\nsoftirq 0 0 0 0 0 0 0 0 0 0 0\n")
+        File(fake, "vmstat").writeText("nr_free_pages 100000\n")
+    }
+
+    private fun readable(path: String) = runCatching { File(path).inputStream().use { it.read() }; true }.getOrDefault(false)
+
+    /** The proot command line that runs `/bin/bash -lc <script>` inside the rootfs. */
+    private fun command(ctx: Context, script: String, env: Map<String, String>): List<String> {
+        val r = rootfs(ctx).absolutePath
+        val cmd = mutableListOf(
+            proot(ctx).absolutePath,
+            "--kill-on-exit", "--link2symlink", "--sysvipc", "-0",
+            "-r", r,
+            "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", "/dev/urandom:/dev/random",
+            "-b", "$r/tmp:/dev/shm",
+        )
+        for (n in listOf("loadavg", "stat", "uptime", "version", "vmstat")) {
+            if (!readable("/proc/$n")) { cmd += "-b"; cmd += "$r/proc-fake/$n:/proc/$n" }
+        }
+        cmd += listOf("-w", "/root", "/usr/bin/env", "-i",
+            "HOME=/root", "USER=root", "LANG=C.UTF-8", "TERM=xterm-256color", "TMPDIR=/tmp", "SHELL=/bin/bash",
+            "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "HES_LINUX=1")
+        for ((k, v) in env) if (k.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) cmd += "$k=$v"
+        cmd += listOf("/bin/bash", "-lc", script)
+        return cmd
+    }
+
+    private fun builder(ctx: Context, script: String, env: Map<String, String>): ProcessBuilder {
+        val tmp = File(base(ctx), "tmp").apply { mkdirs() }
+        val pb = ProcessBuilder(command(ctx, script, env))
+        val e = pb.environment()
+        e.clear()
+        e["PROOT_LOADER"] = loader(ctx).absolutePath
+        e["PROOT_TMP_DIR"] = tmp.absolutePath
+        e["LD_LIBRARY_PATH"] = libDir(ctx).absolutePath
+        e["HOME"] = ctx.filesDir.absolutePath
+        e["PATH"] = "/system/bin"
+        e["ANDROID_ROOT"] = System.getenv("ANDROID_ROOT") ?: "/system"
+        e["ANDROID_DATA"] = System.getenv("ANDROID_DATA") ?: "/data"
+        pb.directory(ctx.filesDir)
+        return pb
+    }
+
+    /** Runs [script] with bash in the rootfs, [stdin] fed in; returns stdout, stderr and the exit code. Blocking. */
+    fun run(ctx: Context, script: String, stdin: String?, timeoutSec: Int, env: Map<String, String>): Map<String, Any?> {
+        if (!ready(ctx)) throw IOException("The built-in Linux is not installed yet")
+        val p = builder(ctx, script, env).start()
+        val out = ByteArrayOutputStream()
+        val err = ByteArrayOutputStream()
+        val tOut = pump(p.inputStream, out)
+        val tErr = pump(p.errorStream, err)
+        Thread {
+            runCatching { p.outputStream.use { o -> if (stdin != null) o.write(stdin.toByteArray(Charsets.UTF_8)) } }
+        }.apply { isDaemon = true }.start()
+        val finished = p.waitFor(timeoutSec.toLong(), TimeUnit.SECONDS)
+        if (!finished) {
+            p.destroy()
+            if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly()
+        }
+        tOut.join(3000); tErr.join(3000)
+        return mapOf(
+            "stdout" to out.toString("UTF-8"),
+            "stderr" to err.toString("UTF-8").takeLast(20000),
+            "exitCode" to (if (finished) p.exitValue() else -1),
+            "timedOut" to !finished,
+        )
+    }
+
+    private fun pump(i: InputStream, into: ByteArrayOutputStream): Thread = Thread {
+        runCatching {
+            i.use {
+                val buf = ByteArray(32 * 1024)
+                while (true) {
+                    val n = it.read(buf)
+                    if (n < 0) break
+                    synchronized(into) { if (into.size() < MAX_OUT) into.write(buf, 0, minOf(n, MAX_OUT - into.size())) }
+                }
+            }
+        }
+    }.apply { isDaemon = true; start() }
+
+    // ── Terminal sessions (for signing in to a CLI): a real pty through `script`, output read by polling ──
+
+    private class Session(val p: Process) {
+        val buf = StringBuilder()
+        @Volatile var done = false
+    }
+    private val sessions = ConcurrentHashMap<Int, Session>()
+    private val nextId = AtomicInteger(1)
+
+    fun shellStart(ctx: Context, command: String, env: Map<String, String>): Int {
+        if (!ready(ctx)) throw IOException("The built-in Linux is not installed yet")
+        val q = command.replace("'", "'\\''")
+        val p = builder(ctx, "stty cols 80 rows 40 2>/dev/null; export COLUMNS=80 LINES=40; exec script -qfec '$q' /dev/null", env)
+            .redirectErrorStream(true).start()
+        val s = Session(p)
+        val id = nextId.getAndIncrement()
+        sessions[id] = s
+        Thread {
+            runCatching {
+                val r = p.inputStream.reader(Charsets.UTF_8)
+                val cb = CharArray(4096)
+                while (true) {
+                    val n = r.read(cb)
+                    if (n < 0) break
+                    synchronized(s.buf) {
+                        s.buf.append(cb, 0, n)
+                        if (s.buf.length > 400_000) s.buf.delete(0, s.buf.length - 300_000)
+                    }
+                }
+            }
+            p.waitFor()
+            s.done = true
+        }.apply { isDaemon = true; name = "hes-linux-shell-$id" }.start()
+        return id
+    }
+
+    fun shellRead(id: Int): Map<String, Any?> {
+        val s = sessions[id] ?: return mapOf("text" to "", "done" to true, "exitCode" to -1)
+        val t = synchronized(s.buf) { s.buf.toString().also { s.buf.setLength(0) } }
+        val code = if (s.done) runCatching { s.p.exitValue() }.getOrDefault(-1) else null
+        if (s.done && t.isEmpty()) sessions.remove(id)
+        return mapOf("text" to t, "done" to s.done, "exitCode" to code)
+    }
+
+    fun shellWrite(id: Int, text: String) {
+        val s = sessions[id] ?: throw IOException("That session has ended")
+        s.p.outputStream.write(text.toByteArray(Charsets.UTF_8))
+        s.p.outputStream.flush()
+    }
+
+    fun shellStop(id: Int) {
+        sessions.remove(id)?.p?.let { p -> p.destroy(); Thread { if (!p.waitFor(2, TimeUnit.SECONDS)) p.destroyForcibly() }.start() }
+    }
+}

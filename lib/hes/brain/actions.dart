@@ -38,7 +38,7 @@ class BrainAction {
     'delegate', // {to: privatelm|pocketstrike|privateagent|auto, task, why?}  hands work to the shadow agent best at it
     'post_queue', // {do: post|check|captions, file?}  the Drive "Agentsar Posts" + "Post queue" Sheet
     'laptop', // {task, agent?: auto|claude|antigravity|codex}  a job on the laptop's Assimilis Delegation Board
-    'upgrade', // {target, agent?: claude|codex, goal?}  a shadow agent proposes a better add-on/skill; the owner approves the diff
+    'upgrade', // {target, agent?: claude|agy|gemini|codex, goal?}  a shadow agent proposes a better add-on/skill; the owner approves the diff
     'brief', // {}  the morning brief chat object
     'stats', // {platform?, followers?, views?}  record or read follower / view numbers
     'costs', // {}  the cost watcher: bills due or failed
@@ -68,6 +68,8 @@ class BrainAction {
     'tool', // {slug, args:{...}}  runs a connected-app tool (Composio: Gmail, Calendar, Docs, Drive, Sheets, YouTube...) that changes something
     'post', // {app: youtube|tiktok|instagram, photo?:true | url? | path?, caption?, title?}  posts media from the phone (official API via "tool" when connected, else on screen)
     'auto_mode', // {kill: true}  the kill switch; turning auto actions on is only in Settings
+    'hes_setting', // {key, value}  HES changes one of its own settings (HesSelf.settingKeys)
+    'hes_open', // {page}  HES opens one of its own screens
   };
 }
 
@@ -278,12 +280,12 @@ class InstantParser {
       return r('Checking your bills.', [BrainAction('costs', {})]);
     }
     // "have Claude Code upgrade my Calculator (so it …)", "ask Codex to improve /gym_coach".
-    final up = RegExp(r"^(?:hes,? )?(?:have|ask|let|get) (claude(?: code)?|codex) (?:to )?(?:upgrade|improve|polish|evolve) (?:my |the )?(.+?)(?:\s+(?:so (?:that )?|to |by |with )(.+?))?[.!]?$", caseSensitive: false)
+    final up = RegExp(r"^(?:hes,? )?(?:have|ask|let|get) (claude(?: code)?|codex|antigravity|agy|gemini(?: cli)?) (?:to )?(?:upgrade|improve|polish|evolve) (?:my |the )?(.+?)(?:\s+(?:so (?:that )?|to |by |with )(.+?))?[.!]?$", caseSensitive: false)
         .firstMatch(raw);
     if (up != null && !l.contains("laptop")) {
-      final agent = up.group(1)!.toLowerCase().startsWith('codex') ? 'codex' : 'claude';
+      final agent = switch (up.group(1)!.toLowerCase().split(' ').first) { 'codex' => 'codex', 'antigravity' || 'agy' => 'agy', 'gemini' => 'gemini', _ => 'claude' };
       final target = up.group(2)!.trim();
-      return r('Asking ${agent == 'codex' ? 'Codex' : 'Claude Code'} for an upgrade.', [
+      return r('Asking ${const {'codex': 'Codex', 'agy': 'Antigravity', 'gemini': 'Gemini CLI'}[agent] ?? 'Claude Code'} for an upgrade.', [
         BrainAction('upgrade', {'target': target, 'agent': agent, 'goal': up.group(3) ?? ''})
       ]);
     }

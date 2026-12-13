@@ -25,6 +25,7 @@ import '../hub/shadow_brain.dart';
 import '../hub/shadow_runners.dart';
 import 'brain/actions.dart';
 import 'brain/brain_router.dart';
+import 'brain/hes_self.dart';
 import 'brain/game_master.dart';
 import 'brain/skills.dart';
 import 'brain/token_meter.dart';
@@ -58,6 +59,8 @@ import 'tools/phone_toolkit.dart';
 import 'tools/sales.dart';
 import 'tools/post_queue.dart';
 import 'tools/termux_cli.dart';
+import 'tools/builtin_linux.dart';
+import 'ui/self_pages.dart';
 import 'security/security_center.dart';
 import 'signals/phone_signals.dart';
 import 'sync/hes_api.dart';
@@ -165,8 +168,19 @@ class HesController extends GetxService with WidgetsBindingObserver {
     PhoneToolkit.instance
       ..ops = HesPhoneOps((goal) => _phoneTask(goal))
       ..gate = ((what, run) => guarded('tools', app: 'toolkit', target: 'agent CLI', text: what, run: (_) => run()))
-      ..killed = (() => AutoMode(state.ext).killed);
+      ..killed = (() => AutoMode(state.ext).killed)
+      // Agents (Claude Code / Antigravity / Gemini CLI / Codex, in HES's Linux or Termux) read and act on the HES core
+      // through the same toolkit: hes_core_state and hes_core_action. Actions are checked exactly like the brain's.
+      ..coreState = (() async => '${HesBrain.systemPrompt(e, compact: true)}${HesBrain.selfBrief(e, compact: true)}')
+      ..coreAct = _agentCoreAction;
     unawaited(PhoneToolkit.wantedOn().then((on) => on ? PhoneToolkit.instance.start() : null));
+    // HES's own Linux sets itself up on first start (Ubuntu, Node.js, Claude Code, Antigravity): the owner only signs in.
+    unawaited(SelfView.load());
+    unawaited(HesSelf.refresh());
+    unawaited(BuiltinLinux.autoSetup().then((said) async {
+      await HesSelf.refresh();
+      if (said != null) chat.add(ChatLine(false, said, source: 'system'));
+    }));
     unawaited(ShadowBrain.load());
     ScreenEyes.vision = (sys, prompt, image) => HesBrain.instance.see(sys, prompt, image);
     HesBrain.liveRead = _liveRead;
@@ -802,6 +816,21 @@ class HesController extends GetxService with WidgetsBindingObserver {
     return true;
   }
 
+  /// One HES action from an agent CLI (toolkit `hes_core_action`). Agent output is untrusted like brain output: only
+  /// known action types, through [run] and its checks; anything outward still goes through AUTO MODE.
+  Future<String> _agentCoreAction(Map<String, dynamic> j) async {
+    final a = BrainAction.fromJson(j);
+    if (!BrainAction.types.contains(a.type)) {
+      throw Exception('Unknown HES action "${a.type}". Known: ${BrainAction.types.join(', ')}');
+    }
+    final res = await run(a);
+    changed();
+    await pushGuard();
+    final said = (res == null || res.trim().isEmpty) ? 'Done (${a.type}).' : res.trim();
+    chat.add(ChatLine(false, '[Agent CLI] $said', source: 'cli'));
+    return said;
+  }
+
   /// [voice]: it was spoken, so the answer comes from the faster sources (never the Agent CLI).
   Future<void> send(String text, {String? imagePath, String? skill, String? shown, bool voice = false}) async {
     final t = text.trim();
@@ -967,6 +996,13 @@ class HesController extends GetxService with WidgetsBindingObserver {
         if (app == null) return 'I could not find "${a.str('app')}".';
         final ok = await HesNative.closeApp(app.package);
         return ok ? null : 'Turn on HES Phone Control (Accessibility) so I can close apps.';
+      case 'hes_setting':
+        final said = await HesSelf.set(state, a.str('key', a.str('setting')), a.str('value', a.str('to')));
+        changed();
+        unawaited(HesSelf.refresh());
+        return said;
+      case 'hes_open':
+        return SelfPages.open(a.str('page', a.str('screen', a.str('name'))));
       case 'auto_mode':
         if (a.args['kill'] == true) {
           await setKill(true);
@@ -2042,7 +2078,9 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
   /// Asks a shadow agent for a better version of [target] (an add-on or one of the owner's skills), or of a chat
   /// [object] card. Nothing changes until the owner approves it in System → Upgrades.
   Future<String> startUpgrade(String target, {String agent = '', String goal = '', Map<String, dynamic>? object}) async {
-    final cli = agent == 'codex' || (agent.isEmpty && state.settings.builder == 'codex') ? 'codex' : 'claude';
+    final cli = BuilderRun.cliNames.containsKey(agent)
+        ? agent
+        : (agent.isEmpty && BuilderRun.cliNames.containsKey(state.settings.builder) ? state.settings.builder : 'claude');
     final who = BuilderRun.cliNames[cli]!;
     final t = target.trim().replaceFirst(RegExp(r'^(?:my|the) ', caseSensitive: false), '');
     if (object == null && isHesItself(t)) {
