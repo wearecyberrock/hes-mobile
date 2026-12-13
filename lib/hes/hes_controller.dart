@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:installed_apps/app_info.dart';
 import 'package:installed_apps/installed_apps.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -17,6 +18,7 @@ import '../assimilis/links/hermes_link.dart';
 import '../phone_agent/services/ai_service.dart';
 import '../phone_agent/services/app_launcher_service.dart';
 import '../phone_agent/services/screen_automation_service.dart';
+import '../phone_agent/services/screen_eyes.dart';
 import '../phone_agent/services/shizuku_service.dart';
 import '../phone_agent/services/task_executor.dart';
 import 'brain/actions.dart';
@@ -35,6 +37,7 @@ import 'phone/auto_mode.dart';
 import 'phone/auto_reply.dart';
 import 'phone/messenger.dart';
 import 'phone/senses.dart';
+import 'tools/connectors.dart';
 import 'security/security_center.dart';
 import 'signals/phone_signals.dart';
 import 'sync/hes_api.dart';
@@ -132,6 +135,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     unawaited(TokenMeter.instance.load());
     // Phone tasks (the screen agent) think with whatever brain HES has: no separate API key needed.
     AiService.sharedBrain = (sys, msgs) async => (await HesBrain.instance.complete(sys, msgs, maxTokens: 800)).text;
+    ScreenEyes.vision = (sys, prompt, image) => HesBrain.instance.see(sys, prompt, image);
     HesBrain.liveRead = _liveRead;
     WidgetsBinding.instance.addObserver(this);
     e.rollover(); // today's board is ready before the first frame
@@ -954,6 +958,14 @@ class HesController extends GetxService with WidgetsBindingObserver {
         }
       case 'send_message':
         return _sendMessage(a);
+      case 'voice_note':
+        return _voiceNote(a);
+      case 'tool':
+        return _tool(a);
+      case 'post':
+        return _post(a, imagePath: imagePath);
+      case 'send_media':
+        return _sendMedia(a, imagePath: imagePath);
       case 'social':
         return _social(a);
       case 'build':
@@ -1084,6 +1096,156 @@ class HesController extends GetxService with WidgetsBindingObserver {
     }
     // Apps without a direct chat link (Instagram, Messenger, Snapchat…): the screen agent, with that app's guide.
     return _phoneTask('Open $app, find the chat with $to, type exactly this message and send it: "$text". Stop when it is sent.', hints: AppPlaybooks.forGoal('$app message'));
+  }
+
+  /// A connected-app tool (Composio) that changes something. Read-only tools run at once; sending, posting,
+  /// commenting, liking and other tools follow AUTO MODE (off = the Allow card asks); deleting and money always ask.
+  Future<String> _tool(BrainAction a) async {
+    final slug = a.str('slug', a.str('name')).trim().toUpperCase();
+    if (slug.isEmpty) return 'Which tool? (search with "read what: tools" first)';
+    final args = a.args['args'] is Map ? (a.args['args'] as Map).cast<String, dynamic>() : a.args['arguments'] is Map ? (a.args['arguments'] as Map).cast<String, dynamic>() : <String, dynamic>{};
+    if (!await Composio.instance.ready) return 'Connect your apps first: System → Connected apps (a Composio key).';
+    final kind = Composio.kindOf(slug);
+    final pretty = slug.toLowerCase().replaceAll('_', ' ');
+    Future<String> go() async {
+      final r = await Composio.instance.execute(slug, args);
+      if (r['successful'] == false) return 'The tool failed ($pretty): ${r['error'] ?? 'no reason given'}';
+      e.event('system', 'Tool: $pretty');
+      return 'Done: $pretty.';
+    }
+
+    if (kind == 'read') {
+      try {
+        return await go();
+      } catch (err) {
+        return _plainError(err);
+      }
+    }
+    final argText = jsonEncode(args);
+    if (kind == 'delete' || kind == 'money') {
+      final ok = await ScreenAutomationService.confirmOnDevice('run "$pretty"', kind == 'delete' ? 'It deletes something. Deleting always asks.' : 'It moves money. Money always asks.', kinds: [kind]);
+      AutoMode(state.ext).record('tools', now: DateTime.now().millisecondsSinceEpoch, auto: false, app: 'composio', target: slug, text: argText, result: ok ? 'allowed' : 'not allowed', ok: ok);
+      if (!ok) return 'Not done: "$pretty" needs your Allow on screen (turn on HES Phone Control if no card appeared).';
+      try {
+        return await go();
+      } catch (err) {
+        return _plainError(err);
+      }
+    }
+    return guarded(kind, app: 'composio', target: slug, text: argText, run: (auto) async {
+      if (!auto && !await ScreenAutomationService.confirmOnDevice('run "$pretty"', 'Auto mode for "${AutoMode.labels[kind]}" is off.', kinds: [kind])) {
+        return 'Not done: you did not allow "$pretty" (turn on HES Phone Control if no card appeared, or turn on auto "${AutoMode.labels[kind]}").';
+      }
+      return go();
+    });
+  }
+
+  /// Posts a photo or video to TikTok, Instagram or YouTube with the owner's own account: HES hands the file to the
+  /// app's own upload screen, then the screen agent writes the caption and presses Post / Upload (that app's guide).
+  Future<String> _post(BrainAction a, {String? imagePath}) async {
+    final app = a.str('app').toLowerCase().trim();
+    final pkgs = packagesFor(app);
+    if (pkgs.isEmpty || !const {'youtube', 'yt', 'instagram', 'ig', 'insta', 'tiktok', 'tik tok', 'facebook', 'fb', 'x', 'twitter'}.contains(app)) {
+      return 'Post where? YouTube, TikTok, Instagram, Facebook or X.';
+    }
+    String? path = a.str('path').trim().isEmpty ? null : a.str('path').trim();
+    final url = a.str('url').trim();
+    if (path == null && url.startsWith('http')) {
+      try {
+        path = await _download(url);
+      } catch (err) {
+        return 'I could not download it: ${_plainError(err)}.';
+      }
+    }
+    path ??= imagePath;
+    if (path == null || !File(path).existsSync()) return 'Attach the photo or video to your message (or give me a link), then ask again.';
+    if (!await HesNative.accessibilityOn()) return 'Turn on HES Phone Control (System → Permissions) so I can finish the post.';
+    final file = path;
+    final caption = a.str('caption', a.str('text')).trim(), title = a.str('title').trim();
+    final mime = HesMessenger.mimeOf(file);
+    final pkg = await _installed(pkgs);
+    if (pkg == null) return '${_title(app)} is not installed.';
+    return guarded('post', app: app, target: title.isEmpty ? (mime.startsWith('video') ? 'video' : 'photo') : title, text: caption, packages: pkgs, run: (_) async {
+      final err = await HesNative.shareFile(file, mime, package: pkg, text: caption.isEmpty ? null : caption);
+      if (err != null) return '${_title(app)} did not take the file: $err';
+      await Future.delayed(const Duration(seconds: 3));
+      final goal = 'Finish posting the ${mime.startsWith('video') ? 'video' : 'photo'} that is now open in $app\'s upload screen. '
+          '${title.isEmpty ? '' : 'Title: "$title". '}${caption.isEmpty ? 'No caption.' : 'Caption: "$caption".'} '
+          'Go through the steps (Next, write the caption/title, then Post / Share / Upload). Do not add music, filters or tags unless asked. '
+          'Stop when it is posted.';
+      return _phoneTask(goal, hints: AppPlaybooks.forGoal('$app post'));
+    });
+  }
+
+  /// The first of [pkgs] that is installed (TikTok has two package names).
+  Future<String?> _installed(List<String> pkgs) async {
+    final list = await apps();
+    if (list.isEmpty) return pkgs.first; // not readable here: let Android decide
+    for (final p in pkgs) {
+      if (list.any((x) => x.packageName == p)) return p;
+    }
+    return null;
+  }
+
+  /// A voice message in the owner's Fish voice: Fish PCM → Ogg/Opus on the phone → WhatsApp → Send.
+  Future<String> _voiceNote(BrainAction a) async {
+    final app = a.str('app', 'whatsapp'), to = a.str('to').trim(), text = a.str('text').trim();
+    if (to.isEmpty) return 'Who should get the voice note?';
+    if (text.isEmpty) return 'What should the voice note say?';
+    if (!const {'whatsapp', 'whatsapp_business', 'telegram'}.contains(HesMessenger.appFor(app))) return 'Voice notes go out on WhatsApp or Telegram for now.';
+    final File note;
+    try {
+      syncStatus.value = 'Recording the voice note in your Fish voice…';
+      note = await HesVoice.instance.voiceNote(text);
+    } catch (err) {
+      return 'No voice note: ${_plainError(err)}.';
+    } finally {
+      syncStatus.value = '';
+    }
+    e.event('system', 'Voice note to $to ($app): $text');
+    return guarded('send', app: app, target: to, text: '🎤 $text', packages: packagesFor(app), run: (_) async {
+      return await HesMessenger.instance.sendFile(app: app, to: to, path: note.path, what: 'voice note') ?? 'I could not send a voice note on $app.';
+    });
+  }
+
+  /// A photo, video or file to someone: the photo attached to this chat message, a link (downloaded first) or a path.
+  Future<String> _sendMedia(BrainAction a, {String? imagePath}) async {
+    final app = a.str('app', 'whatsapp'), to = a.str('to').trim(), caption = a.str('caption', a.str('text')).trim();
+    if (to.isEmpty) return 'Who should get it?';
+    String? path = a.str('path').trim().isEmpty ? null : a.str('path').trim();
+    final url = a.str('url').trim();
+    if (path == null && url.startsWith('http')) {
+      try {
+        path = await _download(url);
+      } catch (err) {
+        return 'I could not download it: ${_plainError(err)}.';
+      }
+    }
+    path ??= imagePath;
+    if (path == null || !File(path).existsSync()) return 'Attach the photo to your message (or give me a link), then ask again.';
+    final file = path;
+    final what = HesMessenger.mimeOf(file).startsWith('image') ? 'photo' : HesMessenger.mimeOf(file).startsWith('video') ? 'video' : 'file';
+    return guarded('send', app: app, target: to, text: caption.isEmpty ? '[$what]' : '[$what] $caption', packages: packagesFor(app), run: (_) async {
+      final r = await HesMessenger.instance.sendFile(app: app, to: to, path: file, caption: caption, what: what);
+      if (r != null) return r;
+      final err = await HesNative.shareFile(file, HesMessenger.mimeOf(file), text: caption.isEmpty ? null : caption);
+      return err ?? 'The share screen is open with the $what: pick $to in $app.';
+    });
+  }
+
+  /// Downloads [url] into HES's media folder (25 MB at most). Returns the file path.
+  Future<String> _download(String url) async {
+    final r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 40));
+    if (r.statusCode >= 400) throw Exception('HTTP ${r.statusCode}');
+    if (r.bodyBytes.length > 25 * 1024 * 1024) throw Exception('the file is over 25 MB');
+    final type = (r.headers['content-type'] ?? '').split(';').first.trim();
+    final ext = const {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'audio/mpeg': 'mp3', 'application/pdf': 'pdf'}[type] ??
+        (RegExp(r'\.([a-z0-9]{2,4})(?:\?|$)').firstMatch(Uri.parse(url).path.toLowerCase())?.group(1) ?? 'bin');
+    final dir = Directory('${(await getTemporaryDirectory()).path}/hes_media');
+    await dir.create(recursive: true);
+    final f = File('${dir.path}/media-${DateTime.now().millisecondsSinceEpoch}.$ext');
+    await f.writeAsBytes(r.bodyBytes, flush: true);
+    return f.path;
   }
 
   /// Like, comment, subscribe, follow, share, search: a deep link straight to the place, then the screen agent with

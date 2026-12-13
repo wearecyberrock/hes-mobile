@@ -117,6 +117,26 @@ object HesChannel {
                     }
                     "launchedAsHome" -> result.success(launchedAsHome)
                     // ── Texting ──
+                    // ── Media: voice notes and files for other apps (HesMedia.kt) ──
+                    "encodeVoiceNote" -> {
+                        val pcm = call.argument<String>("pcm") ?: ""
+                        val out = call.argument<String>("out") ?: ""
+                        val rate = call.argument<Int>("rate") ?: 48000
+                        Thread {
+                            val err = runCatching { HesMedia.pcmToOggOpus(pcm, rate, out) }.getOrElse { it.message ?: "failed" }
+                            activity.runOnUiThread { result.success(err) }
+                        }.start()
+                    }
+                    "shareFile" -> result.success(
+                        HesMedia.share(
+                            ctx,
+                            call.argument<String>("path") ?: "",
+                            call.argument<String>("mime") ?: "*/*",
+                            call.argument<String>("package"),
+                            call.argument<String>("jid"),
+                            call.argument<String>("text")
+                        )
+                    )
                     "sendSms" -> result.success(sendSms(ctx, call.argument<String>("to") ?: "", call.argument<String>("text") ?: "") ?: "sent")
                     // ── Sensors ──
                     "sensorList" -> result.success(HesSensors.list(ctx))

@@ -1,0 +1,108 @@
+import 'package:flutter/material.dart';
+
+import '../../hub/brand.dart';
+import '../tools/connectors.dart';
+import 'hes_ui.dart';
+
+/// System → Connected apps: the Composio key and user id, and the accounts connected there
+/// (Gmail, Calendar, Docs, Drive, Sheets, YouTube, Instagram...). The Core finds and calls their tools.
+class ConnectorsView extends StatefulWidget {
+  const ConnectorsView({super.key});
+  @override
+  State<ConnectorsView> createState() => _ConnectorsViewState();
+}
+
+class _ConnectorsViewState extends State<ConnectorsView> {
+  final _key = TextEditingController();
+  final _user = TextEditingController();
+  bool _hasKey = false;
+  String _status = '';
+  List<({String toolkit, String status, String id})> _accounts = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    Composio.instance.config().then((c) {
+      if (!mounted) return;
+      setState(() {
+        _hasKey = c.key.isNotEmpty;
+        _user.text = c.user;
+      });
+      if (c.key.isNotEmpty) _check();
+    });
+  }
+
+  Future<void> _check() async {
+    setState(() => _status = 'Checking…');
+    try {
+      final list = await Composio.instance.accounts();
+      if (!mounted) return;
+      setState(() {
+        _accounts = list;
+        _status = list.isEmpty ? 'The key works, but no app is connected for user "${_user.text}" yet.' : 'Connected: ${list.where((a) => a.status == 'ACTIVE').length} active.';
+      });
+    } catch (err) {
+      if (mounted) setState(() => _status = '$err'.replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Future<void> _save() async {
+    final k = _key.text.trim();
+    if (k.isEmpty && !_hasKey) {
+      setState(() => _status = 'Paste your Composio API key first.');
+      return;
+    }
+    if (k.isNotEmpty) {
+      await Composio.instance.save(key: k, user: _user.text);
+    } else {
+      final c = await Composio.instance.config();
+      await Composio.instance.save(key: c.key, user: _user.text);
+    }
+    _key.clear();
+    setState(() => _hasKey = true);
+    await _check();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return HesPage(
+      title: 'Connected apps',
+      subtitle: 'GMAIL · CALENDAR · DOCS · DRIVE · SHEETS · YOUTUBE · MORE',
+      body: ListView(padding: const EdgeInsets.all(14), children: [
+        Text(
+            'HES calls your apps through Composio. Connect your own Google, YouTube or Instagram accounts in the Composio '
+            'dashboard (composio.dev → Connected accounts), then paste the project API key here. It stays in this '
+            'phone\'s secure storage. Then just ask: "what\'s on my calendar tomorrow", "email Dana the invoice", '
+            '"add a row to my content sheet".',
+            style: AssimilisBrand.label(10)),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _key,
+          obscureText: true,
+          decoration: InputDecoration(labelText: _hasKey ? 'Composio API key (saved; paste to replace)' : 'Composio API key'),
+        ),
+        TextField(controller: _user, decoration: const InputDecoration(labelText: 'Composio user id (the one your accounts are connected under)')),
+        const SizedBox(height: 10),
+        Row(children: [
+          FilledButton(onPressed: _save, child: const Text('SAVE')),
+          const SizedBox(width: 10),
+          if (_hasKey) OutlinedButton(onPressed: _check, child: const Text('CHECK')),
+        ]),
+        if (_status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_status, style: AssimilisBrand.label(10, color: Hes.sysSoft))),
+        if (_accounts.isNotEmpty) const SysHeader('Accounts'),
+        for (final a in _accounts)
+          ListTile(
+            dense: true,
+            leading: Icon(a.status == 'ACTIVE' ? Icons.link : Icons.link_off, color: a.status == 'ACTIVE' ? Hes.green : Hes.red),
+            title: Text(a.toolkit.toUpperCase()),
+            subtitle: Text(a.status, style: AssimilisBrand.label(9)),
+          ),
+        const SizedBox(height: 14),
+        Text(
+            'Reading (calendar, inbox, files) runs at once. Sending, posting and other changes follow System → Auto mode. '
+            'Deleting and anything with money always ask you on screen.',
+            style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
+      ]),
+    );
+  }
+}

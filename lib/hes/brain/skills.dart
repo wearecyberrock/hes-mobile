@@ -10,7 +10,7 @@ class BrainSkill {
   final String body;
   const BrainSkill(this.name, this.when, this.triggers, this.photo, this.body);
 
-  static const files = ['food_scan', 'workout', 'looksmax_scan', 'sleep_coach', 'life_review', 'forge_addon', 'build_app', 'phone_control'];
+  static const files = ['food_scan', 'workout', 'looksmax_scan', 'sleep_coach', 'life_review', 'forge_addon', 'build_app', 'phone_control', 'social_media', 'chat_objects'];
 
   /// The playbooks the Core taught itself (the "skill" action) or the player wrote, kept in `state.ext['skills']`.
   static List<BrainSkill> custom(Map<String, dynamic> ext) => [
@@ -128,7 +128,7 @@ class BrainSkill {
   /// How the AI presents results. The app draws these; any field may be left out.
   static const cardSpec = '''
 CARDS: add "cards": [ ... ] to your JSON to show results on screen (the reply stays short and spoken).
-Templates: "food" and "workout" (shapes in the skills) and "panel", for anything else:
+Templates: "food" and "workout" (shapes in the skills), "object" (a live chart, table or card you write in HTML: SKILL chat_objects) and "panel", for anything else:
 {"template":"panel","title":"...","subtitle":"...","accent":"blue|gold|red|green|purple","sections":[
  {"kind":"metrics","items":[{"label":"Avg sleep","value":"6h10","delta":"-40m","tone":"bad|good|neutral"}]},
  {"kind":"bars","title":"...","max":540,"items":[{"label":"Mon","value":410,"text":"6h50"}]},
