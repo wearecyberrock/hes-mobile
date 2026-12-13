@@ -52,14 +52,28 @@ class Sales {
   }
 
   Map<String, dynamic> addDraft(String handle, String platform, String draft, {String note = '', int? now}) {
+    // Unique among the leads: two drafts in the same millisecond must not overwrite each other (same id), and an
+    // approver's "YES <code>" must name exactly one open draft.
+    final all = leads;
+    final ids = {for (final l in all) l['id']};
+    final codes = {for (final l in all.where((l) => l['status'] == 'draft')) l['code']};
+    final stamp = (now ?? DateTime.now().millisecondsSinceEpoch).toRadixString(36);
+    var n = _rnd.nextInt(99);
+    while (ids.contains('L$stamp$n')) {
+      n++;
+    }
+    var c = 1000 + _rnd.nextInt(9000);
+    while (codes.contains('$c')) {
+      c = c >= 9999 ? 1000 : c + 1;
+    }
     final lead = {
-      'id': 'L${(now ?? DateTime.now().millisecondsSinceEpoch).toRadixString(36)}${_rnd.nextInt(99)}',
+      'id': 'L$stamp$n',
       'handle': handle.trim(),
       'platform': platform.trim().toLowerCase().isEmpty ? 'instagram' : platform.trim().toLowerCase(),
       'note': note,
       'draft': draft.trim(),
       'status': 'draft',
-      'code': (1000 + _rnd.nextInt(9000)).toString(),
+      'code': '$c',
       'at': now ?? DateTime.now().millisecondsSinceEpoch,
     };
     _put(lead);
