@@ -270,6 +270,17 @@ class _CoreTabState extends State<CoreTab> {
         ]),
       ),
       _suggestions(),
+      Obx(() => hes.watching.value.isEmpty
+          ? const SizedBox.shrink()
+          : Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(children: [
+                const Icon(Icons.visibility, size: 14, color: Hes.sysSoft),
+                const SizedBox(width: 6),
+                Expanded(child: Text('WATCHING ${hes.watching.value.toUpperCase()}', style: AssimilisBrand.label(9), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                TextButton(onPressed: () => Hes.toast(hes.unwatch()), child: const Text('STOP')),
+              ]),
+            )),
       Obx(() => hes.syncStatus.value.isEmpty || !hes.busy.value
           ? const SizedBox.shrink()
           : Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Text(hes.syncStatus.value, style: AssimilisBrand.label(9), maxLines: 1, overflow: TextOverflow.ellipsis))),

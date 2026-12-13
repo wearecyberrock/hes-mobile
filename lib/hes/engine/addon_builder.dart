@@ -50,10 +50,31 @@ THE HES BRIDGE (already defined before your code runs)
   hesData(addonName, cb)         read another installed addon's data: cb({addon, entries, today, week, store}).
   hesFullscreen()                ask HES to open this addon full screen (good for games).
 
+THE LIVE BRIDGE (required in every addon: HES watches it live, comments by voice and can act in it)
+  hesState(obj)                  call on start and after EVERY change with a small snapshot of what is going on now
+                                 (games: the position and whose turn, e.g. chess {fen, turn:"w"|"b", lastMove:"e2e4",
+                                 status:"playing|check|mate|draw", moveNumber}; quizzes: {question, score}; trackers:
+                                 {today}). Keep it under 2 KB.
+  hesEvent(type, data)           call for each meaningful user action or outcome, e.g. hesEvent("move",{san:"Nf3",
+                                 by:"player"}), hesEvent("answer",{right:true}), hesEvent("win",{score:120}).
+  hesOnAction(function(a){...})  register once: HES sends actions as objects, e.g. chess {type:"move", move:"e7e5"}
+                                 (UCI or SAN), {type:"new_game"}, quizzes {type:"answer", value:"B"}. Apply them like a
+                                 user action (with the same rules), then return a short result string ("ok: e5",
+                                 "illegal move"). Also call hesState/hesEvent after it.
+
 QUALITY BAR: polished like a store app. Clear title bar, a short how-to, smooth animations (CSS transitions or
 requestAnimationFrame), sound with the WebAudio API where it helps (beeps you synthesise), a pause/restart, and
 a satisfying win screen. Keep the code well organised; size is fine up to ~200 KB.
 ''';
+
+  /// The change that wires an older add-on into the live bridge (sent automatically when the player asks HES to watch
+  /// one that has no hesState yet).
+  static const liveUpgrade = 'Wire this app into the HES LIVE BRIDGE without changing how it looks or plays: call '
+      'hesState({...}) on start and after every change with a small snapshot of what is going on (for a board game the '
+      'position, e.g. chess {fen, turn, lastMove, status, moveNumber}), call hesEvent(type, data) for each user action '
+      'and outcome (e.g. hesEvent("move",{san, by:"player"|"ai"}), hesEvent("win",{...})), and register '
+      'hesOnAction(function(a){...}) that applies actions like {type:"move", move:"e7e5"} or {type:"new_game"} with the '
+      'same rules as a tap and returns a short result string. Keep saving with hesSave as before.';
 
   /// Instructions for patch edits (used when the addon's file is large).
   static const patchRules = '''
