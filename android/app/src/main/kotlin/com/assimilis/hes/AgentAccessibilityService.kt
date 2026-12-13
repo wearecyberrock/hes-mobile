@@ -21,6 +21,12 @@ class AgentAccessibilityService : AccessibilityService() {
 
     private val ownPackageName = "com.assimilis.hes"
 
+    /** Whether a window is off-limits to the navigator (see [seeSelf]). */
+    private fun hidden(window: android.view.accessibility.AccessibilityWindowInfo, root: AccessibilityNodeInfo): Boolean {
+        if (root.packageName?.toString() != ownPackageName) return false
+        return !(seeSelf && window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION)
+    }
+
     companion object {
         var instance: AgentAccessibilityService? = null
             private set
@@ -28,6 +34,14 @@ class AgentAccessibilityService : AccessibilityService() {
         var eventListener: ((Map<String, Any>) -> Unit)? = null
 
         fun isRunning(): Boolean = instance != null
+
+        /**
+         * True: the navigator also sees and works HES's own app window, so HES can operate its own screens. HES's
+         * overlays (the SafetyGate Allow card, app locks, guard warnings, the Stop button) are accessibility overlays
+         * and stay invisible to it either way, so it can never approve itself. Dart turns this off while a protected
+         * HES page (Auto mode, Security, Upgrades, Built-in Linux) is open.
+         */
+        @Volatile var seeSelf = false
     }
 
     /** HES Focus Shield (warning ladder). Runs whenever this service is on, even with HES closed. */
@@ -128,7 +142,7 @@ class AgentAccessibilityService : AccessibilityService() {
         val allWindows = windows
         if (allWindows == null || allWindows.isEmpty()) {
             val root = rootInActiveWindow ?: return emptyList()
-            if (root.packageName?.toString() != ownPackageName) {
+            if (seeSelf || root.packageName?.toString() != ownPackageName) {
                 traverseNode(root, nodes, 0)
             }
             root.recycle()
@@ -137,7 +151,7 @@ class AgentAccessibilityService : AccessibilityService() {
         
         for (window in allWindows) {
             val root = window.root ?: continue
-            if (root.packageName?.toString() == ownPackageName) {
+            if (hidden(window, root)) {
                 root.recycle()
                 continue
             }
@@ -245,7 +259,7 @@ class AgentAccessibilityService : AccessibilityService() {
     fun clickByText(targetText: String): Boolean {
         for (window in windows) {
             val root = window.root ?: continue
-            if (root.packageName?.toString() == ownPackageName) {
+            if (hidden(window, root)) {
                 root.recycle()
                 continue
             }
@@ -322,7 +336,7 @@ class AgentAccessibilityService : AccessibilityService() {
     fun typeText(text: String, fieldHint: String? = null): Boolean {
         for (window in windows) {
             val root = window.root ?: continue
-            if (root.packageName?.toString() == ownPackageName) {
+            if (hidden(window, root)) {
                 root.recycle()
                 continue
             }
@@ -350,7 +364,7 @@ class AgentAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             for (window in windows) {
                 val root = window.root ?: continue
-                if (root.packageName?.toString() == ownPackageName) {
+                if (hidden(window, root)) {
                     root.recycle()
                     continue
                 }
@@ -437,7 +451,7 @@ class AgentAccessibilityService : AccessibilityService() {
     fun scroll(direction: String, targetText: String? = null): Boolean {
         for (window in windows) {
             val root = window.root ?: continue
-            if (root.packageName?.toString() == ownPackageName) {
+            if (hidden(window, root)) {
                 root.recycle()
                 continue
             }
@@ -528,7 +542,7 @@ class AgentAccessibilityService : AccessibilityService() {
         val parts = mutableListOf<String>()
         for (window in windows) {
             val root = window.root ?: continue
-            if (root.packageName?.toString() == ownPackageName) { root.recycle(); continue }
+            if (hidden(window, root)) { root.recycle(); continue }
             var node: AccessibilityNodeInfo? = deepestAt(root, x.toInt(), y.toInt())
             var hops = 0
             while (node != null && hops < 4) {
@@ -561,7 +575,7 @@ class AgentAccessibilityService : AccessibilityService() {
     fun targetIsPassword(fieldHint: String?): Boolean {
         for (window in windows) {
             val root = window.root ?: continue
-            if (root.packageName?.toString() == ownPackageName) { root.recycle(); continue }
+            if (hidden(window, root)) { root.recycle(); continue }
             val node = findEditableNode(root, fieldHint) ?: findEditableNode(root, null)
             if (node != null) return node.isPassword
         }
@@ -572,7 +586,7 @@ class AgentAccessibilityService : AccessibilityService() {
     fun enterRisk(): String? {
         for (window in windows) {
             val root = window.root ?: continue
-            if (root.packageName?.toString() == ownPackageName) { root.recycle(); continue }
+            if (hidden(window, root)) { root.recycle(); continue }
             val f = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: continue
             val label = listOfNotNull(
                 f.hintText?.toString(), f.contentDescription?.toString(), f.viewIdResourceName

@@ -47,6 +47,10 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "phone_task", "description": "Hand a whole goal to the phone's navigator (ARTEMIS on the adb route, HES's agent on the hes route) and get its report. Use for multi-step work; use the other tools for single steps.",
      "inputSchema": {"type": "object", "properties": {"goal": {"type": "string"}}, "required": ["goal"]}},
+    {"name": "hes_core_state", "description": "The HES core (the owner's Life OS on this phone): level, rank, stats, open quests, dailies, meals, memory, alarms, add-ons and settings, as text. Read it before acting on the core.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "hes_core_action", "description": "Run ONE HES core action, exactly the JSON HES's own brain answers in, e.g. {\"type\":\"quest\",\"title\":\"Walk 8k steps\",\"stat\":\"vit\",\"target\":8000,\"unit\":\"steps\"}, {\"type\":\"log\",\"summary\":\"Read 20 pages\",\"stat\":\"int\"}, {\"type\":\"remember\",\"fact\":\"...\"}, {\"type\":\"alarm\",...}, {\"type\":\"build\",\"name\":\"...\",\"brief\":\"...\"}. HES checks it like any brain action; anything outward (messages, posts, payments) still needs the owner's AUTO MODE allowance.",
+     "inputSchema": {"type": "object", "properties": {"action": {"type": "object", "description": "One HES action: {\"type\": ..., ...fields}"}}, "required": ["action"]}},
 ]
 
 
@@ -264,6 +268,8 @@ def call(name, args):
     if name == "phone_route":
         a, h = adb_alive(), hes_alive()
         return {"ok": True, "result": f"Route now: {route()}. adb: {'connected' if a else 'no device'}. HES toolkit at {hes_url()}: {'up' if h else 'down'}."}
+    if name in ("hes_core_state", "hes_core_action"):  # the HES core lives only on the phone: always the hes route
+        return hes_call(name.removeprefix("hes_"), args, timeout=300)
     if name not in ADB:
         return {"ok": False, "error": f"Unknown tool {name}"}
     if route() == "adb":

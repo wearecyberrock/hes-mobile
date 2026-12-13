@@ -69,7 +69,7 @@ class _BrainViewState extends State<BrainView> {
         BrainSource.chatgpt => 'ChatGPT account',
         BrainSource.apiKey => 'API key',
         BrainSource.local => 'System Core (on this phone)',
-        BrainSource.cli => 'Agent CLI (Termux)',
+        BrainSource.cli => 'Agent CLI',
       };
 
   static String _desc(BrainSource s) => switch (s) {
@@ -78,7 +78,7 @@ class _BrainViewState extends State<BrainView> {
         BrainSource.chatgpt => 'Sign in with your ChatGPT account. No key needed.',
         BrainSource.apiKey => 'Optional. Any OpenAI-compatible provider key.',
         BrainSource.local => 'Private and offline. Download once.',
-        BrainSource.cli => 'Claude Code or Codex in Termux, logged in with your own account. Used for Core chat and builds; '
+        BrainSource.cli => 'Claude Code, Antigravity, Gemini CLI or Codex (in HES\'s built-in Linux or in Termux), logged in with your own account. Used for Core chat and builds; '
             'commands, voice replies and photos stay on the faster sources. Falls back to Auto when it fails or takes over 90 s. '
             'Set up in System → Connected apps → Agent CLIs.',
       };
@@ -568,8 +568,10 @@ class _BuilderPanel extends StatelessWidget {
 
   static const _opts = {
     'auto': ('Auto', 'The brain order above writes them.'),
-    'claude': ('Claude Code (Termux)', 'Your Claude Code in Termux writes them. If it fails, the normal brain takes over once and says why.'),
-    'codex': ('Codex (Termux)', 'Your Codex in Termux writes them. If it fails, the normal brain takes over once and says why.'),
+    'claude': ('Claude Code', 'Your Claude Code (built-in Linux or Termux) writes them. If it fails, the normal brain takes over once and says why.'),
+    'agy': ('Antigravity', 'Your Antigravity CLI (built-in Linux or Termux) writes them. If it fails, the normal brain takes over once and says why.'),
+    'gemini': ('Gemini CLI', 'Your Gemini CLI (built-in Linux or Termux) writes them. If it fails, the normal brain takes over once and says why.'),
+    'codex': ('Codex', 'Your Codex (built-in Linux or Termux) writes them. If it fails, the normal brain takes over once and says why.'),
   };
 
   @override
@@ -594,7 +596,7 @@ class _BuilderPanel extends StatelessWidget {
                 hes.changed();
               },
             ),
-          Text('Versions shows who built each version. Set up the CLIs in System → Connected apps → Agent CLIs.', style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
+          Text('Versions shows who built each version. Set up the CLIs in System → Built-in Linux (no Termux) or System → Connected apps → Agent CLIs.', style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
         ]),
       );
     });

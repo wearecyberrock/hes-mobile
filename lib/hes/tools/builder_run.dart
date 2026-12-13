@@ -28,7 +28,7 @@ class BuilderRun {
   BuilderRun({required this.builder, required this.cli, required this.brain, this.onStatus, this.fallback = true, String? system})
       : system = system ?? AddonBuilder.system;
 
-  static const cliNames = {'claude': 'Claude Code', 'codex': 'Codex'};
+  static const cliNames = {'claude': 'Claude Code', 'agy': 'Antigravity', 'gemini': 'Gemini CLI', 'codex': 'Codex'};
   static const sourceNames = {
     'assimilis': 'My Assimilis',
     'chatgpt': 'ChatGPT',

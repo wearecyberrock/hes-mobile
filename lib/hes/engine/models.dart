@@ -528,7 +528,8 @@ class HesSettings {
   bool gameMaster; // the AI reviews the player every few hours and may act (within limits)
   bool autoUpdate; // check GitHub for a newer HES once a day and offer it
   bool addonAutoInstall; // the System installs the addons it designs; off = it suggests and the player taps INSTALL
-  /// Who writes add-ons: "auto" (the brain order), "claude" (Claude Code in Termux) or "codex" (Codex in Termux).
+  /// Who writes add-ons: "auto" (the brain order), or an agent CLI ("claude", "agy", "gemini", "codex") in HES's
+  /// built-in Linux or in Termux.
   String builder;
   List<String> blockedSites;
   /// When the player asked to turn the adult list off; it turns off 24 h later (see [HesEngine.settlePacts]).
@@ -586,7 +587,7 @@ class HesSettings {
         gameMaster: j['gameMaster'] != false,
         autoUpdate: j['autoUpdate'] != false,
         addonAutoInstall: j['addonAutoInstall'] == true,
-        builder: const {'claude', 'codex'}.contains(j['builder']) ? '${j['builder']}' : 'auto',
+        builder: const {'claude', 'agy', 'gemini', 'codex'}.contains(j['builder']) ? '${j['builder']}' : 'auto',
         blockedSites: ((j['blockedSites'] as List?) ?? const []).map((x) => '$x').toList(),
         adultOffRequestedAt: (j['adultOffRequestedAt'] as num?)?.toInt(),
       );

@@ -114,6 +114,7 @@ flutter:
     - assets/roles/
     - assets/workstation/icons/
     - assets/phone_agent/
+    - tools/android-toolkit/android_toolkit_mcp.py
 
   # Assimilis brand fonts (SIL Open Font License; bundled so they work offline)
   fonts:

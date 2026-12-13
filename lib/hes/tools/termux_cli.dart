@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import 'builtin_linux.dart';
+
 /// The owner's agent CLIs in Termux (Claude Code, Gemini CLI, optionally Codex) as a brain for the shadow agents.
 /// HES starts `~/.hes/run-agent.sh <cli>` through Termux's official RUN_COMMAND intent, sends the prompt on stdin and
 /// reads the answer from stdout. The CLIs are logged in by the owner, inside Termux, with the owner's own
@@ -11,8 +13,13 @@ class TermuxCli {
   static const clis = {
     'claude': 'Claude Code',
     'gemini': 'Gemini CLI',
+    'agy': 'Antigravity CLI',
     'codex': 'Codex (optional, flaky on Android)',
   };
+
+  /// True when the owner chose HES's own Linux (System → Built-in Linux) over Termux. Tests (with [runOverride])
+  /// always use the Termux path.
+  static Future<bool> get _builtin async => runOverride == null && await BuiltinLinux.selected();
   static const home = '/data/data/com.termux/files/home';
   static const bash = '/data/data/com.termux/files/usr/bin/bash';
   static const script = '$home/.hes/run-agent.sh';
@@ -24,6 +31,7 @@ class TermuxCli {
 
   static Future<({bool installed, bool permitted})> status() async {
     if (runOverride != null) return (installed: true, permitted: true); // tests: the fake stands in for Termux
+    if (await _builtin) return BuiltinLinux.hostStatus();
     try {
       final m = await _ch.invokeMapMethod<String, Object?>('termuxStatus') ?? const {};
       return (installed: m['installed'] == true, permitted: m['permitted'] == true);
@@ -43,7 +51,8 @@ class TermuxCli {
       ..writeln()
       ..writeln(tools
           ? 'You are running headless for HES on the owner\'s phone. The hes-android tools drive this phone '
-              '(phone_screen, phone_tap, phone_type, phone_task, ...). Money, payments and deleting always need the owner\'s '
+              '(phone_screen, phone_tap, phone_type, phone_task, ...) and the HES core (hes_core_state reads the player\'s '
+              'System; hes_core_action runs one HES action such as a quest, log or reminder). Money, payments and deleting always need the owner\'s '
               'tap on the phone: never try to get around that. Reply with the final answer only.'
           : 'You are running headless for HES on the owner\'s phone. Do not use any tools, do not read or write files, '
               'do not run commands: answer with the final output only, exactly in the format asked, nothing before or after it.')
@@ -87,6 +96,8 @@ case "$CLI" in
   claude) claude -p --output-format text > "$D/$F" 2> "$D/$F.err" ;;
   codex) codex exec --skip-git-repo-check --output-last-message "$D/$F" - > "$D/$F.log" 2> "$D/$F.err" ;;
   gemini) gemini > "$D/$F" 2> "$D/$F.err" ;;
+  agy) P="$(cat)"; if [ "${#P}" -gt 120000 ]; then printf '%s' "$P" > "$D/$F.task"; P="Your full task is in the file $D/$F.task. Read all of it and do exactly what it says. Reply with the final output only."; fi
+    agy -p "$P" --output-format text --disable-slash-commands > "$D/$F" 2> "$D/$F.err"; rm -f "$D/$F.task" ;;
   *) echo "Unknown CLI: $CLI" > "$D/$F.err"; false ;;
 esac
 code=$?
@@ -117,6 +128,7 @@ if [ "$4" = last ]; then rm -f "$F" "$F.err" "$F.log"; fi
   /// [trim] false keeps the answer exactly (a continued file must not lose the space it starts with).
   static Future<String> runLong(String cli, String system, List<Map<String, String>> messages, {int timeoutSec = 900, bool trim = true}) async {
     final c = clis.containsKey(cli) ? cli : 'claude';
+    if (await _builtin) return BuiltinLinux.runLong(c, prompt(system, messages, tools: false), timeoutSec: timeoutSec, trim: trim);
     final file = 'hes-${DateTime.now().microsecondsSinceEpoch}.txt';
     Map<String, Object?> m;
     try {
@@ -165,6 +177,7 @@ if [ "$4" = last ]; then rm -f "$F" "$F.err" "$F.log"; fi
   /// Ask [cli] and return its answer. Throws with a plain explanation when it can't.
   static Future<String> run(String cli, String system, List<Map<String, String>> messages, {int timeoutSec = 600}) async {
     final c = clis.containsKey(cli) ? cli : 'claude';
+    if (await _builtin) return BuiltinLinux.run(c, prompt(system, messages), timeoutSec: timeoutSec);
     final args = <String, Object?>{
       'path': bash,
       'args': [script, c],

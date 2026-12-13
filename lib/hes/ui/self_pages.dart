@@ -1,0 +1,124 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../hub/hub_view.dart';
+import 'addon_view.dart';
+import 'auto_view.dart';
+import 'brain_view.dart';
+import 'connectors_view.dart';
+import 'guard_view.dart';
+import 'launcher_view.dart';
+import 'linux_view.dart';
+import 'phone_views.dart';
+import 'system_tab.dart';
+import 'upgrades_view.dart';
+
+/// HES's own screens by name, so the Core (and agent CLIs) can open them: the `hes_open` action.
+class SelfPages {
+  static final Map<String, (String, Widget Function())> pages = {
+    'shield': ('Focus Shield', () => const GuardView()),
+    'alarms': ('Alarms', () => const AlarmsView()),
+    'brain': ('Brain & Voice', () => const BrainView()),
+    'sync': ('Sync to Assimilis', () => const SyncView()),
+    'home': ('Home screen', () => const LauncherSettingsView()),
+    'shop': ('System Shop', () => const ShopView()),
+    'skills': ('Skills', () => const SkillsView()),
+    'addons': ('Addons', () => const AddonsView()),
+    'upgrades': ('Upgrades', () => const UpgradesView()),
+    'log': ('Log', () => const LogView()),
+    'shadow_army': ('Shadow Army', () => const HubView()),
+    'senses': ('Senses', () => const SensesView()),
+    'auto_mode': ('Auto mode', () => const AutoModeView()),
+    'connected_apps': ('Connected apps', () => const ConnectorsView()),
+    'messages': ('Messages & auto-reply', () => const AutoReplyView()),
+    'security': ('Security', () => const SecurityView()),
+    'permissions': ('Permissions', () => const PermissionsView()),
+    'updates': ('Updates & backup', () => const UpdatesView()),
+    'settings': ('Settings', () => const SettingsView()),
+    'linux': ('Built-in Linux', () => const LinuxView()),
+  };
+
+  static const aliases = {
+    'focus shield': 'shield', 'guard': 'shield', 'voice': 'brain', 'brain and voice': 'brain', 'brain & voice': 'brain',
+    'launcher': 'home', 'home screen': 'home', 'add-ons': 'addons', 'apps': 'addons', 'shadow army': 'shadow_army',
+    'agents': 'shadow_army', 'auto mode': 'auto_mode', 'connectors': 'connected_apps', 'connected apps': 'connected_apps',
+    'auto-reply': 'messages', 'auto reply': 'messages', 'update': 'updates', 'backup': 'updates', 'built-in linux': 'linux',
+    'agent clis': 'linux', 'claude code': 'linux', 'antigravity': 'linux', 'terminal': 'linux', 'system shop': 'shop',
+  };
+
+  static String? keyFor(String name) {
+    final n = name.trim().toLowerCase().replaceAll(RegExp(r'^(?:the |my )'), '').replaceAll(RegExp(r'\s+(?:page|screen|tab)$'), '');
+    if (pages.containsKey(n)) return n;
+    if (pages.containsKey(n.replaceAll(' ', '_'))) return n.replaceAll(' ', '_');
+    return aliases[n] ?? pages.entries.where((e) => e.value.$1.toLowerCase() == n).map((e) => e.key).firstOrNull;
+  }
+
+  /// Opens a HES screen. Returns a line for the chat.
+  static String open(String name) {
+    final k = keyFor(name);
+    if (k == null) return 'HES has no screen called "$name". Screens: ${pages.values.map((p) => p.$1).join(', ')}.';
+    final page = pages[k]!.$2;
+    Get.to(() => SelfView.wrap(page()));
+    return 'Opened ${pages[k]!.$1}.';
+  }
+}
+
+/// Whether HES's navigator may see and work HES's own screens ("In HES, open System → … and …").
+/// On by default; off while a protected page is open, so no agent can flip what only the owner's taps may change.
+class SelfView {
+  static const _ch = MethodChannel('com.assimilis.hes/system');
+  static const _k = 'hes_see_self';
+  static const protectedPages = {AutoModeView, SecurityView, UpgradesView, LinuxView, LinuxTerminalView};
+  static bool wanted = true;
+  static int _protectedOpen = 0;
+
+  static Future<void> load() async {
+    try {
+      wanted = (await SharedPreferences.getInstance()).getBool(_k) ?? true;
+    } catch (_) {}
+    await _push();
+  }
+
+  static Future<void> setWanted(bool on) async {
+    wanted = on;
+    await (await SharedPreferences.getInstance()).setBool(_k, on);
+    await _push();
+  }
+
+  static Future<void> _push() async {
+    try {
+      await _ch.invokeMethod('setSeeSelf', {'on': wanted && _protectedOpen == 0});
+    } catch (_) {}
+  }
+
+  /// [page] as pushed from System: protected pages hide HES from the navigator while they are open.
+  static Widget wrap(Widget page) => protectedPages.contains(page.runtimeType) ? _Protected(page) : page;
+}
+
+class _Protected extends StatefulWidget {
+  final Widget child;
+  const _Protected(this.child);
+  @override
+  State<_Protected> createState() => _ProtectedState();
+}
+
+class _ProtectedState extends State<_Protected> {
+  @override
+  void initState() {
+    super.initState();
+    SelfView._protectedOpen++;
+    SelfView._push();
+  }
+
+  @override
+  void dispose() {
+    SelfView._protectedOpen = (SelfView._protectedOpen - 1).clamp(0, 1 << 20);
+    SelfView._push();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
