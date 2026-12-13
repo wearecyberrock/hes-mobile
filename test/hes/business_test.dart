@@ -221,6 +221,9 @@ void main() {
       expect(one('approve the dm to @kemar.cooks').args['do'], 'approve');
       expect(one('send the DM to kemar.cooks').args['do'], 'send');
       expect(one('show my pipeline').args['do'], 'list');
+      final ap = one('set sales approvers Melburn and Shakir');
+      expect((ap.args['do'], ap.args['names']), ('approvers', 'Melburn, Shakir'));
+      expect(one('set dm approvers to nobody').args['names'], '');
     });
   });
 }
