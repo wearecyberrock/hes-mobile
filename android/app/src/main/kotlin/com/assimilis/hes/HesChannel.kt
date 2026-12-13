@@ -165,6 +165,14 @@ object HesChannel {
                     }
                     "lockNow" -> result.success(HesSecurity.lockNow(ctx))
                     "theftAlarm" -> { HesSecurity.alarm(ctx, call.argument<Boolean>("on") ?: false, call.argument<Int>("seconds") ?: 90); result.success(true) }
+                    // ── Undo window ──
+                    "undoShow" -> {
+                        HesUndo.show(ctx, call.argument<Int>("id") ?: 0, call.argument<String>("title") ?: "Sending soon",
+                            call.argument<String>("text") ?: "", (call.argument<Int>("seconds") ?: 10).coerceIn(1, 120))
+                        result.success(true)
+                    }
+                    "undoTaken" -> result.success(HesUndo.taken(call.argument<Int>("id") ?: 0))
+                    "undoDismiss" -> { HesUndo.dismiss(ctx, call.argument<Int>("id") ?: 0); result.success(true) }
                     // ── Termux: the owner's agent CLIs ──
                     "termuxStatus" -> result.success(mapOf("installed" to TermuxBridge.installed(ctx), "permitted" to TermuxBridge.permitted(ctx)))
                     "termuxRequestPermission" -> { TermuxBridge.requestPermission(activity); result.success(true) }

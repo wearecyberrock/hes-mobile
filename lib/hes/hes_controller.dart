@@ -37,6 +37,8 @@ import 'engine/models.dart';
 import 'engine/progression.dart';
 import 'native/hes_native.dart';
 import 'phone/auto_mode.dart';
+import 'phone/undo_window.dart';
+import 'engine/screen_memory.dart';
 import 'phone/auto_reply.dart';
 import 'phone/messenger.dart';
 import 'phone/senses.dart';
@@ -144,6 +146,9 @@ class HesController extends GetxService with WidgetsBindingObserver {
     ShadowBrain.core = (sys, msgs) async => (await HesBrain.instance.complete(sys, msgs, maxTokens: 1500)).text;
     ShadowBrain.runner = _runShadow;
     ShadowBrain.cliRunner = (cli, sys, msgs) => TermuxCli.run(cli, sys, msgs);
+
+    unawaited(ScreenMemory.instance.load());
+    HesBrain.memoryExtra = (q) => ScreenMemory.instance.search(q);
     // The phone toolkit (agent CLIs and the laptop drive the phone through it): every action under AUTO MODE.
     PhoneToolkit.instance
       ..ops = HesPhoneOps((goal) => _phoneTask(goal))
@@ -382,6 +387,20 @@ class HesController extends GetxService with WidgetsBindingObserver {
       await Future.delayed(Duration(milliseconds: check.waitMs));
       syncStatus.value = '';
       if (AutoMode(state.ext).killed) check = const AutoCheck(false, 'the kill switch went on');
+    }
+    // The undo window: an automatic send, comment or post waits behind an UNDO notification first.
+    if (check.auto && UndoWindow.kinds.contains(kind)) {
+      final secs = AutoMode(state.ext).undoSeconds;
+      final label = '${AutoMode.labels[kind]}${app.isEmpty ? '' : ' on $app'}${target.isEmpty ? '' : ' to $target'}'
+          '${text.isEmpty ? '' : ': ${text.length > 80 ? '${text.substring(0, 80)}…' : text}'}';
+      undoPending.value = label;
+      final go = await UndoWindow.hold(label, seconds: secs, killed: () => AutoMode(state.ext).killed);
+      if (!UndoWindow.waiting) undoPending.value = '';
+      if (!go) {
+        AutoMode(state.ext).record(kind, now: DateTime.now().millisecondsSinceEpoch, auto: true, app: app, target: target, text: text, result: 'Undone: stopped before it went out', ok: false);
+        changed();
+        return 'Stopped: it did not go out (undo).';
+      }
     }
     if (check.auto) await AutoMode.grant(kind, taps: AutoMode.taps[kind] ?? 3, packages: packages);
     String res;
@@ -1231,6 +1250,9 @@ class HesController extends GetxService with WidgetsBindingObserver {
     if (to.isEmpty) return 'Who should get the voice note?';
     if (text.isEmpty) return 'What should the voice note say?';
     if (!const {'whatsapp', 'whatsapp_business', 'telegram'}.contains(HesMessenger.appFor(app))) return 'Voice notes go out on WhatsApp or Telegram for now.';
+    if (!VoiceAllow(state.ext).allowed(to)) {
+      return 'Voice notes in your voice only go to people on your list, and $to is not on it. Add them in System → Auto mode → Voice notes go to.';
+    }
     final File note;
     try {
       syncStatus.value = 'Recording the voice note in your Fish voice…';
@@ -1446,6 +1468,9 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
   /// The add-on HES is watching ('' = none), for the chat bar.
   final watching = ''.obs;
 
+  /// What waits behind the UNDO window right now (empty = nothing).
+  final undoPending = ''.obs;
+
   Map<String, dynamic>? _addonFor(String name) {
     if (name.trim().isNotEmpty) return Addons(e).find(name);
     final id = AddonLive.instance.current;
@@ -1537,9 +1562,10 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
     if (!await HesNative.accessibilityOn()) return 'Turn on HES Phone Control (Accessibility) first: System → Permissions.';
     final ai = AiService();
     await ai.init();
+    final screen = ScreenAutomationService();
     final ex = TaskExecutor(
       aiService: ai,
-      screenService: ScreenAutomationService(),
+      screenService: screen,
       appLauncher: AppLauncherService(),
       shizukuService: ShizukuService(),
       onProgress: (m) => syncStatus.value = m,
@@ -1547,12 +1573,23 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
     e.event('system', 'Phone task: $goal');
     _task = ex;
     try {
-      return await ex.executeTask(goal, hints: hints);
+      final r = await ex.executeTask(goal, hints: hints);
+      unawaited(_rememberScreen(screen, goal, r));
+      return r;
     } catch (err) {
       return 'The phone task stopped: ${_plainError(err)}';
     } finally {
       if (identical(_task, ex)) _task = null;
     }
+  }
+
+  /// Screen memory: a short note of where HES was and what happened (never money or password screens).
+  Future<void> _rememberScreen(ScreenAutomationService screen, String goal, String result) async {
+    try {
+      final app = await screen.getCurrentPackage() ?? '';
+      final seen = screen.lastNodes.map((n) => '${n['text'] ?? ''}'.isNotEmpty ? '${n['text']}' : '${n['contentDescription'] ?? ''}').where((s) => s.isNotEmpty).toList();
+      await ScreenMemory.instance.note(app: app, gist: '$goal → $result', seen: seen);
+    } catch (_) {}
   }
 
   // ── The addon builder: any app or game, built on request ──

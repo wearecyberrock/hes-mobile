@@ -3,7 +3,9 @@ import 'package:get/get.dart';
 
 import '../../hub/brand.dart';
 import '../hes_controller.dart';
+import '../engine/screen_memory.dart';
 import '../phone/auto_mode.dart';
+import '../phone/undo_window.dart';
 import 'hes_ui.dart';
 
 /// System → Auto mode: the kill switch, one toggle per action type, its limits, and the action log.
@@ -49,6 +51,24 @@ class AutoModeView extends StatelessWidget {
                 'Limits keep the pace human: Instagram and TikTok ban accounts that like or comment at bot speed.',
                 style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
           ),
+          const SysHeader('Undo window'),
+          Text('Automatic messages, comments and posts wait this long behind an UNDO notification first.', style: AssimilisBrand.label(9)),
+          Wrap(spacing: 6, children: [
+            for (final s in const [0, 5, 10, 20, 30])
+              ChoiceChip(
+                key: ValueKey('undo_$s'),
+                label: Text(s == 0 ? 'OFF' : '$s S'),
+                selected: am.undoSeconds == s,
+                onSelected: (_) {
+                  am.undoSeconds = s;
+                  hes.changed();
+                },
+              ),
+          ]),
+          const SysHeader('Voice notes go to'),
+          const _VoiceAllowEditor(),
+          const SysHeader('Screen memory'),
+          const _ScreenMemoryPanel(),
           SysHeader('Action log', trailing: log.isEmpty ? null : Text('${am.log.length} kept', style: AssimilisBrand.label(9))),
           if (log.isEmpty) const HudNote('Nothing yet. Every send, comment, like, post and tool call HES makes shows up here.'),
           for (final r in log) _LogRow(r),
@@ -157,5 +177,112 @@ class _LogRow extends StatelessWidget {
         ]),
       ),
     );
+  }
+}
+
+/// Who may get voice notes in the owner's cloned Fish voice. Nobody until the owner adds them.
+class _VoiceAllowEditor extends StatefulWidget {
+  const _VoiceAllowEditor();
+  @override
+  State<_VoiceAllowEditor> createState() => _VoiceAllowEditorState();
+}
+
+class _VoiceAllowEditorState extends State<_VoiceAllowEditor> {
+  final _c = TextEditingController();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hes = HesController.to;
+    final va = VoiceAllow(hes.state.ext);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Voice notes in your Fish voice only go to these contacts (names as saved in WhatsApp / Telegram, or numbers). '
+          'Empty = nobody.', style: AssimilisBrand.label(9)),
+      Wrap(spacing: 6, runSpacing: 4, children: [
+        for (final n in va.names)
+          InputChip(
+            label: Text(n),
+            onDeleted: () {
+              va.remove(n);
+              hes.changed();
+              setState(() {});
+            },
+          ),
+      ]),
+      Row(children: [
+        Expanded(child: TextField(key: const ValueKey('voice_allow_field'), controller: _c, decoration: const InputDecoration(labelText: 'Add a contact'))),
+        TextButton(
+          onPressed: () {
+            va.add(_c.text);
+            _c.clear();
+            hes.changed();
+            setState(() {});
+          },
+          child: const Text('ADD'),
+        ),
+      ]),
+    ]);
+  }
+}
+
+/// Screen memory: the toggle, how long notes last, how many there are, and FORGET.
+class _ScreenMemoryPanel extends StatefulWidget {
+  const _ScreenMemoryPanel();
+  @override
+  State<_ScreenMemoryPanel> createState() => _ScreenMemoryPanelState();
+}
+
+class _ScreenMemoryPanelState extends State<_ScreenMemoryPanel> {
+  @override
+  void initState() {
+    super.initState();
+    ScreenMemory.instance.load().then((_) => mounted ? setState(() {}) : null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = ScreenMemory.instance;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text('Remember what HES saw', style: AssimilisBrand.label(11)),
+        subtitle: Text(
+            'Short text notes (app, who, when, what happened), never screenshots. Never banking, payment or password '
+            'apps, and never a screen with passwords, codes or card numbers. ${m.notes.length} notes kept.',
+            style: AssimilisBrand.label(9)),
+        value: m.on,
+        onChanged: (v) async {
+          await m.setOn(v);
+          setState(() {});
+        },
+      ),
+      Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Text('KEEP FOR', style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
+        for (final d in const [7, 30, 90])
+          ChoiceChip(
+            label: Text('$d DAYS'),
+            selected: m.days == d,
+            onSelected: (_) async {
+              await m.setDays(d);
+              setState(() {});
+            },
+          ),
+        OutlinedButton(
+          key: const ValueKey('forget_screen_memory'),
+          onPressed: () async {
+            final n = await m.forget();
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Forgot $n screen notes.')));
+            setState(() {});
+          },
+          child: const Text('FORGET ALL'),
+        ),
+      ]),
+    ]);
   }
 }

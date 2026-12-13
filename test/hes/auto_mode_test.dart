@@ -9,6 +9,7 @@ import 'package:hes/hes/brain/brain_router.dart';
 import 'package:hes/hes/engine/engine.dart';
 import 'package:hes/hes/hes_controller.dart';
 import 'package:hes/hes/phone/auto_mode.dart';
+import 'package:hes/hes/phone/undo_window.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -131,11 +132,54 @@ void main() {
       }
       hes = HesController();
       hes.state = HesEngine.newPlayer(name: 'Shakir');
+      AutoMode(hes.state.ext).undoSeconds = 0; // the undo window has its own tests below
       Get.put(hes);
     });
     tearDown(Get.reset);
 
     List<String> methods() => calls.map((c) => c.method).toList();
+
+    test('undo window: an auto send waits behind UNDO; a tap on UNDO stops it and logs it', () async {
+      final am = AutoMode(hes.state.ext)
+        ..setOn('send', true)
+        ..undoSeconds = 2;
+      var ran = false;
+      final f = hes.guarded('send', app: 'whatsapp', target: 'Mom', text: 'On my way', run: (_) async {
+        ran = true;
+        return 'Sent';
+      });
+      await Future.delayed(const Duration(milliseconds: 300));
+      expect(hes.undoPending.value, contains('Mom'));
+      expect(methods(), contains('undoShow'));
+      UndoWindow.undoAll();
+      expect(await f, contains('did not go out'));
+      expect(ran, isFalse);
+      expect(am.log.last['result'], contains('Undone'));
+      expect(hes.undoPending.value, isEmpty);
+      expect(methods(), contains('undoDismiss'));
+    });
+
+    test('undo window: untouched, it goes out after the wait; likes and tools never wait', () async {
+      AutoMode(hes.state.ext)
+        ..setOn('send', true)
+        ..setOn('like', true)
+        ..undoSeconds = 1;
+      final t = Stopwatch()..start();
+      expect(await hes.guarded('like', app: 'youtube', run: (_) async => 'Liked'), 'Liked');
+      expect(t.elapsedMilliseconds, lessThan(900));
+      expect(await hes.guarded('send', app: 'whatsapp', target: 'Mom', run: (_) async => 'Sent'), 'Sent');
+      expect(t.elapsedMilliseconds, greaterThanOrEqualTo(1000));
+    });
+
+    test('undo window: the kill switch during the wait stops it', () async {
+      final am = AutoMode(hes.state.ext)
+        ..setOn('post', true)
+        ..undoSeconds = 3;
+      final f = hes.guarded('post', app: 'tiktok', run: (_) async => 'Posted');
+      await Future.delayed(const Duration(milliseconds: 200));
+      am.killed = true;
+      expect(await f, contains('did not go out'));
+    });
 
     test('off: runs in ask mode, no grant, logged as asked', () async {
       bool? sawAuto;
