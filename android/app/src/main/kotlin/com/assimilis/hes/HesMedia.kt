@@ -12,7 +12,7 @@ import java.io.File
 /**
  * Media for messages and posts: voice notes and files handed to another app.
  *
- * WhatsApp plays a voice note when it is Ogg/Opus. Fish Audio gives raw 16-bit PCM (48 kHz, mono) and Android's
+ * WhatsApp plays a voice note when it is Ogg/Opus. Fish Audio gives raw 16-bit PCM (24 kHz, mono) and Android's
  * own Opus encoder ([MediaCodec], Android 10+) with the Ogg muxer ([MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG])
  * turns it into one, so no codec library ships in the APK.
  */

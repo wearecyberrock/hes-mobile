@@ -287,6 +287,11 @@ class InstantParser {
     if (dmAct != null) {
       return r('On it.', [BrainAction('sales', {'do': dmAct.group(1)!, 'handle': dmAct.group(2)!})]);
     }
+    final appr = RegExp(r"^(?:hes,? )?(?:set|make|let) (?:the |my )?(?:sales |dm )?approvers?(?: to| be)? (.+?)(?: approve (?:the |my )?dms)?[.!]*$").firstMatch(l);
+    if (appr != null) {
+      final names = raw.substring(l.indexOf(appr.group(1)!), l.indexOf(appr.group(1)!) + appr.group(1)!.length).replaceAll(RegExp(r'\s+and\s+', caseSensitive: false), ', ');
+      return r('Setting who can approve DMs.', [BrainAction('sales', {'do': 'approvers', 'names': RegExp(r'^(?:nobody|none|no one|only me)$').hasMatch(appr.group(1)!) ? '' : names})]);
+    }
     if (RegExp(r"^(?:hes,? )?(?:show )?(?:my |the )?(?:sales )?pipeline[.!?]*$|^(?:hes,? )?(?:show )?(?:my )?(?:leads|dms)[.!?]*$").hasMatch(l)) {
       return r('Your pipeline.', [BrainAction('sales', {'do': 'list'})]);
     }

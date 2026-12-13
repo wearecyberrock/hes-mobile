@@ -153,7 +153,7 @@ ${ShadowBrain.brief()})
 {"type":"stats","platform":"youtube|tiktok|instagram","followers":123,"views":4567}  (save numbers the owner tells you; with no numbers HES reads them off each app's profile)
 {"type":"costs"}  (bills: renewals coming up and payments that failed, from Gmail and notifications. HES only warns; it never pays)
 {"type":"laptop","task":"...","agent":"auto|claude|antigravity|codex"}  (a job for the owner's laptop over Tailscale: Assimilis's Delegation Board runs it with the laptop's own Claude Code / Antigravity / Codex or the best agent, e.g. "render this in Carmic", "fix the site with Claude Code". HES pings when it is done)
-{"type":"sales","do":"draft|approve|send|list|drop","handle":"@name","platform":"instagram|tiktok|whatsapp","note":"what we know about them"}  (free-teardown DMs: draft first; a DM goes out only after the owner (or an approver replying YES + code) approves it)
+{"type":"sales","do":"draft|approve|send|list|drop|approvers","names":"Melburn, ...","handle":"@name","platform":"instagram|tiktok|whatsapp","note":"what we know about them"}  (free-teardown DMs: draft first; a DM goes out only after the owner (or an approver replying YES + code) approves it)
 {"type":"post_queue","do":"post|check|captions"}  (the owner's posting queue: Drive folder "Agentsar Posts" + Google Sheet "Post queue". The laptop posts first; "post" makes the phone post what is due for it; "captions" writes Agentsar-style captions into rows without them, ONLY when the owner asks)
 {"type":"watch","addon":"Chess","play":false}  (the player says "watch me", "talk while I play": comment live, by voice, on what they do in that add-on; "addon" empty = the open one; "play":true when they want you to play too; {"type":"watch","stop":true} stops)
 {"type":"addon_act","addon":"Chess","action":{"type":"move","move":"e7e5"}}  (act inside an open add-on that takes actions, e.g. make your own chess move)
@@ -295,7 +295,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
         return memorySearch(e, a.str('query', a.str('q', addon)));
     }
     if (addon.isNotEmpty) return Addons(e).readData(addon, days: days);
-    final since = DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch;
+    final since = e.clock.now().subtract(Duration(days: days)).millisecondsSinceEpoch;
     final s = e.s;
     switch (a.str('what')) {
       case 'meals':

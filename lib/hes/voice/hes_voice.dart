@@ -135,10 +135,11 @@ class HesVoice {
     throw Exception('Fish Audio refused every model (${modelChain(model).join(', ')}; last $why). Check the voice reference id and your Fish plan');
   }
 
-  static const voiceNoteRate = 48000;
+  /// 24 kHz: a rate both Fish raw PCM (8k/16k/24k/32k/44.1k) and Android's Opus encoder (8k/12k/16k/24k/48k) accept.
+  static const voiceNoteRate = 24000;
 
   /// [text] in the owner's Fish voice as an Ogg/Opus voice note (what WhatsApp plays as a voice message).
-  /// Fish gives raw 48 kHz PCM; the phone's own Opus encoder packs it (HesMedia.kt). Throws what to fix.
+  /// Fish gives raw 24 kHz PCM; the phone's own Opus encoder packs it (HesMedia.kt). Throws what to fix.
   Future<File> voiceNote(String text) async {
     final clean = text.replaceAll(RegExp(r'[\[\]*_#>`|]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
     if (clean.isEmpty) throw Exception('What should the voice note say?');

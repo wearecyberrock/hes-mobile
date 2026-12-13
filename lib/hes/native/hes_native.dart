@@ -159,7 +159,7 @@ class HesNative {
   // ── Texting ──
   /// Sends an SMS straight away. Null when it went, else why not ("SMS permission is off"...).
   /// Raw PCM (s16le mono) → Ogg/Opus voice note. Null when it worked, else what went wrong.
-  static Future<String?> encodeVoiceNote(String pcmPath, String outPath, {int rate = 48000}) async {
+  static Future<String?> encodeVoiceNote(String pcmPath, String outPath, {int rate = 24000}) async {
     if (!_android) return 'Voice notes are made on Android only.';
     try {
       return await _ch.invokeMethod<String>('encodeVoiceNote', {'pcm': pcmPath, 'out': outPath, 'rate': rate});
