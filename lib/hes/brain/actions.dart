@@ -35,6 +35,7 @@ class BrainAction {
     'close_app', // {app}
     'phone_task', // {goal}  hands a multi-step job to the phone agent
     'delegate', // {to: privatelm|pocketstrike|privateagent|auto, task, why?}  hands work to the shadow agent best at it
+    'post_queue', // {do: post|check|captions, file?}  the Drive "Agentsar Posts" + "Post queue" Sheet
     'watch', // {addon?, play?, stop?}  live commentary on an add-on the player is using (voice + chat)
     'addon_act', // {addon?, action:{...}}  act inside an open add-on through its live bridge
     'youtube', // {query}
@@ -250,6 +251,17 @@ class InstantParser {
       final to = _words(raw, vn.group(1)!.replaceFirst(RegExp(r'^to '), ''));
       final text = raw.substring(l.lastIndexOf(vn.group(2)!)).trim();
       return r('Recording a voice note for $to in your voice.', [BrainAction('voice_note', {'to': to, 'text': text, 'app': 'whatsapp'})]);
+    }
+
+    // The post queue: "post this week's shorts", "post what's due", "check the post queue", "write captions for the queue"
+    if (RegExp(r"^(?:hes,? )?(?:check|show|how is|what's in|whats in)(?: on)? (?:the |my )?post(?:ing)? queue\??[.!]*$").hasMatch(l)) {
+      return r('Checking the post queue.', [BrainAction('post_queue', {'do': 'check'})]);
+    }
+    if (RegExp(r"^(?:hes,? )?(?:write|fill(?: in)?|draft) (?:the )?captions? (?:for|in) (?:the |my )?(?:post )?queue[.!]*$").hasMatch(l)) {
+      return r('Writing captions for the queue.', [BrainAction('post_queue', {'do': 'captions'})]);
+    }
+    if (RegExp(r"^(?:hes,? )?(?:post (?:this week'?s (?:shorts|videos|posts)|what'?s due|the queue|from the queue|my shorts)|run the post queue)[.!]*$").hasMatch(l)) {
+      return r('Working through the post queue.', [BrainAction('post_queue', {'do': 'post'})]);
     }
 
     // Live add-on watching: "watch me", "talk while I play chess", "play against me", "stop watching"

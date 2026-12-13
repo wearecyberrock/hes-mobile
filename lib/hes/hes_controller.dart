@@ -41,6 +41,7 @@ import 'phone/auto_reply.dart';
 import 'phone/messenger.dart';
 import 'phone/senses.dart';
 import 'tools/connectors.dart';
+import 'tools/post_queue.dart';
 import 'security/security_center.dart';
 import 'signals/phone_signals.dart';
 import 'sync/hes_api.dart';
@@ -472,6 +473,13 @@ class HesController extends GetxService with WidgetsBindingObserver {
   final alarmRinging = Rxn<Map<String, dynamic>>();
 
   void _minute() {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (postQueueAuto && nowMs - _queueCheckedAt > 15 * 60 * 1000) {
+      _queueCheckedAt = nowMs;
+      unawaited(runPostQueue(quiet: true).then((r) {
+        if (r.isNotEmpty) chat.add(ChatLine(false, r, source: 'post queue'));
+      }));
+    }
     final before = state.lastDayKey;
     final out = e.rollover();
     final pacts = e.settlePacts();
@@ -925,6 +933,11 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'phone_task':
         final goal = a.str('goal');
         return guarded('tools', app: 'phone', target: goal, run: (_) => _phoneTask(goal));
+      case 'post_queue':
+        final what = a.str('do', 'post').toLowerCase();
+        if (what.startsWith('caption')) return fillCaptions(a.str('file'));
+        if (what == 'check' || what == 'status' || what == 'summary') return postQueueStatus();
+        return runPostQueue();
       case 'watch':
         if (a.args['stop'] == true) return unwatch();
         return watch(a.str('addon', a.str('name')), play: a.args['play'] == true);
@@ -1297,6 +1310,126 @@ class HesController extends GetxService with WidgetsBindingObserver {
     if (kind.isEmpty) return go(); // open / search: looking, not acting
     return guarded(kind, app: app, target: target.isEmpty ? verb : '$verb $target', text: text, packages: packagesFor(app), run: (_) => go());
   }
+
+  // ── The post queue (Drive "Agentsar Posts" + the "Post queue" Sheet) ─────────
+
+  bool _queueBusy = false;
+  int _queueCheckedAt = 0;
+
+  /// The phone backup checks the queue by itself every 15 minutes only when the owner turned it on.
+  bool get postQueueAuto => (state.ext['postQueue'] as Map?)?['auto'] == true;
+  set postQueueAuto(bool on) {
+    state.ext['postQueue'] = {...((state.ext['postQueue'] as Map?) ?? const {}), 'auto': on};
+    changed();
+  }
+
+  Future<String> postQueueStatus() async {
+    try {
+      final d = await PostQueue().read();
+      final now = DateTime.now();
+      final due = PostQueue.dueForPhone(d.rows, now);
+      return '${PostQueue.summary(d.rows, now)}\n${due.isEmpty ? 'Nothing is waiting on the phone.' : '${due.length} waiting on the phone (the laptop failed or is off).'}';
+    } catch (err) {
+      return 'Post queue: ${_plainError(err)}';
+    }
+  }
+
+  /// Post what is due for the phone: claim the row (lock + read back), download from Drive, post to each platform
+  /// still missing (share intent + accessibility, paced by auto mode "post"), then write the status, links and errors.
+  Future<String> runPostQueue({bool quiet = false}) async {
+    if (_queueBusy) return quiet ? '' : 'I am already working through the post queue.';
+    _queueBusy = true;
+    try {
+      final q = PostQueue();
+      final now = DateTime.now();
+      final data = await q.read();
+      final due = PostQueue.dueForPhone(data.rows, now);
+      if (due.isEmpty) return quiet ? '' : '${PostQueue.summary(data.rows, now)}\nNothing is due for the phone: the laptop posts ready rows first.';
+      final out = <String>[];
+      for (final row in due.take(2)) {
+        if (AutoMode(state.ext).killed) break;
+        if (!await q.claim(row, DateTime.now())) {
+          out.add('"${row.file}": the laptop took it.');
+          continue;
+        }
+        String path;
+        try {
+          path = await q.download(row);
+        } catch (err) {
+          await q.write(row, {'status': 'failed: phone', 'notes': _note(row, 'download: ${_plainError(err)}'), 'lock': ''});
+          out.add('"${row.file}": ${_plainError(err)}');
+          continue;
+        }
+        var links = row.links;
+        final errs = <String>[];
+        for (final p in row.remaining) {
+          final c = PostQueue.captionFor(row, p);
+          final res = await _post(BrainAction('post', {'app': p, 'path': path, 'caption': c.caption, 'title': c.title}));
+          if (_failed.hasMatch(res)) {
+            errs.add('$p: $res');
+          } else {
+            links = PostQueue.addLink(links, p, 'posted (phone) ${DateTime.now().toIso8601String().substring(0, 16)}');
+          }
+        }
+        await q.write(row, {
+          'posted_links': links,
+          'status': errs.isEmpty ? 'posted' : 'failed: phone',
+          if (errs.isNotEmpty) 'notes': _note(row, errs.join(' | ')),
+          'lock': '',
+        });
+        try {
+          await File(path).delete();
+        } catch (_) {}
+        out.add('"${row.file}": ${errs.isEmpty ? 'posted to ${row.remaining.join(', ')}' : 'failed (${errs.join('; ')})'}');
+      }
+      return 'Post queue:\n${out.join('\n')}';
+    } catch (err) {
+      return quiet ? '' : 'Post queue: ${_plainError(err)}';
+    } finally {
+      _queueBusy = false;
+    }
+  }
+
+  static String _note(PostRow row, String add) {
+    final n = row['notes'].trim();
+    final s = n.isEmpty ? add : '$n | $add';
+    return s.length > 400 ? s.substring(s.length - 400) : s;
+  }
+
+  /// Only when the owner asks: write captions in the Agentsar style into rows that have none yet.
+  Future<String> fillCaptions(String file) async {
+    try {
+      final q = PostQueue();
+      final data = await q.read();
+      final rows = data.rows
+          .where((r) => (file.isEmpty || r.file.toLowerCase().contains(file.toLowerCase())) && !r.status.startsWith('posted'))
+          .where((r) => r['youtube_title'].isEmpty && r['tiktok_caption'].isEmpty && r['instagram_caption'].isEmpty)
+          .take(6)
+          .toList();
+      if (rows.isEmpty) return 'Every open row already has captions.';
+      var n = 0;
+      for (final r in rows) {
+        final out = await HesBrain.instance.complete(_captionSystem, [
+          {'role': 'user', 'content': 'FILE: ${r.file}\nPLATFORMS: ${r.platforms.join(', ')}\nNOTES: ${r['notes']}'},
+        ], maxTokens: 600, allowLocal: false);
+        final m = RegExp(r'\{.*\}', dotAll: true).firstMatch(out.text);
+        if (m == null) continue;
+        final j = (jsonDecode(m.group(0)!) as Map).map((k, v) => MapEntry('$k', '$v'));
+        await q.write(r, {for (final k in ['youtube_title', 'youtube_description', 'tiktok_caption', 'instagram_caption', 'hashtags']) if ((j[k] ?? '').isNotEmpty) k: j[k]!});
+        n++;
+      }
+      return 'Wrote captions for $n row${n == 1 ? '' : 's'} in the Post queue. Check them, then set status to ready.';
+    } catch (err) {
+      return 'Captions: ${_plainError(err)}';
+    }
+  }
+
+  static const _captionSystem = '''
+You write captions for Agentsar: a faceless channel about AI agents, automation and building with AI, for builders and
+curious people. Voice: confident, plain, a little bold; a strong hook in the first line; concrete value; no fake claims,
+no clickbait lies, no emoji spam (at most 2). Use the file name and notes to guess the topic; do not invent facts.
+Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 short lines + a call to subscribe",
+"tiktok_caption":"under 150 chars","instagram_caption":"hook line, 1-2 lines of value, a question","hashtags":"#ai #agents ... (3-6)"}''';
 
   // ── Watching add-ons live ──────────────────────────────────────
 

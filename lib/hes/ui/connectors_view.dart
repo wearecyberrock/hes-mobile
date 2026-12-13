@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../hub/brand.dart';
+import '../hes_controller.dart';
 import '../tools/connectors.dart';
+import '../tools/post_queue.dart';
 import 'hes_ui.dart';
 
 /// System → Connected apps: the Composio key and user id, and the accounts connected there
@@ -15,6 +17,8 @@ class ConnectorsView extends StatefulWidget {
 class _ConnectorsViewState extends State<ConnectorsView> {
   final _key = TextEditingController();
   final _user = TextEditingController();
+  final _sheet = TextEditingController();
+  String _queue = '';
   bool _hasKey = false;
   String _status = '';
   List<({String toolkit, String status, String id})> _accounts = const [];
@@ -97,6 +101,37 @@ class _ConnectorsViewState extends State<ConnectorsView> {
             title: Text(a.toolkit.toUpperCase()),
             subtitle: Text(a.status, style: AssimilisBrand.label(9)),
           ),
+        const SysHeader('Post queue'),
+        Text(
+            'Upload finished videos and images to the Drive folder "${PostQueue.folderName}" and add a row to the Google '
+            'Sheet "${PostQueue.sheetName}" in it (columns: ${PostQueue.headers.join(', ')}). The laptop posts first '
+            'through the websites; the phone is the backup: it posts rows marked "failed: web", and ready rows the laptop '
+            'has not posted within an hour. Whoever posts writes "posted" and the link, so nothing goes out twice.',
+            style: AssimilisBrand.label(9)),
+        TextField(
+          controller: _sheet,
+          decoration: const InputDecoration(labelText: 'Post queue Sheet link (optional: HES finds it by name)'),
+          onSubmitted: (v) => PostQueue.setSheetId(v),
+        ),
+        SwitchListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          value: HesController.to.postQueueAuto,
+          onChanged: (v) => setState(() => HesController.to.postQueueAuto = v),
+          title: const Text('Phone backup checks the queue every 15 min'),
+          subtitle: Text('Posts still follow Auto mode → Post (off = it asks you first).', style: AssimilisBrand.label(9)),
+        ),
+        Row(children: [
+          OutlinedButton(
+            onPressed: () async {
+              if (_sheet.text.trim().isNotEmpty) await PostQueue.setSheetId(_sheet.text);
+              final s = await HesController.to.postQueueStatus();
+              if (mounted) setState(() => _queue = s);
+            },
+            child: const Text('CHECK QUEUE'),
+          ),
+        ]),
+        if (_queue.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_queue, style: AssimilisBrand.label(10, color: Hes.sysSoft))),
         const SizedBox(height: 14),
         Text(
             'Reading (calendar, inbox, files) runs at once. Sending, posting and other changes follow System → Auto mode. '
