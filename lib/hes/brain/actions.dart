@@ -1,3 +1,4 @@
+import '../engine/addon_seeds.dart';
 import '../engine/models.dart';
 import '../../hub/shadow_brain.dart';
 
@@ -53,7 +54,7 @@ class BrainAction {
     'read', // {addon, days} or {what: events|meals|quests|facts|sensors|notifications|security|location, days}: the brain asks to see data (handled in HesBrain.think)
     'send_message', // {app: whatsapp|sms|telegram|<app>, to: name or number, text, send?: true}
     'social', // {app: youtube|instagram|tiktok|facebook|x|<app>, do: like|comment|subscribe|follow|share|search|open, target?, text?}
-    'build', // {name, brief, fields?, fullscreen?, perms?}  the addon builder writes a whole app or game (its own HTML/JS)
+    'build', // {name, brief, fields?, fullscreen?, perms?, seed?}  the addon builder writes a whole app or game (its own HTML/JS)
     'edit_addon', // {addon, change}  the builder changes an existing addon's screen (or fixes it)
     'skill', // {name, when, triggers:[...], body}  saves a new playbook the Core will follow; {name, remove:true} drops one
     'auto_reply', // {apps?:[whatsapp], from?:"*"|"Mom", contains?, mode: fixed|ai, reply, when?: always|dnd|night|screen_off, off?:true, id?}
@@ -190,6 +191,12 @@ class InstantParser {
     final l = raw.toLowerCase();
     final t = now ?? DateTime.now();
     BrainResult r(String reply, List<BrainAction> a) => BrainResult(reply, a, 'instant');
+
+    // Everyday tools from the forge seeds: "make me a calculator", "I need a unit converter", "build a notes pad".
+    final seed = AddonSeeds.fromRequest(raw);
+    if (seed != null) {
+      return r('Making ${seed.name}.', [BrainAction('build', {'name': seed.name, 'brief': seed.description, 'seed': seed.id})]);
+    }
 
     // Alarm: "alarm 6:30", "set an alarm for 7am weekdays", "wake me up at 5:45"
     final alarm = RegExp(r'^(?:set (?:an? )?)?(?:alarm|wake me(?: up)?)(?: (?:for|at))? (.+)$').firstMatch(l);

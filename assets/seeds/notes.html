@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Notes</title>
+<style>
+:root{--bg:#0b0d12;--panel:#111827;--line:#1f2937;--text:#e6edf3;--dim:#8b98a9;--acc:#38bdf8;--gold:#fbbf24;--red:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:ui-monospace,Menlo,Consolas,monospace}
+#app{max-width:520px;margin:0 auto;padding:10px;display:flex;flex-direction:column;gap:10px;min-height:100vh}
+.bar{display:flex;gap:8px;align-items:center}
+h1{font-size:13px;letter-spacing:.14em;color:var(--dim);margin:0;flex:1}h1 b{color:var(--acc)}
+input,textarea{background:#0b111c;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:11px;font:inherit;font-size:15px;width:100%}
+input:focus,textarea:focus{outline:none;border-color:var(--acc)}
+textarea{min-height:52vh;resize:vertical;line-height:1.5}
+button{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:10px;padding:10px 13px;font:inherit;font-size:14px;min-height:44px}
+button.main{background:var(--acc);color:#0b0d12;border-color:var(--acc);font-weight:700}
+button.warn{color:var(--red)}
+.note{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--c,#38bdf8);border-radius:10px;padding:10px 12px;transition:transform .08s}
+.note:active{transform:scale(.99)}
+.note .t{font-size:15px;font-weight:600;display:flex;gap:6px;align-items:center}
+.note .p{font-size:13px;color:var(--dim);margin-top:4px;white-space:pre-wrap;max-height:3.9em;overflow:hidden}
+.note .m{font-size:11px;color:#5b6676;margin-top:6px}
+.pin{color:var(--gold)}
+#empty{color:var(--dim);text-align:center;padding:30px 10px;font-size:14px}
+.colors{display:flex;gap:8px}.colors span{width:26px;height:26px;border-radius:50%;border:2px solid transparent}.colors span.on{border-color:#fff}
+.meta{font-size:11px;color:var(--dim);display:flex;justify-content:space-between}
+.hide{display:none!important}
+#confirm{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;padding:20px}
+#confirm .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;max-width:340px;display:flex;flex-direction:column;gap:12px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="list">
+    <div class="bar"><h1><b>NOTES</b> · HES</h1><button class="main" id="new">+ NEW</button></div>
+    <div style="height:8px"></div>
+    <input id="q" placeholder="Search notes…" aria-label="search">
+    <div style="height:8px"></div>
+    <div id="notes" style="display:flex;flex-direction:column;gap:8px"></div>
+    <div id="empty" class="hide"></div>
+  </div>
+  <div id="edit" class="hide" style="display:flex;flex-direction:column;gap:8px">
+    <div class="bar"><button id="back">← NOTES</button><span style="flex:1"></span><button id="pinB">☆ PIN</button><button id="share">SHARE</button><button class="warn" id="del">DELETE</button></div>
+    <input id="title" placeholder="Title" aria-label="title">
+    <div class="colors" id="colors"></div>
+    <textarea id="body" placeholder="Write…" aria-label="note"></textarea>
+    <div class="meta"><span id="count"></span><span id="saved"></span></div>
+  </div>
+</div>
+<div id="confirm" class="hide"><div class="box"><div id="cmsg"></div><div class="bar"><button id="cno" style="flex:1">KEEP</button><button class="warn" id="cyes" style="flex:1">DELETE</button></div></div></div>
+<script>
+(function(){
+'use strict';
+var COLORS=['#38bdf8','#fbbf24','#f87171','#34d399','#c084fc'];
+var S={notes:[],open:null,q:''};
+try{var st=window.HES&&HES.store;if(st&&Array.isArray(st.notes))S.notes=st.notes.filter(function(n){return n&&n.id});}catch(e){}
+var $=function(id){return document.getElementById(id)};
+function now(){return Date.now()}
+function id(){return 'n'+now().toString(36)+Math.random().toString(36).slice(2,6)}
+function when(ms){var d=new Date(ms);return d.toLocaleDateString()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+function byKey(k){k=String(k||'').toLowerCase().trim();if(!k)return null;
+  return S.notes.filter(function(n){return n.id===k})[0]||S.notes.filter(function(n){return (n.title||'').toLowerCase()===k})[0]||S.notes.filter(function(n){return (n.title||'').toLowerCase().indexOf(k)>=0})[0]||null;}
+function sorted(){return S.notes.slice().sort(function(a,b){return (b.pin?1:0)-(a.pin?1:0)||b.at-a.at})}
+function matches(n,q){q=q.toLowerCase();return !q||(n.title||'').toLowerCase().indexOf(q)>=0||(n.text||'').toLowerCase().indexOf(q)>=0}
+var saveT;
+function save(){clearTimeout(saveT);$('saved').textContent='saving…';saveT=setTimeout(function(){try{hesSave({notes:S.notes})}catch(e){}$('saved').textContent='saved';state();},500);}
+function state(){var o=S.open&&byKey(S.open);try{hesState({count:S.notes.length,open:o?o.title||'(untitled)':null,pinned:S.notes.filter(function(n){return n.pin}).map(function(n){return n.title}).slice(0,5),titles:sorted().slice(0,12).map(function(n){return n.title||'(untitled)'})})}catch(e){}}
+function renderList(){
+  $('list').classList.remove('hide');$('edit').classList.add('hide');
+  var box=$('notes');box.innerHTML='';var shown=sorted().filter(function(n){return matches(n,S.q)});
+  shown.forEach(function(n){var d=document.createElement('div');d.className='note';d.style.setProperty('--c',n.color||COLORS[0]);d.setAttribute('data-sq','note '+(n.title||''));
+    var t=document.createElement('div');t.className='t';if(n.pin){var p=document.createElement('span');p.className='pin';p.textContent='★';t.appendChild(p);}t.appendChild(document.createTextNode(n.title||'(untitled)'));
+    var pv=document.createElement('div');pv.className='p';pv.textContent=n.text||'';var m=document.createElement('div');m.className='m';m.textContent=when(n.at)+' · '+words(n.text)+' words';
+    d.appendChild(t);d.appendChild(pv);d.appendChild(m);d.addEventListener('click',function(){open(n.id)});box.appendChild(d);});
+  var e=$('empty');e.classList.toggle('hide',shown.length>0);e.textContent=S.notes.length?'Nothing matches "'+S.q+'".':'No notes yet. Tap + NEW, or ask HES: "add a note: buy eggs".';
+  state();
+}
+function words(t){return String(t||'').trim().split(/\s+/).filter(Boolean).length}
+function open(nid){var n=byKey(nid);if(!n)return;S.open=n.id;
+  $('list').classList.add('hide');$('edit').classList.remove('hide');$('title').value=n.title||'';$('body').value=n.text||'';
+  $('pinB').textContent=n.pin?'★ PINNED':'☆ PIN';$('count').textContent=words(n.text)+' words';$('saved').textContent='';
+  var cs=$('colors');cs.innerHTML='';COLORS.forEach(function(c){var s=document.createElement('span');s.style.background=c;if((n.color||COLORS[0])===c)s.className='on';s.addEventListener('click',function(){n.color=c;open(n.id);save();});cs.appendChild(s);});
+  state();}
+function add(title,text,openIt){var n={id:id(),title:String(title||'').slice(0,120),text:String(text||'').slice(0,20000),at:now(),pin:false,color:COLORS[0]};S.notes.unshift(n);save();try{hesEvent('note_added',{title:n.title})}catch(e){}if(openIt)open(n.id);else renderList();return n;}
+function edited(){var n=byKey(S.open);if(!n)return;n.title=$('title').value.slice(0,120);n.text=$('body').value.slice(0,20000);n.at=now();$('count').textContent=words(n.text)+' words';save();}
+$('new').addEventListener('click',function(){add('','',true);$('title').focus();});
+$('back').addEventListener('click',function(){var n=byKey(S.open);if(n&&!n.title&&!n.text){S.notes=S.notes.filter(function(x){return x!==n});save();}S.open=null;renderList();});
+$('title').addEventListener('input',edited);$('body').addEventListener('input',edited);
+$('q').addEventListener('input',function(){S.q=this.value;renderList();});
+$('pinB').addEventListener('click',function(){var n=byKey(S.open);if(!n)return;n.pin=!n.pin;open(n.id);save();});
+$('share').addEventListener('click',function(){var n=byKey(S.open);if(n)try{hesShare((n.title?n.title+'\n\n':'')+(n.text||''))}catch(e){}});
+// Deleting is always the owner's own tap, in a confirm box (HES itself cannot delete notes).
+$('del').addEventListener('click',function(){var n=byKey(S.open);if(!n)return;$('cmsg').textContent='Delete "'+(n.title||'(untitled)')+'"? This cannot be undone.';$('confirm').classList.remove('hide');});
+$('cno').addEventListener('click',function(){$('confirm').classList.add('hide')});
+$('cyes').addEventListener('click',function(){var n=byKey(S.open);$('confirm').classList.add('hide');if(!n)return;S.notes=S.notes.filter(function(x){return x!==n});S.open=null;save();try{hesEvent('note_deleted',{title:n.title})}catch(e){}renderList();});
+
+// HES acts here: add_note {title,text} · append {note,text} · read {note} · search {q} · open {note} · pin {note} · list
+// (no delete: deleting is the owner's tap)
+try{hesOnAction(function(a){a=a||{};var t=a.type;
+  if(t==='add_note'||t==='add'){var n=add(a.title||(String(a.text||'').split('\n')[0]||'').slice(0,60),a.text||'',false);return 'added "'+(n.title||'(untitled)')+'"';}
+  if(t==='append'){var m=byKey(a.note||a.title||a.id);if(!m)return 'no note called '+(a.note||a.title);m.text=(m.text?m.text+'\n':'')+String(a.text||'');m.at=now();save();if(S.open===m.id)open(m.id);else renderList();return 'added to "'+m.title+'"';}
+  if(t==='read'){var r=byKey(a.note||a.title||a.id);return r?(r.title||'(untitled)')+'\n'+(r.text||''):'no note called '+(a.note||a.title);}
+  if(t==='search'){var hits=S.notes.filter(function(n){return matches(n,String(a.q||a.query||''))});return hits.length?hits.slice(0,10).map(function(n){return '- '+(n.title||'(untitled)')+': '+String(n.text||'').slice(0,80)}).join('\n'):'nothing found';}
+  if(t==='open'){var o=byKey(a.note||a.title||a.id);if(!o)return 'no note called '+(a.note||a.title);open(o.id);return 'opened "'+o.title+'"';}
+  if(t==='pin'){var p=byKey(a.note||a.title||a.id);if(!p)return 'no such note';p.pin=a.pin!==false;save();renderList();return (p.pin?'pinned ':'unpinned ')+p.title;}
+  if(t==='list')return sorted().slice(0,20).map(function(n){return (n.pin?'★ ':'- ')+(n.title||'(untitled)')}).join('\n')||'no notes';
+  if(t==='delete'||t==='delete_note')return 'Deleting is the owner\'s tap: open the note and tap DELETE.';
+  return 'unknown action: try add_note, append, read, search, open, pin, list';
+});}catch(e){}
+renderList();
+})();
+</script>
+</body>
+</html>

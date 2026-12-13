@@ -142,6 +142,11 @@ object HesChannel {
                     "sensorList" -> result.success(HesSensors.list(ctx))
                     "sensorSnapshot" -> HesSensors.snapshot(ctx, (call.argument<Int>("ms") ?: 1200).toLong().coerceIn(300, 4000)) { result.success(it) }
                     "currentLocation" -> HesSensors.currentLocation(ctx) { l -> result.success(l?.let { HesSensors.locJson(it).toString() }) }
+                    // ── Website Shield for HES's own browser add-on (same lists as the accessibility check) ──
+                    "webCheck" -> {
+                        val v = WebFilter.check(call.argument<String>("url") ?: "", call.argument<Boolean>("adult") ?: true, call.argument<List<String>>("sites") ?: emptyList())
+                        result.success(v?.let { mapOf("reason" to it.reason, "match" to it.match) })
+                    }
                     // ── Notifications & auto-reply ──
                     "notificationAccessOn" -> result.success(HesNotificationListener.accessOn(ctx))
                     "openNotificationAccess" -> {

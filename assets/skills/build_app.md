@@ -20,6 +20,11 @@ HOW:
    the fetching; the player approves each one the first time. Put in the brief what each is for.
 5. Reply in one or two lines: what you are building and that it appears in System → Addons when ready (a minute or two).
 
+SEEDS: a plain "Calculator", "Unit Converter", "Notes" or "Browser" (a web browser HES can read and tap in) comes from
+a tested seed at once: send {"type":"build","name":"Calculator","brief":"…","seed":"calculator"} (seeds: calculator,
+unit_converter, notes, browser). Anything the player wants beyond the plain tool goes in the brief; the builder adds it as
+the next version.
+
 CHANGES: "make the chess board blue", "add a timer to it", "it does not work" → {"type":"edit_addon","addon":"Chess",
 "change":"exactly what to change, or the problem the player sees"}. HES keeps every version, so the player can go back.
 

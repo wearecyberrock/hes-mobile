@@ -32,6 +32,7 @@ import 'chat/chat_sessions.dart';
 import 'engine/addon_builder.dart';
 import 'engine/addon_live.dart';
 import 'engine/addon_perms.dart';
+import 'engine/addon_seeds.dart';
 import 'engine/addons.dart';
 import 'engine/engine.dart';
 import 'engine/models.dart';
@@ -1051,7 +1052,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'social':
         return _social(a);
       case 'build':
-        return startBuild(a.str('name'), a.str('brief', a.str('description')), fields: a.args['fields'], fullscreen: a.args['fullscreen'] == true, perms: a.args['perms']);
+        return startBuild(a.str('name'), a.str('brief', a.str('description')), fields: a.args['fields'], fullscreen: a.args['fullscreen'] == true, perms: a.args['perms'], seed: a.str('seed'));
       case 'edit_addon':
         final target = Addons(eng).find(a.str('addon', a.str('name')));
         if (target == null) return 'No addon called "${a.str('addon')}". Ask me to build it.';
@@ -1865,7 +1866,17 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
   // ── The addon builder: any app or game, built on request ──
 
   /// Starts building an app or game in the background. Returns a line for the chat at once.
-  String startBuild(String name, String brief, {Object? fields, bool fullscreen = false, Object? perms}) {
+  String startBuild(String name, String brief, {Object? fields, bool fullscreen = false, Object? perms, String seed = ''}) {
+    // Everyday tools (calculator, unit converter, notes, browser) come from a tested seed at once, offline.
+    final s = AddonSeeds.byId(seed) ?? ((fields is List && fields.isNotEmpty) ? null : AddonSeeds.match(name));
+    if (s != null) {
+      final had = Addons(e).find(s.name);
+      if (had != null) return 'You already have ${had['name']} (System → Addons). Tell me what to change in it.';
+      if (building.containsKey(s.name)) return '${s.name} is already being made.';
+      building[s.name] = 'installing the seed…';
+      unawaited(_seedBuild(s, AddonSeeds.wish(s, brief)));
+      return 'Making ${s.name}…';
+    }
     final n = name.trim().isEmpty ? 'New App' : (name.trim().length > 40 ? name.trim().substring(0, 40) : name.trim());
     if (brief.trim().isEmpty) return 'What should $n do?';
     if (building.containsKey(n)) return '$n is already being built.';
@@ -1898,13 +1909,14 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
     );
   }
 
-  void _built(String name, Map<String, dynamic> addon, List<String> warnings, {required bool created, BuilderRun? run}) {
+  void _built(String name, Map<String, dynamic> addon, List<String> warnings, {required bool created, BuilderRun? run, String? by}) {
     building.remove(name);
     final w = warnings.isEmpty ? '' : ' (note: ${warnings.join('; ')})';
-    final by = run?.by == null ? '' : ' Built by ${run!.by}.';
+    final who = by ?? run?.by;
+    final by_ = who == null ? '' : ' Built by $who.';
     final fell = (run?.note ?? '').isEmpty ? '' : ' ${run!.note}.';
-    announce([SystemNotice('SYSTEM // EVOLUTION', created ? 'NEW APP BUILT' : 'APP UPDATED', '${addon['name']} v${addon['version']} is ready in System → Addons.$by$fell', NoticeLevel.gold)]);
-    chat.add(ChatLine(false, '${addon['name']} ${created ? 'is built' : 'is updated (v${addon['version']})'}.$by$fell Open it in System → Addons, or tap below.$w', source: 'builder', cards: [
+    announce([SystemNotice('SYSTEM // EVOLUTION', created ? 'NEW APP BUILT' : 'APP UPDATED', '${addon['name']} v${addon['version']} is ready in System → Addons.$by_$fell', NoticeLevel.gold)]);
+    chat.add(ChatLine(false, '${addon['name']} ${created ? 'is built' : 'is updated (v${addon['version']})'}.$by_$fell Open it in System → Addons, or tap below.$w', source: 'builder', cards: [
       {'template': 'addon', 'title': addon['name'], 'id': addon['id']},
     ]));
     changed();
@@ -1915,6 +1927,23 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
     final why = _plainError(err);
     announce([SystemNotice('SYSTEM // EVOLUTION', 'BUILD FAILED', '$name: $why', NoticeLevel.urgent)], speak: false);
     chat.add(ChatLine(false, 'I could not build $name: $why.${why.contains('No brain') || why.contains('too small') ? ' Building apps needs Assimilis, a ChatGPT sign-in or an API key (the on-phone model is too small).' : ' Ask again and I will retry.'}', source: 'error'));
+  }
+
+  /// Loads a seed's file; tests swap it.
+  @visibleForTesting
+  static Future<String> Function(String asset) seedLoader = rootBundle.loadString;
+
+  /// Installs a seed through the forge (versions, EVOLVE, FIX and rollback work as for any add-on). [wish] is what the
+  /// owner asked for beyond the plain tool ("…that also does loan repayments"): the builder adds it as v2.
+  Future<void> _seedBuild(AddonSeed s, String wish) async {
+    try {
+      final html = s.kind == 'browser' ? '' : await seedLoader(s.asset);
+      final f = Addons(e).forge(AddonSeeds.design(s, html), exact: true);
+      _built(s.name, f.addon, const [], created: f.created, run: null, by: 'HES seed');
+      if (wish.isNotEmpty) chat.add(ChatLine(false, startEdit(f.addon, wish), source: 'builder'));
+    } catch (err) {
+      _buildFailed(s.name, err);
+    }
   }
 
   Future<void> _build(String name, String brief, Object? fields, bool fullscreen, List<String> perms) async {

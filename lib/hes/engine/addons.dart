@@ -94,7 +94,8 @@ class Addons {
         ? ((a['items'] as List?) ?? const []).map((i) => i is Map ? {'label': _cut(i['label'], 60), 'done': i['done'] == true} : {'label': _cut(i, 60), 'done': false}).where((i) => '${i['label']}'.isNotEmpty).take(20).toList()
         : List<Map<String, dynamic>>.from(((old?['items'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()));
     // A built app (a game, a tutor, a tool) may have no fields at all: its screen is the whole thing.
-    final isApp = '${a['kind'] ?? old?['kind'] ?? ''}' == 'app';
+    final kind = '${a['kind'] ?? old?['kind'] ?? ''}';
+    final isApp = kind == 'app' || kind == 'browser'; // a browser is a native screen HES drives, no fields either
     if (fs.isEmpty && items.isEmpty && !isApp) fs = fields([{'key': 'amount', 'label': name, 'kind': 'count'}]);
     final out = <String, dynamic>{
       'id': old?['id'] ?? 'addon-$now',
@@ -108,7 +109,7 @@ class Addons {
       'createdAt': old?['createdAt'] ?? now,
       'updatedAt': now,
       'version': ((old?['version'] as num?)?.toInt() ?? 0) + 1,
-      if (isApp) 'kind': 'app',
+      if (isApp) 'kind': kind,
     };
     final g = (a.containsKey('goal') ? a['goal'] : old?['goal']);
     if (g is Map) {
