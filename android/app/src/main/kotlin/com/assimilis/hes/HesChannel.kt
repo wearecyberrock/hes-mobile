@@ -78,6 +78,24 @@ object HesChannel {
                         )
                         result.success(true)
                     }
+                    // ── HES popups: reminders and alerts that get harder to ignore (HesAlerts.kt) ──
+                    "alertSet" -> {
+                        val r = runCatching { HesAlerts.set(ctx, call.argument<String>("spec") ?: "{}") }
+                        r.fold({ result.success(it) }, { e -> result.error("HES_ALERT", e.message ?: e.toString(), null) })
+                    }
+                    "alertCancel" -> { HesAlerts.cancel(ctx, call.argument<String>("id") ?: ""); result.success(true) }
+                    "alertList" -> result.success(HesAlerts.list(ctx))
+                    "alertBump" -> result.success(HesAlerts.bump(ctx, call.argument<String>("id") ?: "", call.argument<String>("why") ?: ""))
+                    "alertShowNow" -> { HesAlerts.show(ctx, call.argument<String>("id") ?: "", call.argument<String>("why") ?: ""); result.success(true) }
+                    "alertReset" -> { HesAlerts.resetLevel(ctx, call.argument<String>("id") ?: ""); result.success(true) }
+                    "alertRespond" -> {
+                        HesAlerts.press(ctx, call.argument<String>("id") ?: "", call.argument<String>("button") ?: "",
+                            call.argument<String>("as") ?: "done", call.argument<Int>("min") ?: 10)
+                        result.success(true)
+                    }
+                    "alertDrain" -> result.success(HesAlerts.drain(ctx))
+                    "alertShowing" -> result.success(HesAlerts.showing(ctx))
+                    "alertOverlayOn" -> result.success(AgentAccessibilityService.isRunning())
                     // ── Assimilis popups while HES is closed (HesPopupWatch.kt) ──
                     "popupWatch" -> { HesPopupWatch.configure(ctx, call.argument<String>("pairing")); result.success(true) }
                     "clearPopupNotes" -> { HesPopupWatch.clearNotes(ctx); result.success(true) }

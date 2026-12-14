@@ -54,13 +54,19 @@ void main() {
     expect(b.integer('hour'), 19);
   });
 
-  test('calendar reminders roll to tomorrow when the time has passed', () {
-    final a = one('remind me to call mom at 8am')!;
+  test('calendar reminders roll to tomorrow when the time has passed, and pop up at that time', () {
+    final r = InstantParser.parse('remind me to call mom at 8am', now: now)!;
+    final a = r.actions.first;
     expect(a.type, 'calendar');
     expect(a.str('title'), 'call mom');
     expect(DateTime.parse(a.str('start')), DateTime(2026, 12, 6, 8));
-    final b = one('remind me to submit lab at 5pm')!;
+    final pop = r.actions.last;
+    expect(pop.type, 'alert');
+    expect(pop.str('title'), 'call mom');
+    expect(DateTime.parse(pop.str('at')), DateTime(2026, 12, 6, 8));
+    final b = InstantParser.parse('remind me to submit lab at 5pm', now: now)!.actions.first;
     expect(DateTime.parse(b.str('start')), DateTime(2026, 12, 5, 17));
+    expect(one('add gym to my calendar at 6pm')!.type, 'calendar'); // a calendar entry alone: no popup
   });
 
   test('phone control and search', () {

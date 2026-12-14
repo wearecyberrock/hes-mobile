@@ -67,6 +67,18 @@ PERMISSIONS (only what the app needs; the owner approves each one the first time
   camera      hesCamera(cb)             the owner takes a photo: cb({url:"data:image/jpeg;base64,...", bytes} or
                                         {cancelled:true}).
   files       hesPickFile(cb, ".gpx,.csv")  the owner picks a file: cb({name, type, bytes, url (data:), text?}).
+  alerts      POPUPS that appear on top of any app at set times, even when this screen is closed (reminders,
+              check-ins, "did you do it?"). Register them once (e.g. on first start, then keep the id in hesSave):
+              hesAlert({id:"water", title:"Drink water", body:"One glass.", at:"09:00" | in:30 (minutes),
+                every:120 (minutes, 5 at least), window:"08:00-22:00", days:[1,2,3,4,5], style:"banner"|"card"|"full",
+                color:"#38bdf8", buttons:[{label:"DRANK", as:"done", log:{glasses:1}}, {label:"10 MIN", as:"snooze",
+                min:10}, {label:"OPEN", as:"open"}], hard:{wait:5, hold:2, type:"I drank water"}, escalate:true,
+                done:"ack"|"day"|"end", voice:false}, cb)   -> cb({ok, id} or {error}). Same id = replaced.
+              Ignored popups come back sooner and harder (bigger, a wait, vibration, voice); "done" resets them.
+              A button's log:{field: value} logs into this app; as:"open" opens this app.
+              hesAlertBump(id, "why", cb)   your data shows the owner is not doing it: it shows now, one level up.
+              hesAlertCancel(id, cb)        remove one.   hesAlerts(cb)  cb({alerts:[{id, title, level, ignored,
+                                            next, ...}], events:[{id, kind: shown|done|ignored|snooze|wrong, at}]}).
   hesPermissions(cb)                    cb({location:"granted"|"denied"|"ask", ...}) for the ones this app has.
   Store what the owner adds (saved places, workouts, notes) with hesSave.
   Drawings (exercise steps, diagrams, how-tos): draw them yourself as inline SVG (stick figures with joints as

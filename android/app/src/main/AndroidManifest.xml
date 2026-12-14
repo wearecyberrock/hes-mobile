@@ -87,6 +87,7 @@
         </activity-alias>
 
         <receiver android:name=".HesAlarmReceiver" android:exported="false" />
+        <receiver android:name=".HesAlertReceiver" android:exported="false" />
         <receiver android:name=".TermuxResultReceiver" android:exported="false" />
         <receiver android:name=".HesUndoReceiver" android:exported="false" />
         <!-- Assimilis popups while HES is closed: a 15-minute job (HesPopupWatch.kt) -->

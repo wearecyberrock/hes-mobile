@@ -12,6 +12,7 @@ import 'guard_view.dart';
 import 'launcher_view.dart';
 import 'linux_view.dart';
 import 'phone_views.dart';
+import 'popups_view.dart';
 import 'system_tab.dart';
 import 'upgrades_view.dart';
 
@@ -38,6 +39,7 @@ class SelfPages {
     'updates': ('Updates & backup', () => const UpdatesView()),
     'settings': ('Settings', () => const SettingsView()),
     'linux': ('Built-in Linux', () => const LinuxView()),
+    'popups': ('Popups', () => const PopupsView()),
   };
 
   static const aliases = {
@@ -45,6 +47,7 @@ class SelfPages {
     'launcher': 'home', 'home screen': 'home', 'add-ons': 'addons', 'apps': 'addons', 'shadow army': 'shadow_army',
     'agents': 'shadow_army', 'auto mode': 'auto_mode', 'connectors': 'connected_apps', 'connected apps': 'connected_apps',
     'auto-reply': 'messages', 'auto reply': 'messages', 'update': 'updates', 'backup': 'updates', 'built-in linux': 'linux',
+    'alerts': 'popups', 'reminders': 'popups', 'popup': 'popups', 'alert': 'popups', 'reminder': 'popups',
     'agent clis': 'linux', 'claude code': 'linux', 'antigravity': 'linux', 'terminal': 'linux', 'system shop': 'shop',
   };
 

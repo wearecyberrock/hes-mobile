@@ -50,6 +50,8 @@ What it can do (each checked by HES):
   hesSave(anyJson)                 keep its own data (to-do items, cards, settings), up to 256 KB; comes back as HES.store
   hesQuest("title", hours)         add a quest (3 a day)
   hesNotify("title", "body")       show a [SYSTEM] notice (5 a day)
+  hesAlert({id, title, body, at:"09:00", every:120, style, buttons, hard, escalate}, cb)   a POPUP on top of any app
+                                   at set times, even with HES closed (needs the "alerts" permission; see build_app)
   hesAsk("question", function(answer){…})   ask the AI, the answer is plain text (60 a day)
   hesSensors(function(s){…})       the phone's sensors now (steps, motion, compass, light, battery…)
 A screen-only tool can have no fields at all. Dark background (#0b0d12), text #e6edf3, accent #38bdf8, monospace labels.

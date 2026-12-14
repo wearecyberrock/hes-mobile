@@ -43,6 +43,8 @@ class _HesShellState extends State<HesShell> {
           await hes.reconcile();
         case 'notificationPosted' || 'securityEvent':
           hes.nativeEvent(m);
+        case 'alertEvent':
+          await hes.drainPopups();
       }
     });
   }

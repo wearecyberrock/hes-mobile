@@ -167,6 +167,8 @@ Action types:
 {"type":"unguard","app":"tiktok"}
 {"type":"block_site","site":"reddit.com"}  {"type":"unblock_site","site":"reddit.com"}  (adult sites are always blocked; you cannot lift that)
 {"type":"alarm","hour":6,"minute":30,"days":[1,2,3,4,5],"label":"Gym"}
+{"type":"alert","title":"Drink water","body":"One full glass.","at":"14:00","every":120,"window":"08:00-22:00","style":"card","color":"blue","buttons":[{"label":"DRANK IT","as":"done"},{"label":"10 MIN","as":"snooze","min":10}],"hard":{"wait":5,"hold":2,"type":"I drank water"},"escalate":true,"done":"ack","watch":["tiktok"],"addon":"Water"}  (a POPUP on top of any app at a set time, even with HES closed: "at" HH:MM or "in" minutes, "every" minutes to repeat, "days" [1-7], style banner|card|full, buttons as done|ignore|snooze|open (+"log":{field:value} logs into the linked addon), "hard" makes it hard to dismiss, "done" ack|day|end = what DONE means. Ignored → it comes back sooner, bigger, louder. "watch" apps: opening one while it is not done shows it at once, one level up. Only "title" is required)
+{"type":"alert_cancel","id":"drink-water"}  {"type":"alert_bump","id":"drink-water","why":"no water logged since 9am"}  (bump = the data shows the player is not doing it: show it now, one level harder)
 {"type":"calendar","title":"Study COMP2140","start":"2026-12-06T18:00:00","minutes":90}
 {"type":"open_app","app":"spotify"}  {"type":"close_app","app":"tiktok"}
 {"type":"phone_task","goal":"multi-step job to do on the phone screen"}
@@ -176,7 +178,7 @@ ${ShadowBrain.brief()})
 {"type":"remember","fact":"..."}
 {"type":"addon","name":"Sugar Tracker","domain":"nutrition","description":"...","fields":[{"key":"sugar","label":"Sugar","kind":"number","unit":"g"}],"goal":{"field":"sugar","op":"max","value":25,"per":"day"},"views":[{"kind":"today"},{"kind":"bars","field":"sugar","days":7},{"kind":"list"}],"log_words":["sugar","soda"],"skill":"how to estimate it"}  (see SKILL forge_addon)
 {"type":"track","addon":"Sugar Tracker","values":{"sugar":35},"note":"can of coke"}
-{"type":"read","addon":"Sugar Tracker","days":30}  or  {"type":"read","what":"events|meals|quests|facts|sensors|notifications|security|location","days":7}  (when you need data that is not below: HES sends it back and asks you again; "sensors" = steps, motion, how the phone is held, compass, light, battery, network, sound; "notifications" = recent messages and alerts)
+{"type":"read","addon":"Sugar Tracker","days":30}  or  {"type":"read","what":"events|meals|quests|facts|sensors|notifications|security|location|alerts","days":7}  (when you need data that is not below: HES sends it back and asks you again; "sensors" = steps, motion, how the phone is held, compass, light, battery, network, sound; "notifications" = recent messages and alerts)
 {"type":"send_message","app":"whatsapp|sms|telegram","to":"Mom or +18765551234","text":"On my way"}  (texts someone; HES finds the contact and presses Send)
 {"type":"voice_note","to":"Mom","text":"Running ten minutes late, save me a plate","app":"whatsapp"}  (records it in the player's own Fish voice and sends it as a WhatsApp voice message)
 {"type":"send_media","to":"Dana","app":"whatsapp","photo":true,"caption":"look at this"}  (sends the photo attached to this message; or "url":"https://…" / "path":"…" for another image, video or file)
@@ -273,7 +275,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
     final what = a.str('what');
     if (what == 'tools' || what == 'tool') return _toolRead(a);
     if (const {'web', 'search', 'google', 'news', 'maps', 'youtube_search', 'videos'}.contains(what)) return webRead(a);
-    if (liveRead != null && const {'sensors', 'notifications', 'security', 'location'}.contains(what)) {
+    if (liveRead != null && const {'sensors', 'notifications', 'security', 'location', 'alerts', 'popups', 'reminders'}.contains(what)) {
       try {
         final r = await liveRead!(what, a.integer('days', 1).clamp(1, 30));
         if (r != null) return r;

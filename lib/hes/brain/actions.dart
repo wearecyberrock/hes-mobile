@@ -42,6 +42,9 @@ class BrainAction {
     'brief', // {}  the morning brief chat object
     'stats', // {platform?, followers?, views?}  record or read follower / view numbers
     'costs', // {}  the cost watcher: bills due or failed
+    'alert', // {title, body?, at|in, every?, window?, days?, style?, color?, buttons?, hard?, escalate?, done?, watch?, addon?}  a popup (engine/alerts.dart)
+    'alert_cancel', // {id}
+    'alert_bump', // {id, why}  the data shows it is not being done: show it now, one level harder
     'sales', // {do: draft|approve|send|list|drop|approvers, handle?, platform?, note?, text?, names?}
     'watch', // {addon?, play?, stop?}  live commentary on an add-on the player is using (voice + chat)
     'addon_act', // {addon?, action:{...}}  act inside an open add-on through its live bridge
@@ -222,8 +225,19 @@ class InstantParser {
         var day = DateTime(t.year, t.month, t.day, time.$1, time.$2);
         if (remind.group(2) == 'tomorrow' || (remind.group(2) == null && !day.isAfter(t))) day = day.add(const Duration(days: 1));
         final title = raw.substring(l.indexOf(remind.group(1)!), l.indexOf(remind.group(1)!) + remind.group(1)!.length);
-        return r('Added "$title" to your calendar as a timed dungeon.', [
+        final pop = l.startsWith('remind me');
+        final hm = '${day.hour.toString().padLeft(2, '0')}:${day.minute.toString().padLeft(2, '0')}';
+        return r('Added "$title" to your calendar as a timed dungeon${pop ? ', and a popup reminds you at $hm' : ''}.', [
           BrainAction('calendar', {'title': title, 'start': day.toIso8601String(), 'minutes': 30}),
+          if (pop)
+            BrainAction('alert', {
+              'title': title,
+              'at': day.toIso8601String(),
+              'buttons': [
+                {'label': 'DONE', 'as': 'done'},
+                {'label': '10 MIN', 'as': 'snooze', 'min': 10},
+              ],
+            }),
         ]);
       }
     }
