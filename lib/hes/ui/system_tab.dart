@@ -46,7 +46,7 @@ class SystemTab extends StatelessWidget {
           child: SysPanel(
             accent: locked ? AssimilisBrand.faint : Hes.sys,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            onTap: locked ? () => Hes.toast('$t unlocks in ${e.daysUntil(f)} days.') : () => Get.to(() => SelfView.wrap(page())),
+            onTap: locked ? () => Hes.toast('$t unlocks in ${e.daysUntil(f)} days.') : () => SelfView.open(page()),
             child: Row(children: [
               Icon(locked ? Icons.lock_outline : i, color: locked ? AssimilisBrand.faint : color, size: 22),
               const SizedBox(width: 12),

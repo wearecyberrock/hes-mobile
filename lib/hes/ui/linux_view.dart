@@ -171,7 +171,7 @@ class _LinuxViewState extends State<LinuxView> {
               ),
             if (has)
               FilledButton(
-                onPressed: () => Get.to(() => SelfView.wrap(LinuxTerminalView(command: BuiltinLinux.loginCommand(e.id), title: 'Sign in: ${e.name}', engine: e.id)))
+                onPressed: () => SelfView.open(LinuxTerminalView(command: BuiltinLinux.loginCommand(e.id), title: 'Sign in: ${e.name}', engine: e.id))
                     ?.then((_) => _refresh()),
                 child: const Text('SIGN IN'),
               ),
@@ -241,7 +241,7 @@ class _LinuxViewState extends State<LinuxView> {
                 OutlinedButton(onPressed: HesNative.openBatterySettings, child: const Text('BATTERY: UNRESTRICTED')),
                 if (_base)
                   OutlinedButton(
-                    onPressed: () => Get.to(() => SelfView.wrap(const LinuxTerminalView(command: 'bash', title: 'Terminal'))),
+                    onPressed: () => SelfView.open(const LinuxTerminalView(command: 'bash', title: 'Terminal')),
                     child: const Text('TERMINAL'),
                   ),
               ]),
