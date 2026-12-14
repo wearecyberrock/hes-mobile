@@ -232,7 +232,8 @@ void main() {
     test('the CLI fails: the normal order answers, and the status says why', () async {
       termux.fail = PlatformException(code: 'TERMUX_PERMISSION');
       final r = await HesBrain.instance.think('how am I doing', e);
-      expect(r.reply, 'from assimilis');
+      expect(r.reply, startsWith('from assimilis'));
+      expect(r.reply, contains('Agent CLIs'), reason: 'the reply says why the CLI did not answer, with the fix');
       expect(asked, [BrainSource.assimilis]);
     });
 
@@ -241,7 +242,8 @@ void main() {
       termux.delay = const Duration(milliseconds: 400);
       termux.answer = (c, s) => '{"reply":"late","actions":[]}';
       final r = await HesBrain.instance.think('quick question', e);
-      expect(r.reply, 'from assimilis');
+      expect(r.reply, startsWith('from assimilis'));
+      expect(r.reply, contains('My Assimilis answered instead'), reason: 'a fallback away from the chosen CLI is never silent');
       expect(HesBrain.instance.thinkingWith.value, isEmpty);
       await Future<void>.delayed(const Duration(milliseconds: 450)); // let the slow run finish
     });

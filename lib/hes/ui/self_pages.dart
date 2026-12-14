@@ -59,8 +59,7 @@ class SelfPages {
   static String open(String name) {
     final k = keyFor(name);
     if (k == null) return 'HES has no screen called "$name". Screens: ${pages.values.map((p) => p.$1).join(', ')}.';
-    final page = pages[k]!.$2;
-    Get.to(() => SelfView.wrap(page()));
+    SelfView.open(pages[k]!.$2());
     return 'Opened ${pages[k]!.$1}.';
   }
 }
@@ -95,6 +94,10 @@ class SelfView {
 
   /// [page] as pushed from System: protected pages hide HES from the navigator while they are open.
   static Widget wrap(Widget page) => protectedPages.contains(page.runtimeType) ? _Protected(page) : page;
+
+  /// Opens [page] (wrapped). Its route is named after the page itself: GetX would otherwise name every wrapped page
+  /// "/Widget" and refuse to open one from another as a "duplicate" (the bug that made TERMINAL and SIGN IN do nothing).
+  static Future<T?>? open<T>(Widget page) => Get.to<T>(() => wrap(page), routeName: '/${page.runtimeType}');
 }
 
 class _Protected extends StatefulWidget {

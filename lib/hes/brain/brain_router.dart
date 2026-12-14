@@ -450,6 +450,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
       if (playbooks.isNotEmpty) debugPrint('[HES brain] skills: ${playbooks.map((k) => k.name).join(', ')}');
       for (final src in order) {
         if (!await available(src)) {
+          if (src == BrainSource.cli) errors.add('${brainClis[await cli] ?? 'Agent CLI'}: not set up (System → Built-in Linux)');
           if (src == BrainSource.local && (chosen == BrainSource.local || errors.isNotEmpty)) errors.add('${src.label}: ${await _localMissing()}');
           continue;
         }
@@ -475,6 +476,10 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
             final again = await _ask(src, sys, '$input\n\nDATA YOU ASKED FOR:\n$data\n\n$more', history, imagePath);
             last = BrainResult.parse(again, src.name, (s) => jsonDecode(s) as Map<String, dynamic>);
             result = followUp(result, last);
+          }
+          // The owner chose an Agent CLI but another brain answered: say so, with the reason, so it is never silent.
+          if (chosen == BrainSource.cli && src != BrainSource.cli && errors.isNotEmpty) {
+            result = BrainResult('${result.reply}\n\n⚠ ${errors.first}. ${src.label} answered instead.', result.actions, result.source, cards: result.cards);
           }
           return result;
         } catch (err) {
