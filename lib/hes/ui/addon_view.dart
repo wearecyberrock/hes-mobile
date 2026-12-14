@@ -762,6 +762,11 @@ class AddonScreen extends StatefulWidget {
       'function hesCamera(cb){__hesAsk({cap:"camera"},cb)}'
       'function hesPickFile(cb,a){__hesAsk({cap:"file",accept:String(a||"")},cb)}'
       'function hesPermissions(cb){__hesAsk({perms:1},cb)}'
+      // Popups (the "alerts" permission): shown at set times on top of any app, even when this screen is closed.
+      'function hesAlert(s,cb){__hesAsk({cap:"alert",spec:s||{}},cb)}'
+      'function hesAlertCancel(id,cb){__hesAsk({cap:"alert_cancel",alert:String(id||"")},cb)}'
+      'function hesAlertBump(id,why,cb){__hesAsk({cap:"alert_bump",alert:String(id||""),why:String(why||"")},cb)}'
+      'function hesAlerts(cb){__hesAsk({cap:"alerts"},cb)}'
       // The live bridge: what the agent sees and how it acts. Taps are reported for every add-on, old ones too.
       'function hesState(s){__hesPost({live:1,state:s||{}})}'
       'function hesEvent(t,d){__hesPost({live:1,event:String(t||"event"),data:d===undefined?null:d})}'

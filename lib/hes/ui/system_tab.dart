@@ -25,6 +25,7 @@ import 'hes_ui.dart';
 import 'launcher_view.dart';
 import 'onboarding_view.dart';
 import 'phone_views.dart';
+import 'popups_view.dart';
 import 'upgrades_view.dart';
 import 'linux_view.dart';
 import 'self_pages.dart';
@@ -82,6 +83,7 @@ class SystemTab extends StatelessWidget {
         tile(Icons.sensors, 'Senses', 'Steps, motion, compass, light, battery, signal, location', () => const SensesView(), color: Hes.green),
         tile(Icons.bolt, 'Auto mode', AutoMode(hes.state.ext).killed ? 'KILL SWITCH ON · everything asks first' : '${AutoMode.kinds.where(AutoMode(hes.state.ext).isOn).length} of ${AutoMode.kinds.length} on · send, comment, like, post, tools · action log', () => const AutoModeView(),
             color: AutoMode(hes.state.ext).killed ? Hes.red : Hes.gold),
+        tile(Icons.notifications_active_outlined, 'Popups', 'Reminders and alerts over any app · harder to dismiss each time you ignore them', () => const PopupsView(), color: Hes.gold),
         tile(Icons.terminal, 'Built-in Linux', 'Claude Code & Antigravity inside HES · no Termux · sign in, pick the Core\'s brain', () => const LinuxView(), color: Hes.purple),
         tile(Icons.hub_outlined, 'Connected apps', 'Gmail, Calendar, Docs, Drive, Sheets, YouTube… through Composio', () => const ConnectorsView()),
         tile(Icons.mark_chat_unread_outlined, 'Messages & auto-reply', 'Notification feed · HES answers WhatsApp for you', () => const AutoReplyView()),

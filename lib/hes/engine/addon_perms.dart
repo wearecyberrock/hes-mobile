@@ -19,6 +19,7 @@ class AddonPerms {
     'youtube': 'YouTube search results, and opening a video in YouTube',
     'camera': 'a photo from the camera (you press the shutter each time)',
     'files': 'a file you pick (you choose it each time)',
+    'alerts': 'popups on top of any app at times it sets, even with HES closed (you can remove them in System → Popups)',
   };
 
   /// Short names for the settings screen.
@@ -29,6 +30,7 @@ class AddonPerms {
     'youtube': 'YouTube',
     'camera': 'Camera',
     'files': 'Files',
+    'alerts': 'Popups',
   };
 
   /// Per add-on: at most this many uses a minute and a day.
@@ -39,6 +41,7 @@ class AddonPerms {
     'youtube': (perMinute: 4, perDay: 40),
     'camera': (perMinute: 4, perDay: 40),
     'files': (perMinute: 4, perDay: 40),
+    'alerts': (perMinute: 10, perDay: 100),
   };
 
   /// The bridge functions that need each capability (an add-on that calls one needs it, declared or not).
@@ -49,11 +52,12 @@ class AddonPerms {
     'youtube': ['hesYoutube(', 'hesOpenYoutube('],
     'camera': ['hesCamera('],
     'files': ['hesPickFile('],
+    'alerts': ['hesAlert(', 'hesAlertCancel(', 'hesAlertBump(', 'hesAlerts('],
   };
 
   static String? norm(Object? p) {
     final t = '${p ?? ''}'.trim().toLowerCase().replaceAll(RegExp(r'[\s-]+'), '_');
-    const alias = {'gps': 'location', 'maps': 'map_tiles', 'map': 'map_tiles', 'tiles': 'map_tiles', 'osm': 'map_tiles', 'images': 'web_images', 'image': 'web_images', 'photos_web': 'web_images', 'videos': 'youtube', 'video': 'youtube', 'photo': 'camera', 'file': 'files'};
+    const alias = {'gps': 'location', 'maps': 'map_tiles', 'map': 'map_tiles', 'tiles': 'map_tiles', 'osm': 'map_tiles', 'images': 'web_images', 'image': 'web_images', 'photos_web': 'web_images', 'videos': 'youtube', 'video': 'youtube', 'photo': 'camera', 'file': 'files', 'alert': 'alerts', 'popups': 'alerts', 'popup': 'alerts', 'reminders': 'alerts', 'notifications': 'alerts'};
     final k = alias[t] ?? t;
     return all.containsKey(k) ? k : null;
   }

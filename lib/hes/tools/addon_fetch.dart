@@ -188,6 +188,9 @@ class AddonIo {
   /// Asks the owner to approve [perm] for the add-on named [name]. True = allow, false = deny, null = not now.
   final Future<bool?> Function(String name, String perm) consent;
 
+  /// Popups for an add-on: [cap] is alert | alert_cancel | alert_bump | alerts (HesController does the work).
+  final Future<Map<String, dynamic>> Function(Map<String, dynamic> addon, String cap, Map<String, dynamic> m)? popup;
+
   const AddonIo({
     required this.location,
     required this.tile,
@@ -197,6 +200,7 @@ class AddonIo {
     required this.camera,
     required this.pickFile,
     required this.consent,
+    this.popup,
   });
 }
 
@@ -222,6 +226,10 @@ class AddonCapabilities {
     'camera': 'camera',
     'file': 'files',
     'files': 'files',
+    'alert': 'alerts',
+    'alert_cancel': 'alerts',
+    'alert_bump': 'alerts',
+    'alerts': 'alerts',
   };
 
   /// Makes sure the owner decided on [perm]; asks once when they have not. Returns null when it may go on.
@@ -256,6 +264,8 @@ class AddonCapabilities {
       'image' || 'web_images' || 'youtube_open' => '${m['url'] ?? ''}',
       'youtube' => '${m['q'] ?? ''}',
       'file' || 'files' => '${m['accept'] ?? 'any'}',
+      'alert' => '${(m['spec'] is Map ? (m['spec'] as Map)['title'] : null) ?? ''}',
+      'alert_cancel' || 'alert_bump' => '${m['alert'] ?? ''}',
       _ => cap,
     };
     // Cheap checks first, so a bad request never bothers the owner.
@@ -281,7 +291,7 @@ class AddonCapabilities {
       return {'error': refused};
     }
     try {
-      final out = await _run(cap, m, what, p);
+      final out = perm == 'alerts' ? await _popup(addon, cap, m) : await _run(cap, m, what, p);
       final bytes = (out['bytes'] as num?)?.toInt() ?? 0;
       gate.log(addon, p, what, ok: true, result: '${out['cached'] == true ? 'from the cache' : 'ok'}', bytes: bytes);
       changed();
@@ -292,6 +302,12 @@ class AddonCapabilities {
       changed();
       return {'error': msg};
     }
+  }
+
+  Future<Map<String, dynamic>> _popup(Map<String, dynamic> addon, String cap, Map<String, dynamic> m) async {
+    final p = io.popup;
+    if (p == null) throw Exception('popups are not available here');
+    return p(addon, cap, m);
   }
 
   Future<Map<String, dynamic>> _run(String cap, Map<String, dynamic> m, String what, String perm) async {

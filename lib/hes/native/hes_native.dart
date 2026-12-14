@@ -25,6 +25,31 @@ class HesNative {
     _ch.setMethodCallHandler((c) async => onCall(c.method));
   }
 
+  // ── Popups (HesAlerts.kt) ──
+  /// Adds or replaces a popup ([spec] from `AlertSpec.clean`). Returns its next time in ms (0 = waits for a watched
+  /// app), or throws with Android's reason.
+  static Future<int> alertSet(Map<String, dynamic> spec) async {
+    if (defaultTargetPlatform != TargetPlatform.android || kIsWeb) throw Exception('popups need the Android app');
+    try {
+      return ((await _ch.invokeMethod<num>('alertSet', {'spec': jsonEncode(spec)})) ?? 0).toInt();
+    } on MissingPluginException {
+      throw Exception('popups need the Android app');
+    } on PlatformException catch (e) {
+      throw Exception(e.message ?? e.code);
+    }
+  }
+
+  static Future<void> alertCancel(String id) => _call('alertCancel', {'id': id});
+  static Future<String?> alertList() => _call<String>('alertList');
+  static Future<bool> alertBump(String id, String why) async => await _call<bool>('alertBump', {'id': id, 'why': why}) ?? false;
+  static Future<void> alertShowNow(String id, {String why = ''}) => _call('alertShowNow', {'id': id, 'why': why});
+  static Future<void> alertReset(String id) => _call('alertReset', {'id': id});
+  static Future<void> alertRespond(String id, {required String button, required String as, int min = 10}) =>
+      _call('alertRespond', {'id': id, 'button': button, 'as': as, 'min': min});
+  static Future<String?> alertDrain() => _call<String>('alertDrain');
+  static Future<String?> alertShowing() => _call<String>('alertShowing');
+  static Future<bool> alertOverlayOn() async => await _call<bool>('alertOverlayOn') ?? false;
+
   // ── Guard ──
   /// Pushes the Focus Shield rules + whether today's dailies are cleared to the native guard.
   static Future<void> pushGuard(

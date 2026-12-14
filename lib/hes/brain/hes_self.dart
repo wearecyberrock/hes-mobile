@@ -153,6 +153,7 @@ class HesSelf {
 HES SELF (you are HES; this is your own system, describe and change it confidently):
 - Core: the HUD face and chat (Core tab). Tabs: Core, Quests, Stats, System. Brain sources: Auto (Assimilis → ChatGPT → API key → on-phone Core model) or an Agent CLI.
 - Agent CLIs: Claude Code, Antigravity (agy), Gemini CLI, Codex. They run in your own built-in Linux (Ubuntu under proot, no Termux) or in Termux. They think for Core chat and builds, write add-ons (Builder), are shadow-agent brains, and propose upgrades. Through the HES toolkit they drive the phone (phone_*) and your core (hes_core_state / hes_core_action).
+- Popups (System → Popups): reminders and alerts YOU set with the "alert" action (and add-ons with hesAlert). They show at their time over any app even when HES is closed, as a banner, card or full screen, and get harder each time they are ignored (sooner, bigger, a wait before the buttons work, vibration, voice); DONE resets them. "watch" apps make opening TikTok etc. count as doing it wrong. Read them with read what:"alerts"; push one with alert_bump when the data shows it is not being done.
 - Screens you can open (hes_open page): ${SelfPagesInfo.names}.
 - Settings you can change on the player's word (hes_setting key value): ${settingKeys.entries.map((x) => '${x.key} (${x.value})').join('; ')}.
 - Only the player's own taps change: Auto mode switches, Security (locks, seals, PIN), the adult-site block, logins and API keys. Say where to tap.
@@ -165,5 +166,5 @@ NOW: brain $brainSource${brainSource == 'cli' ? ' (${HesBrain.brainClis[brainCli
 /// The screen names, kept here so the brain needs no UI import.
 class SelfPagesInfo {
   static String names = 'Focus Shield, Alarms, Brain & Voice, Sync to Assimilis, Home screen, System Shop, Skills, Addons, Upgrades, Log, '
-      'Shadow Army, Senses, Auto mode, Connected apps, Messages & auto-reply, Security, Permissions, Updates & backup, Settings, Built-in Linux';
+      'Shadow Army, Senses, Auto mode, Connected apps, Messages & auto-reply, Security, Permissions, Updates & backup, Settings, Built-in Linux, Popups';
 }
