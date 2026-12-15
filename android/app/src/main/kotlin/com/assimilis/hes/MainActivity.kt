@@ -43,6 +43,7 @@ class MainActivity : FlutterActivity() {
         AgentChannel.registerEvents(flutterEngine, this)
         HesChannel.launchedAsHome = HesChannel.isHomeIntent(intent)
         takeAlarmExtras(intent)
+        takeSharedExtras(intent)
         HesChannel.register(flutterEngine, this)
         importChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, importChannelName)
         importChannel?.setMethodCallHandler { call, result ->
@@ -742,6 +743,9 @@ class MainActivity : FlutterActivity() {
             if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
             HesChannel.channel?.invokeMethod("alarmRinging", null)
         }
+        if (takeSharedExtras(intent)) {
+            HesChannel.channel?.invokeMethod("sharedInput", null)
+        }
         if (HesChannel.isHomeIntent(intent)) {
             HesChannel.launchedAsHome = true
             HesChannel.channel?.invokeMethod("homePressed", null)
@@ -752,6 +756,30 @@ class MainActivity : FlutterActivity() {
         val id = i?.getStringExtra(HesAlarms.EXTRA_ID) ?: return false
         HesAlarms.setRinging(applicationContext, id, i.getLongExtra(HesAlarms.EXTRA_AT, System.currentTimeMillis()))
         i.removeExtra(HesAlarms.EXTRA_ID)
+        return true
+    }
+
+    @Suppress("DEPRECATION")
+    private fun takeSharedExtras(i: Intent?): Boolean {
+        if (i == null || i.action != Intent.ACTION_SEND) return false
+        val type = i.type ?: ""
+        val text = i.getStringExtra(Intent.EXTRA_TEXT)
+        val uri: Uri? = if (Build.VERSION.SDK_INT >= 33) {
+            i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            i.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+        var path: String? = null
+        if (uri != null) {
+            path = HesChannel.copyUriToCache(applicationContext, uri, type)
+        }
+        if (path == null && text.isNullOrBlank()) return false
+        HesChannel.pendingShared = mapOf(
+            "path" to path,
+            "text" to text,
+            "mime" to type,
+        )
+        i.action = Intent.ACTION_MAIN
         return true
     }
 

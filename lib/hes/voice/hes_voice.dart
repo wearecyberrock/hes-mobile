@@ -30,10 +30,18 @@ class HesVoice {
   static String api = 'https://api.fish.audio';
 
   final speaking = false.obs;
+  final queued = 0.obs;
   /// Why Fish Audio did not speak last time (empty when it did). Shown under the voice settings.
   final fishError = ''.obs;
-  late final _player = AudioPlayer();
+  AudioPlayer? _player;
   final _cache = <String, Uint8List>{};
+  final _queue = <_SpeechItem>[];
+  bool _draining = false;
+  int _generation = 0;
+
+  /// For tests: replaces actual audio synthesis/playback while exercising the FIFO queue.
+  @visibleForTesting
+  static Future<void> Function(String text)? speakerOverride;
 
   Future<({String key, String reference, String model})> fishConfig() async => (
         key: await _secure.read(key: 'hes_fish_key') ?? '',
@@ -61,40 +69,99 @@ class HesVoice {
     if (model != null && model.trim().isNotEmpty) await _secure.write(key: 'hes_fish_model', value: model.trim());
   }
 
+  /// Clears every queued line and stops the voice speaking right now.
   Future<void> stop() async {
+    _generation++;
+    for (final item in _queue) {
+      if (!item.done.isCompleted) item.done.complete();
+    }
+    _queue.clear();
+    queued.value = 0;
     try {
-      await _player.stop();
+      await _player?.stop();
     } catch (_) {}
-    await JarvisVoice.instance.stop();
+    if (speakerOverride == null) {
+      try {
+        await JarvisVoice.instance.stop();
+      } catch (_) {}
+    }
     speaking.value = false;
   }
 
-  Future<void> say(String text) async {
+  /// Speaks [text] in FIFO order so a new output never cuts off the previous one.
+  /// Pass [interrupt] true to stop the current line immediately (e.g. user barge-in), or [urgent] true to speak next.
+  Future<void> say(String text, {bool interrupt = false, bool urgent = false}) async {
     final clean = text.replaceAll(RegExp(r'[\[\]*_#>`|]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
     if (clean.isEmpty) return;
-    speaking.value = true;
+    if (interrupt) await stop();
+    final item = _SpeechItem(clean);
+    if (urgent) {
+      _queue.insert(0, item);
+    } else {
+      // Cap backlog at 12 items so rapid background bursts never stall for minutes.
+      if (_queue.length >= 12) {
+        final dropped = _queue.removeAt(0);
+        if (!dropped.done.isCompleted) dropped.done.complete();
+      }
+      _queue.add(item);
+    }
+    queued.value = _queue.length;
+    unawaited(_drain());
+    return item.done.future;
+  }
+
+  Future<void> _drain() async {
+    if (_draining) return;
+    _draining = true;
+    final gen = _generation;
     try {
-      final fish = await fishConfig();
-      if (fish.key.isNotEmpty) {
-        Uint8List? bytes;
+      while (_queue.isNotEmpty && gen == _generation) {
+        final item = _queue.removeAt(0);
+        queued.value = _queue.length;
+        speaking.value = true;
         try {
-          bytes = _cache[clean] ?? await fishSpeech(clean, fish.key, fish.reference, fish.model);
-          fishError.value = '';
+          await _speakOnce(item.text, gen);
         } catch (e) {
-          fishError.value = '$e'.replaceFirst('Exception: ', '');
-          debugPrint('[HES voice] Fish Audio failed, using the backup voice: $e');
-        }
-        if (bytes != null) {
-          if (_cache.length > 60) _cache.remove(_cache.keys.first);
-          _cache[clean] = bytes;
-          await _play(bytes);
-          return;
+          debugPrint('[HES voice] speak error: $e');
+        } finally {
+          if (!item.done.isCompleted) item.done.complete();
         }
       }
-      await JarvisVoice.instance.speak(clean);
     } finally {
+      _draining = false;
       speaking.value = false;
+      queued.value = _queue.length;
     }
+  }
+
+  Future<void> _speakOnce(String clean, int gen) async {
+    if (gen != _generation) return;
+    final override = speakerOverride;
+    if (override != null) {
+      await override(clean);
+      return;
+    }
+    final fish = await fishConfig();
+    if (gen != _generation) return;
+    if (fish.key.isNotEmpty) {
+      Uint8List? bytes;
+      try {
+        bytes = _cache[clean] ?? await fishSpeech(clean, fish.key, fish.reference, fish.model);
+        fishError.value = '';
+      } catch (e) {
+        fishError.value = '$e'.replaceFirst('Exception: ', '');
+        debugPrint('[HES voice] Fish Audio failed, using the backup voice: $e');
+      }
+      if (gen != _generation) return;
+      if (bytes != null) {
+        if (_cache.length > 60) _cache.remove(_cache.keys.first);
+        _cache[clean] = bytes;
+        await _play(bytes);
+        return;
+      }
+    }
+    if (gen != _generation) return;
+    await JarvisVoice.instance.speak(clean);
   }
 
   /// MP3 of [text] in the Fish voice [reference]. Throws a message that says what to fix.
@@ -186,13 +253,20 @@ class HesVoice {
   }
 
   Future<void> _play(Uint8List bytes) async {
+    final player = _player ??= AudioPlayer();
     final done = Completer<void>();
     late StreamSubscription sub;
-    sub = _player.onPlayerComplete.listen((_) {
+    sub = player.onPlayerComplete.listen((_) {
       if (!done.isCompleted) done.complete();
       sub.cancel();
     });
-    await _player.play(BytesSource(bytes, mimeType: 'audio/mpeg'));
+    await player.play(BytesSource(bytes, mimeType: 'audio/mpeg'));
     await done.future.timeout(const Duration(minutes: 2), onTimeout: () {});
   }
+}
+
+class _SpeechItem {
+  final String text;
+  final Completer<void> done = Completer<void>();
+  _SpeechItem(this.text);
 }

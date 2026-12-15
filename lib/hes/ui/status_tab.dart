@@ -6,6 +6,7 @@ import '../engine/models.dart';
 import '../engine/progression.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
+import '../signals/live_telemetry.dart';
 import 'hes_ui.dart';
 
 /// STATUS: who you are in the System. Level, rank, the six stats, today's fuel and screen time.
@@ -136,6 +137,8 @@ class StatusTab extends StatelessWidget {
             Text('Tell the Core what you ate, or scan your plate with the camera.', style: AssimilisBrand.label(10, color: AssimilisBrand.faint)),
           ]),
         ),
+        const SysHeader('Live telemetry & wearables'),
+        const _LiveTelemetryPanel(),
         const SysHeader('Screen time today'),
         const _ScreenTime(),
       ]);
@@ -236,6 +239,87 @@ class _ScreenTimeState extends State<_ScreenTime> {
           ),
       ]),
     );
+  }
+}
+
+class _LiveTelemetryPanel extends StatefulWidget {
+  const _LiveTelemetryPanel();
+  @override
+  State<_LiveTelemetryPanel> createState() => _LiveTelemetryPanelState();
+}
+
+class _LiveTelemetryPanelState extends State<_LiveTelemetryPanel> {
+  @override
+  void initState() {
+    super.initState();
+    LiveTelemetry.instance.acquire();
+  }
+
+  @override
+  void dispose() {
+    LiveTelemetry.instance.release();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = LiveTelemetry.instance;
+    return Obx(() {
+      final steps = t.steps.value;
+      final goal = t.stepGoal.value;
+      final hr = t.heartRate.value;
+      final act = t.activity.value;
+      final bat = t.battery.value;
+      final chg = t.charging.value;
+      final watches = t.wearables;
+      final actColor = act == 'running' ? Hes.red : (act == 'walking' ? Hes.green : Hes.sys);
+      return SysPanel(
+        accent: actColor,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(act == 'running' ? Icons.directions_run : (act == 'walking' ? Icons.directions_walk : Icons.sensors), size: 15, color: actColor),
+            const SizedBox(width: 6),
+            Text('LIVE · ${act.toUpperCase()}', style: AssimilisBrand.label(10, color: actColor)),
+            const Spacer(),
+            if (hr > 25) ...[
+              const Icon(Icons.favorite, size: 13, color: Hes.red),
+              const SizedBox(width: 3),
+              Text('${hr.round()} BPM', style: AssimilisBrand.label(10, color: Hes.red)),
+              const SizedBox(width: 10),
+            ],
+            if (bat >= 0)
+              Text('${chg ? '⚡' : ''}$bat%', style: AssimilisBrand.label(10, color: bat <= 20 ? Hes.red : AssimilisBrand.muted)),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: Text('STEPS (LIVE)', style: AssimilisBrand.label(10))),
+            Text('$steps / $goal', style: AssimilisBrand.label(10, color: AssimilisBrand.text)),
+          ]),
+          const SizedBox(height: 4),
+          HudBar(goal <= 0 ? 0 : (steps / goal).clamp(0.0, 1.0), color: Hes.green, height: 6),
+          const SizedBox(height: 8),
+          if (watches.isNotEmpty)
+            Wrap(spacing: 6, runSpacing: 4, children: [
+              for (final w in watches)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Hes.sys.withValues(alpha: 0.5)),
+                    color: Hes.sys.withValues(alpha: 0.08),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.watch, size: 11, color: Hes.sys),
+                    const SizedBox(width: 4),
+                    Text(w, style: AssimilisBrand.label(9, color: Hes.sys)),
+                  ]),
+                ),
+            ])
+          else
+            Text('Walk to watch the bar climb live. Pair a Galaxy Watch / Wear OS / BLE HRM for live heart rate.',
+                style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
+        ]),
+      );
+    });
   }
 }
 

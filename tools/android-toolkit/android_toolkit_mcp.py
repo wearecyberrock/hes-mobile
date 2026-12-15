@@ -51,6 +51,14 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "hes_core_action", "description": "Run ONE HES core action, exactly the JSON HES's own brain answers in, e.g. {\"type\":\"quest\",\"title\":\"Walk 8k steps\",\"stat\":\"vit\",\"target\":8000,\"unit\":\"steps\"}, {\"type\":\"log\",\"summary\":\"Read 20 pages\",\"stat\":\"int\"}, {\"type\":\"remember\",\"fact\":\"...\"}, {\"type\":\"alarm\",...}, {\"type\":\"build\",\"name\":\"...\",\"brief\":\"...\"}. HES checks it like any brain action; anything outward (messages, posts, payments) still needs the owner's AUTO MODE allowance.",
      "inputSchema": {"type": "object", "properties": {"action": {"type": "object", "description": "One HES action: {\"type\": ..., ...fields}"}}, "required": ["action"]}},
+    {"name": "artemis_ocr_screen", "description": "Capture the phone's live screen and run offline ML Kit OCR, returning full text and pixel bounding boxes for Artemis-grade visual fallback navigation.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "hes_memory_query", "description": "Search HES's 3-tier Hermes/ICM memory (facts, episodes, events, screen memory) using BM25 ranked recall.",
+     "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["query"]}},
+    {"name": "hes_run_script", "description": "Run a saved HES Automation Script (including Follow-Me recorded macros) by name or id with optional {{variable}} parameters.",
+     "inputSchema": {"type": "object", "properties": {"script": {"type": "string"}, "vars": {"type": "object"}}, "required": ["script"]}},
+    {"name": "hes_show_overlay", "description": "Launch a saved or inline HTML/JS floating overlay / interactive popup-game over apps on the phone.",
+     "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}, "title": {"type": "string"}, "html": {"type": "string"}, "fullscreen": {"type": "boolean"}}}},
 ]
 
 
@@ -268,8 +276,10 @@ def call(name, args):
     if name == "phone_route":
         a, h = adb_alive(), hes_alive()
         return {"ok": True, "result": f"Route now: {route()}. adb: {'connected' if a else 'no device'}. HES toolkit at {hes_url()}: {'up' if h else 'down'}."}
-    if name in ("hes_core_state", "hes_core_action"):  # the HES core lives only on the phone: always the hes route
+    if name in ("hes_core_state", "hes_core_action", "hes_memory_query", "hes_run_script", "hes_show_overlay"):
         return hes_call(name.removeprefix("hes_"), args, timeout=300)
+    if name == "artemis_ocr_screen":
+        return hes_call("ocr_screen", args, timeout=60)
     if name not in ADB:
         return {"ok": False, "error": f"Unknown tool {name}"}
     if route() == "adb":

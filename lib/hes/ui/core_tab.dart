@@ -1,35 +1,45 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../controllers/server_controller.dart';
+import '../../services/download_service.dart';
+import '../../services/inference_service.dart';
 import '../brain/brain_router.dart';
 import '../brain/token_meter.dart';
 import '../hes_controller.dart';
+import '../native/hes_native.dart';
 import '../phone/undo_window.dart';
+import '../sync/hes_api.dart';
+import '../tools/document_reader.dart';
 import '../voice/hes_voice.dart';
 import 'addon_view.dart';
+import 'brain_view.dart';
 import 'core_view.dart';
 import 'cards.dart';
 import 'hes_ui.dart';
 
-/// CORE: talk to the System. Voice, text or a camera scan. It answers, then acts:
-/// logs, quests, shields, alarms, calendar, opening or closing apps, phone tasks, video and web search.
+/// CORE: talk to the System. Voice, text, clipboard image paste, camera scan, PDFs, or live screen OCR.
 class CoreTab extends StatefulWidget {
   const CoreTab({super.key});
   @override
   State<CoreTab> createState() => _CoreTabState();
 }
 
-class _CoreTabState extends State<CoreTab> {
+class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
   final _input = TextEditingController();
   final _scroll = ScrollController();
   final _speech = stt.SpeechToText();
   final listening = false.obs;
+  final _attachedPath = ''.obs;
+  final _attachedLabel = ''.obs;
   bool _speechReady = false;
   late final Worker _chatWorker;
   final _awayFromBottom = false.obs; // shows the jump-to-latest button
@@ -43,6 +53,7 @@ class _CoreTabState extends State<CoreTab> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _seen = hes.chat.length;
     _chatWorker = ever(hes.chat, (_) => _onChat());
     _scroll.addListener(_onScroll);
@@ -51,7 +62,58 @@ class _CoreTabState extends State<CoreTab> {
       _slash.value = t.startsWith('/') && !t.contains(' ') ? t.substring(1).toLowerCase() : '';
     });
     _loadSkills();
+    _checkShared();
     WidgetsBinding.instance.addPostFrameCallback((_) => _toBottom(jump: true));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkShared();
+  }
+
+  Future<void> _checkShared() async {
+    final shared = await HesNative.takeSharedInput();
+    if (shared == null || !mounted) return;
+    final path = '${shared['path'] ?? ''}'.trim();
+    final text = '${shared['text'] ?? ''}'.trim();
+    if (path.isNotEmpty) {
+      _stageFile(path, label: path.split(Platform.pathSeparator).last);
+    }
+    if (text.isNotEmpty) {
+      _input.text = _input.text.isEmpty ? text : '${_input.text}\n$text';
+    }
+    Hes.toast('Attached shared content to Core chat.');
+  }
+
+  void _stageFile(String path, {String? label}) {
+    _attachedPath.value = path;
+    _attachedLabel.value = label ?? path.split(Platform.pathSeparator).last;
+  }
+
+  void _clearAttachment() {
+    _attachedPath.value = '';
+    _attachedLabel.value = '';
+  }
+
+  Future<void> _onContentInserted(KeyboardInsertedContent content) async {
+    final bytes = content.data;
+    if (bytes == null || bytes.isEmpty) return;
+    try {
+      final dir = Directory('${(await getTemporaryDirectory()).path}/hes_clip')..createSync(recursive: true);
+      final ext = content.mimeType.contains('png')
+          ? 'png'
+          : content.mimeType.contains('webp')
+              ? 'webp'
+              : content.mimeType.contains('gif')
+                  ? 'gif'
+                  : 'jpg';
+      final file = File('${dir.path}/kbd-${DateTime.now().millisecondsSinceEpoch}.$ext');
+      await file.writeAsBytes(bytes, flush: true);
+      _stageFile(file.path, label: 'Pasted image');
+      Hes.toast('Image pasted from keyboard.');
+    } catch (e) {
+      Hes.toast('Could not paste image: $e');
+    }
   }
 
   Future<void> _loadSkills() async {
@@ -91,6 +153,7 @@ class _CoreTabState extends State<CoreTab> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _chatWorker.dispose();
     _speech.cancel();
     _input.dispose();
@@ -114,11 +177,41 @@ class _CoreTabState extends State<CoreTab> {
 
   void _chats() => Get.bottomSheet(Theme(data: Hes.theme(), child: const _ChatList()), backgroundColor: AssimilisBrand.panel, isScrollControlled: true);
 
+  final _handsFree = false.obs;
+
   Future<void> _send([String? text, String? image, bool voice = false]) async {
-    final t = (text ?? _input.text).trim();
-    if (t.isEmpty && image == null) return;
+    final staged = _attachedPath.value;
+    final attach = image ?? (staged.isNotEmpty ? staged : null);
+    var t = (text ?? _input.text).trim();
+    if (t.isEmpty && attach == null) return;
+    if (t.isEmpty && attach != null) {
+      t = DocumentReader.isImage(attach) ? 'Read and analyze this image. If it is food, log the meal with calories and protein.' : 'Read and summarize this document.';
+    }
     _input.clear();
-    await hes.send(t, imagePath: image, voice: voice);
+    _clearAttachment();
+    await hes.send(t, imagePath: attach, voice: voice);
+    // Hands-Free Walk / Commute mode: wait until the FIFO voice queue finishes, then listen again automatically!
+    if (_handsFree.value && mounted) {
+      while (mounted && _handsFree.value && (HesVoice.instance.speaking.value || HesVoice.instance.queued.value > 0)) {
+        await Future.delayed(const Duration(milliseconds: 250));
+      }
+      if (mounted && _handsFree.value && !listening.value) {
+        await Future.delayed(const Duration(milliseconds: 350));
+        if (mounted && _handsFree.value && !listening.value) await _mic();
+      }
+    }
+  }
+
+  Future<void> _toggleHandsFree() async {
+    _handsFree.value = !_handsFree.value;
+    if (_handsFree.value) {
+      Hes.toast('Hands-Free Voice Loop ON — talk naturally; tap headset again to stop.');
+      if (!listening.value) await _mic();
+    } else {
+      await _speech.stop();
+      listening.value = false;
+      Hes.toast('Hands-Free Voice Loop OFF.');
+    }
   }
 
   Future<void> _mic() async {
@@ -132,6 +225,7 @@ class _CoreTabState extends State<CoreTab> {
       if (s == 'done' || s == 'notListening') listening.value = false;
     }, onError: (_) => listening.value = false);
     if (!_speechReady) {
+      _handsFree.value = false;
       Hes.toast('Speech recognition is not available. Allow the microphone for HES.');
       return;
     }
@@ -148,23 +242,193 @@ class _CoreTabState extends State<CoreTab> {
     );
   }
 
+  Future<void> _pasteClipboardImage() async {
+    final path = await HesNative.clipboardImage();
+    if (path != null && path.isNotEmpty) {
+      _stageFile(path, label: 'Clipboard image');
+      Hes.toast('Image pasted from clipboard.');
+      return;
+    }
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final txt = data?.text?.trim() ?? '';
+    if (txt.isNotEmpty) {
+      _input.text = _input.text.isEmpty ? txt : '${_input.text} $txt';
+      Hes.toast('No image on clipboard — pasted text instead.');
+    } else {
+      Hes.toast('Clipboard has no image or text.');
+    }
+  }
+
   Future<void> _scan() async {
-    final src = await Get.bottomSheet<ImageSource>(
+    final pick = await Get.bottomSheet<String>(
       Theme(
         data: Hes.theme(),
         child: SafeArea(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ListTile(leading: const Icon(Icons.photo_camera), title: const Text('Scan with camera'), subtitle: const Text('Meal, outfit, receipt, page…'), onTap: () => Get.back(result: ImageSource.camera)),
-            ListTile(leading: const Icon(Icons.photo_library), title: const Text('Pick a photo'), onTap: () => Get.back(result: ImageSource.gallery)),
+            ListTile(leading: const Icon(Icons.content_paste_go, color: Hes.sys), title: const Text('Paste image from clipboard'), subtitle: const Text('Screenshots, copied photos, browser images'), onTap: () => Get.back(result: 'clipboard')),
+            ListTile(leading: const Icon(Icons.photo_camera, color: Hes.sysSoft), title: const Text('Scan with camera'), subtitle: const Text('Meal, outfit, receipt, page…'), onTap: () => Get.back(result: 'camera')),
+            ListTile(leading: const Icon(Icons.photo_library, color: Hes.sysSoft), title: const Text('Pick a photo'), onTap: () => Get.back(result: 'gallery')),
+            ListTile(leading: const Icon(Icons.description_outlined, color: Hes.gold), title: const Text('Attach PDF / document'), subtitle: const Text('PDF, Markdown, TXT, CSV, JSON (offline reader)'), onTap: () => Get.back(result: 'doc')),
+            ListTile(leading: const Icon(Icons.document_scanner_outlined, color: Hes.green), title: const Text('Read current screen (offline OCR)'), subtitle: const Text('Captures & reads on-screen text locally'), onTap: () => Get.back(result: 'ocr_screen')),
           ]),
         ),
       ),
       backgroundColor: AssimilisBrand.panel,
     );
-    if (src == null) return;
-    final x = await ImagePicker().pickImage(source: src, maxWidth: 1280, imageQuality: 80);
-    if (x == null) return;
-    await _send(_input.text.isEmpty ? 'Scan this. If it is food, log the meal with calories and protein.' : _input.text, x.path);
+    if (pick == null) return;
+    switch (pick) {
+      case 'clipboard':
+        await _pasteClipboardImage();
+        return;
+      case 'camera':
+      case 'gallery':
+        final x = await ImagePicker().pickImage(source: pick == 'camera' ? ImageSource.camera : ImageSource.gallery, maxWidth: 1440, imageQuality: 85);
+        if (x == null) return;
+        _stageFile(x.path, label: x.name);
+        return;
+      case 'doc':
+        final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf', 'txt', 'md', 'csv', 'json', 'log', 'yaml', 'yml']);
+        final f = r.firstOrNull;
+        if (f?.path == null) return;
+        _stageFile(f!.path!, label: f.name);
+        return;
+      case 'ocr_screen':
+        final ocr = await DocumentReader.readScreen();
+        if (ocr.text.isEmpty) {
+          Hes.toast(ocr.error.isEmpty ? 'No readable text found on screen.' : ocr.error);
+          return;
+        }
+        await _send('Here is what is on my screen right now:\n${ocr.text}');
+        return;
+    }
+  }
+
+  Future<void> _pickModel() async {
+    final brain = HesBrain.instance;
+    final cur = await brain.source;
+    final curCli = await brain.cli;
+    final curAm = await brain.assimilisModel;
+    final curLocal = await brain.coreFilename ?? '';
+    List<String> assimilisModels = const [];
+    if (await HesApi.instance.paired) {
+      try {
+        assimilisModels = await HesApi.instance.linkModels().timeout(const Duration(seconds: 4));
+      } catch (_) {}
+    }
+    List<String> localModels = const [];
+    if (Get.isRegistered<DownloadService>()) {
+      try {
+        localModels = (await Get.find<DownloadService>().getDownloadedModels())
+            .where((f) => RegExp(r'\.(gguf|litertlm)$', caseSensitive: false).hasMatch(f))
+            .toList();
+      } catch (_) {}
+    }
+    final lendingOn = Get.isRegistered<ServerController>() && Get.find<ServerController>().isRunning.value;
+    final lendingUrl = Get.isRegistered<ServerController>() ? (Get.find<ServerController>().localUrl.value ?? '') : '';
+    if (!mounted) return;
+    await Get.bottomSheet(
+      Theme(
+        data: Hes.theme(),
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('[ UNIFIED CORE MODEL PICKER ]', style: AssimilisBrand.label(11, color: Hes.sys)),
+              const SizedBox(height: 6),
+              Text('One brain & model selector for Core chat, subagents, builds, local GGUF/LiteRT models, and lending.', style: AssimilisBrand.body(11)),
+              const SizedBox(height: 10),
+              for (final s in BrainSource.values)
+                ListTile(
+                  dense: true,
+                  leading: Icon(cur == s ? Icons.radio_button_checked : Icons.radio_button_off, color: cur == s ? Hes.sys : AssimilisBrand.faint, size: 18),
+                  title: Text(s.label, style: AssimilisBrand.body(13)),
+                  subtitle: s == BrainSource.cli ? Text('Active CLI: ${HesBrain.brainClis[curCli] ?? curCli}', style: AssimilisBrand.label(9)) : null,
+                  onTap: () async {
+                    await brain.setSource(s);
+                    Get.back();
+                    Hes.toast('Core brain: ${s.label}');
+                  },
+                ),
+              const Divider(),
+              Text('AGENT CLIS (BUILT-IN LINUX / TERMUX)', style: AssimilisBrand.label(9, color: Hes.purple)),
+              const SizedBox(height: 6),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final e in HesBrain.brainClis.entries)
+                  ChoiceChip(
+                    label: Text(e.value, style: AssimilisBrand.label(10)),
+                    selected: cur == BrainSource.cli && curCli == e.key,
+                    onSelected: (_) async {
+                      await brain.setCli(e.key);
+                      await brain.setSource(BrainSource.cli);
+                      Get.back();
+                      Hes.toast('Core brain: ${e.value}');
+                    },
+                  ),
+              ]),
+              if (assimilisModels.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text('PAIRED ASSIMILIS MODELS', style: AssimilisBrand.label(9, color: Hes.gold)),
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final m in assimilisModels.take(16))
+                    ChoiceChip(
+                      label: Text(m, style: AssimilisBrand.label(9)),
+                      selected: cur == BrainSource.assimilis && curAm == m,
+                      onSelected: (_) async {
+                        await brain.setAssimilisModel(m);
+                        await brain.setSource(BrainSource.assimilis);
+                        Get.back();
+                        Hes.toast('Assimilis model: $m');
+                      },
+                    ),
+                ]),
+              ],
+              const SizedBox(height: 12),
+              Text('ON-PHONE LOCAL MODELS & LENDING (3MA ENGINE)', style: AssimilisBrand.label(9, color: Hes.green)),
+              const SizedBox(height: 6),
+              if (localModels.isNotEmpty)
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final f in localModels.take(12))
+                    ChoiceChip(
+                      label: Text(f.replaceAll(RegExp(r'\.(gguf|litertlm)$', caseSensitive: false), ''), style: AssimilisBrand.label(9)),
+                      selected: cur == BrainSource.local && curLocal == f,
+                      onSelected: (_) async {
+                        await brain.setCoreFilename(f);
+                        await brain.setSource(BrainSource.local);
+                        if (Get.isRegistered<InferenceService>() && Get.isRegistered<DownloadService>()) {
+                          final p = await Get.find<DownloadService>().modelPath(f);
+                          Get.find<InferenceService>().loadModel(p, modelName: f);
+                        }
+                        Get.back();
+                        Hes.toast('Local Core model: $f');
+                      },
+                    ),
+                ])
+              else
+                Text('No local GGUF/LiteRT models downloaded yet. Download one offline in Brain & Model Hub.', style: AssimilisBrand.label(9)),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(
+                  child: Text(
+                    lendingOn ? 'Lending ON · $lendingUrl' : 'Lending OFF — share this phone\'s local model over Wi-Fi/Tailscale.',
+                    style: AssimilisBrand.label(9, color: lendingOn ? Hes.green : AssimilisBrand.muted),
+                  ),
+                ),
+                OutlinedButton(
+                  onPressed: () {
+                    Get.back();
+                    Get.to(() => const BrainView());
+                  },
+                  child: Text(lendingOn ? 'MANAGE LENDING' : 'DOWNLOAD / LEND'),
+                ),
+              ]),
+            ]),
+          ),
+        ),
+      ),
+      backgroundColor: AssimilisBrand.panel,
+      isScrollControlled: true,
+    );
   }
 
   Widget _header() => Padding(
@@ -182,10 +446,29 @@ class _CoreTabState extends State<CoreTab> {
             }),
           ),
           Obx(() {
+            HesBrain.instance.activeSource.value;
+            HesBrain.instance.activeCli.value;
+            HesBrain.instance.activeAssimilisModel.value;
+            return InkWell(
+              onTap: _pickModel,
+              borderRadius: BorderRadius.circular(4),
+              child: Container(
+                margin: const EdgeInsets.only(right: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Hes.sys.withValues(alpha: 0.12),
+                  border: Border.all(color: Hes.sys.withValues(alpha: 0.45)),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text('⚡ ${HesBrain.instance.shortModelLabel}', style: AssimilisBrand.label(8, color: Hes.sys)),
+              ),
+            );
+          }),
+          Obx(() {
             final tm = TokenMeter.instance;
             return Tooltip(
               message: 'AI tokens (estimated): this chat · today',
-              child: Text('◇ ${TokenMeter.short(tm.session.value)} · ${TokenMeter.short(tm.today.value)}', style: AssimilisBrand.label(9)),
+              child: Text('◇ ${TokenMeter.short(tm.session.value)}', style: AssimilisBrand.label(9)),
             );
           }),
           Obx(() => hes.building.isEmpty
@@ -300,12 +583,48 @@ class _CoreTabState extends State<CoreTab> {
       Obx(() => hes.syncStatus.value.isEmpty || !hes.busy.value
           ? const SizedBox.shrink()
           : Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Text(hes.syncStatus.value, style: AssimilisBrand.label(9), maxLines: 1, overflow: TextOverflow.ellipsis))),
+      Obx(() {
+        final p = _attachedPath.value;
+        if (p.isEmpty) return const SizedBox.shrink();
+        final isImg = DocumentReader.isImage(p) && File(p).existsSync();
+        return Container(
+          margin: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            color: AssimilisBrand.panel,
+            border: Border.all(color: Hes.sys.withValues(alpha: 0.6)),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Row(children: [
+            if (isImg)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: Image.file(File(p), width: 42, height: 42, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Icon(Icons.image, color: Hes.sys)),
+              )
+            else
+              const Icon(Icons.description_outlined, color: Hes.gold, size: 26),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_attachedLabel.value.isEmpty ? 'ATTACHMENT' : _attachedLabel.value, maxLines: 1, overflow: TextOverflow.ellipsis, style: AssimilisBrand.label(10, color: AssimilisBrand.text)),
+                Text(isImg ? 'Image ready (vision + offline OCR)' : 'Document ready (offline reader)', style: AssimilisBrand.label(8, color: Hes.sysSoft)),
+              ]),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close, size: 16, color: Hes.red),
+              tooltip: 'Remove attachment',
+              onPressed: _clearAttachment,
+            ),
+          ]),
+        );
+      }),
       SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+          padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
           child: Row(children: [
-            IconButton(onPressed: _scan, icon: const Icon(Icons.center_focus_strong, color: Hes.sysSoft), tooltip: 'Scan'),
+            IconButton(onPressed: _scan, icon: const Icon(Icons.add_photo_alternate_outlined, color: Hes.sysSoft), tooltip: 'Attach photo, clipboard, PDF or screen OCR'),
+            IconButton(onPressed: _pasteClipboardImage, icon: const Icon(Icons.content_paste_go, size: 20, color: Hes.sysSoft), tooltip: 'Paste image from clipboard'),
             Expanded(
               child: TextField(
                 controller: _input,
@@ -313,9 +632,18 @@ class _CoreTabState extends State<CoreTab> {
                 maxLines: 4,
                 textInputAction: TextInputAction.send,
                 onSubmitted: (_) => _send(),
-                decoration: const InputDecoration(hintText: 'Speak to the System… ( / for commands )', isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
+                contentInsertionConfiguration: ContentInsertionConfiguration(
+                  allowedMimeTypes: const ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
+                  onContentInserted: _onContentInserted,
+                ),
+                decoration: const InputDecoration(hintText: 'Speak, paste image, or /command…', isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
               ),
             ),
+            Obx(() => IconButton(
+                  onPressed: _toggleHandsFree,
+                  tooltip: _handsFree.value ? 'Stop Hands-Free Voice Loop' : 'Hands-Free Walk / Commute Voice Loop',
+                  icon: Icon(_handsFree.value ? Icons.headset_mic : Icons.headset_mic_outlined, size: 20, color: _handsFree.value ? Hes.green : Hes.sysSoft),
+                )),
             Obx(() => IconButton(
                   onPressed: _mic,
                   tooltip: 'Talk',

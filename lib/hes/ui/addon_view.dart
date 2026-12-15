@@ -731,7 +731,7 @@ class AddonScreen extends StatefulWidget {
   /// JSON that is safe inside a <script> block: no "</script>" or "<!--" can close it.
   static String safeJson(Object? data) => jsonEncode(data).replaceAll('<', r'\u003c').replaceAll('\u2028', r'\u2028').replaceAll('\u2029', r'\u2029');
 
-  static const _csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src \'none\'; form-action \'none\'">';
+  static const _csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; img-src data: blob:; media-src data: blob:; worker-src blob:; font-src data:; connect-src \'none\'; form-action \'none\'">';
 
   /// The bridge, before any of the addon's own code runs.
   static String _prelude(String json) => '$_csp'

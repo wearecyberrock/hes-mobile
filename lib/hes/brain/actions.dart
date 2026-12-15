@@ -70,6 +70,14 @@ class BrainAction {
     'auto_mode', // {kill: true}  the kill switch; turning auto actions on is only in Settings
     'hes_setting', // {key, value}  HES changes one of its own settings (HesSelf.settingKeys)
     'hes_open', // {page}  HES opens one of its own screens
+    'save_overlay', // {name, description?, mode?, triggerKind?, triggerConfig?, escalation?, actions?, html?, perms?}
+    'show_overlay', // {name? | id?, title?, html?, fullscreen?}
+    'save_script', // {name, description?, variables?, schedule?, steps:[...]}
+    'run_script', // {name? | id?, vars?:{...}}
+    'set_phone_setting', // {setting: silent|ringer|dnd|volume, value}
+    'ocr_screen', // {}  captures & OCRs the live screen offline
+    'subagent', // {role, task, scope?: profile|memory|skills|scripts|overlays|all}  focused ICM subagent on unified Core model
+    'connect_app', // {toolkit}  starts in-app Composio OAuth connection for Gmail, Drive, GitHub, Slack, Notion, etc.
   };
 }
 
@@ -404,6 +412,28 @@ class InstantParser {
       ]);
     }
 
+    // Offline reflex commands (<50ms, zero AI tokens): silent/DND, screen OCR, run saved script.
+    // Must run before generic activity verbs ("read", "run") so "read my screen" triggers OCR instead of logging XP.
+    if (RegExp(r'^(?:put|set|turn)\s+(?:my\s+)?phone\s+(?:on|to)\s+silent$|^silent\s+mode(?:\s+on)?$').hasMatch(l)) {
+      return r('Phone set to silent.', [const BrainAction('set_phone_setting', {'setting': 'silent', 'value': 'on'})]);
+    }
+    if (RegExp(r'^(?:turn\s+off\s+silent|unmute\s+phone|ringer\s+normal)$').hasMatch(l)) {
+      return r('Ringer back to normal.', [const BrainAction('set_phone_setting', {'setting': 'ringer', 'value': 'normal'})]);
+    }
+    final dnd = RegExp(r'^(?:turn\s+)?(on|off)\s+(?:dnd|do not disturb)$|^(?:dnd|do not disturb)\s+(on|off)$').firstMatch(l);
+    if (dnd != null) {
+      final v = (dnd.group(1) ?? dnd.group(2) ?? 'on').toLowerCase();
+      return r('Do Not Disturb $v.', [BrainAction('set_phone_setting', {'setting': 'dnd', 'value': v})]);
+    }
+    if (RegExp(r'^(?:read|ocr|scan)\s+(?:my\s+|the\s+)?screen$').hasMatch(l)) {
+      return r('Reading your screen offline…', [const BrainAction('ocr_screen')]);
+    }
+    final runSc = RegExp(r'^run\s+script\s+(.+)$').firstMatch(l);
+    if (runSc != null) {
+      final name = runSc.group(1)!.trim();
+      return r('Running script "$name"…', [BrainAction('run_script', {'name': name})]);
+    }
+
     // Activity logs: must read as a report of something done, e.g. "did 50 push-ups", "studied 2 hours", "40 pushups".
     final reportVerb = RegExp(r'^(?:i )?(did|done|finished|completed|trained|studied|read|ran|walked|worked out|meditated|slept|journaled|coded|practiced|saved|logged|hit|skincare|showered)\b');
     final numberFirst = RegExp(r'^(\d+(?:\.\d+)?)\s*(push.?ups?|pull.?ups?|squats?|min(?:ute)?s?|hours?|hrs?|km|miles?|pages?|reps?|steps)\b');
@@ -421,6 +451,7 @@ class InstantParser {
         BrainAction('log', {'summary': raw, 'stat': stat.name, 'xp': xp, 'coins': (xp / 2).round(), 'amount': minutes > 0 ? minutes : n}),
       ]);
     }
+
     return null;
   }
 

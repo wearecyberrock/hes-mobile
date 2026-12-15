@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HES Pocket Code IDE</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#070a12;color:#e6f4f1;font-family:system-ui,sans-serif;display:flex;flex-direction:column;height:100vh}
+  header{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#0c1324;border-bottom:1px solid #00e5ff44}
+  .tab{padding:5px 10px;border:1px solid #1e293b;background:#0f172a;color:#94a3b8;border-radius:4px;font-size:11px;font-weight:700}
+  .tab.on{border-color:#00e5ff;color:#00e5ff;background:#00e5ff1a}
+  .run{margin-left:auto;background:#34d399;color:#050810;border:none;padding:6px 12px;border-radius:4px;font-size:11px;font-weight:800}
+  #work{flex:1;display:flex;flex-direction:column;overflow:hidden}
+  textarea{flex:1;width:100%;background:#050810;color:#d1fae5;border:none;padding:10px;font-family:monospace;font-size:12px;line-height:1.4;resize:none;outline:none}
+  iframe{flex:1;width:100%;border:none;background:#000;display:none}
+  #console{height:76px;overflow:auto;background:#090d18;border-top:1px solid #1e293b;padding:6px 8px;font-family:monospace;font-size:10px;color:#fbbf24}
+</style>
+</head>
+<body>
+<header>
+  <button id="t_code" class="tab on" onclick="mode('code')">CODE</button>
+  <button id="t_prev" class="tab" onclick="mode('prev')">PREVIEW</button>
+  <button class="tab" onclick="loadTemplate()">3D TEMPLATE</button>
+  <button class="run" onclick="runCode()">▶ RUN</button>
+</header>
+<div id="work">
+  <textarea id="ed" spellcheck="false"></textarea>
+  <iframe id="pv" sandbox="allow-scripts"></iframe>
+</div>
+<div id="console">[HES POCKET IDE] Write HTML/CSS/JS, 3D Canvas, WebGL or Games and tap ▶ RUN.</div>
+<script>
+const ed=document.getElementById('ed'), pv=document.getElementById('pv'), con=document.getElementById('console');
+const starter=`<!doctype html><html><body style="margin:0;background:#050810;color:#00e5ff;display:grid;place-items:center;height:100vh;font-family:monospace">
+<canvas id="c" width="320" height="320"></canvas>
+`+'<scr'+'ipt>'+`
+const c=document.getElementById('c'),x=c.getContext('2d');let t=0;
+function draw(){requestAnimationFrame(draw);t+=0.03;x.fillStyle='#05081033';x.fillRect(0,0,320,320);
+for(let i=0;i<60;i++){const a=i*0.3+t,r=40+Math.sin(t+i*0.2)*85;x.fillStyle='hsl('+(180+i*2)+',100%,60%)';x.fillRect(160+Math.cos(a)*r,160+Math.sin(a)*r,3,3);}}
+draw();
+`+'</scr'+'ipt></body></html>';
+ed.value=starter;
+function mode(m){
+  document.getElementById('t_code').classList.toggle('on',m==='code');
+  document.getElementById('t_prev').classList.toggle('on',m==='prev');
+  ed.style.display=m==='code'?'block':'none';
+  pv.style.display=m==='prev'?'block':'none';
+}
+function runCode(){
+  mode('prev');
+  const hook='<scr'+'ipt>window.onerror=function(m,u,l){parent.postMessage({err:m+" (line "+l+")"},"*");};</scr'+'ipt>';
+  pv.srcdoc=hook+ed.value;
+  con.textContent='[RUN] Rendered '+ed.value.length+' chars at '+new Date().toLocaleTimeString();
+  if(window.hesSave) hesSave({code:ed.value});
+}
+function loadTemplate(){ed.value=starter; mode('code'); con.textContent='[TEMPLATE] Loaded animated Canvas starter.';}
+const saved=(window.HES&&HES.store&&typeof HES.store==='object')?HES.store:{};
+if(typeof saved.code==='string'&&saved.code.trim()) ed.value=saved.code;
+function pushState(){if(window.hesState) hesState({chars:ed.value.length,preview:pv.style.display==='block'});}
+pushState();
+if(window.hesOnAction){
+  hesOnAction(function(a){
+    const t=(a&&a.type||'').toLowerCase();
+    if(t==='set_code'&&typeof a.code==='string'){ed.value=a.code;runCode();pushState();return 'Code updated and executed ('+a.code.length+' chars)';}
+    if(t==='run'){runCode();pushState();return 'Executed';}
+    if(t==='template'){loadTemplate();pushState();return 'Loaded 3D template';}
+    return 'Actions: set_code{code}, run, template';
+  });
+}
+window.addEventListener('message',e=>{if(e.data&&e.data.err) con.textContent='[ERROR] '+e.data.err;});
+</script>
+</body>
+</html>

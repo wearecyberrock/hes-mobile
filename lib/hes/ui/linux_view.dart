@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:xterm/xterm.dart';
 
 import '../brain/brain_router.dart';
 import '../brain/hes_self.dart';
@@ -24,6 +25,7 @@ class LinuxView extends StatefulWidget {
 class _LinuxViewState extends State<LinuxView> {
   Map<String, Object?> _s = const {};
   bool _base = false;
+  bool _powerPack = false;
   bool _builtin = false;
   Map<String, bool> _clis = const {};
   bool _claudeToken = false;
@@ -59,6 +61,7 @@ class _LinuxViewState extends State<LinuxView> {
   Future<void> _refresh({bool light = false}) async {
     final s = await BuiltinLinux.status();
     final base = await BuiltinLinux.baseReady();
+    final pack = base ? await BuiltinLinux.powerPackReady() : false;
     final builtin = await BuiltinLinux.selected();
     final clis = light || !base || BuiltinLinux.autoRunning ? _clis : await BuiltinLinux.installed();
     final ct = await BuiltinLinux.hasClaudeToken();
@@ -69,6 +72,7 @@ class _LinuxViewState extends State<LinuxView> {
     setState(() {
       _s = s;
       _base = base;
+      _powerPack = pack;
       _builtin = builtin;
       _clis = clis;
       _claudeToken = ct;
@@ -244,9 +248,28 @@ class _LinuxViewState extends State<LinuxView> {
                     onPressed: () => SelfView.open(const LinuxTerminalView(command: 'bash', title: 'Terminal')),
                     child: const Text('TERMINAL'),
                   ),
+                if (_base)
+                  OutlinedButton(
+                    onPressed: _busy.isNotEmpty
+                        ? null
+                        : () => _work('Installing Super-App Power Pack (ffmpeg, yt-dlp, tesseract, gh…)', () => BuiltinLinux.installPowerPack()),
+                    child: Text(_powerPack ? 'SUPER-APP PACK ✓' : 'INSTALL SUPER-APP PACK'),
+                  ),
               ]),
             ]),
           ),
+          if (_base) ...[
+            const SizedBox(height: 8),
+            SysPanel(
+              accent: _powerPack ? Hes.green : Hes.purple,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_powerPack ? 'SUPER-APP TOOLCHAIN READY' : 'SUPER-APP LINUX TOOLCHAIN (OPTIONAL 1-TAP)', style: AssimilisBrand.label(10, color: _powerPack ? Hes.green : Hes.purple)),
+                const SizedBox(height: 4),
+                Text('Pre-installs ffmpeg (video/audio synthesis), ImageMagick, poppler-utils (PDFs), tesseract-ocr, yt-dlp, gh (GitHub CLI), sqlite3, jq, tmux, fzf, pillow & numpy for your AI agents.',
+                    style: AssimilisBrand.label(9)),
+              ]),
+            ),
+          ],
           const SysHeader('Agent CLIs'),
           for (final e in BuiltinLinux.engines.values) _engine(e),
           const SysHeader('Where the CLIs run'),
@@ -325,8 +348,9 @@ class _LinuxViewState extends State<LinuxView> {
   }
 }
 
-/// A small terminal into HES's Linux, for signing in to a CLI (`claude setup-token`, `agy`, `gemini`, `codex login`).
-/// Links in the output open in the browser; a Claude Code token in the output is saved by itself.
+/// Full VT100 / xterm-256color terminal into HES's built-in Linux (Ubuntu 24.04 under proot).
+/// Type directly into interactive TUIs (`agy`, `claude`, `gemini`, `codex`, `htop`, `nano`), select & copy cleanly,
+/// zoom text, and use sticky CTRL/ALT + Termux-style quick keys. Sign-in URLs & Claude tokens are still auto-detected.
 class LinuxTerminalView extends StatefulWidget {
   final String command;
   final String title;
@@ -337,34 +361,91 @@ class LinuxTerminalView extends StatefulWidget {
 }
 
 class _LinuxTerminalViewState extends State<LinuxTerminalView> {
-  final _in = TextEditingController();
-  final _scroll = ScrollController();
+  late final Terminal _terminal;
+  final _termCtrl = TerminalController();
+  final _focus = FocusNode();
   String _raw = '';
   int _id = 0;
   bool _done = false;
   bool _tokenSaved = false;
+  bool _ctrl = false;
+  bool _alt = false;
+  double _fontSize = 12;
+  int _cols = 80;
+  int _rows = 24;
   Timer? _t;
   final _opened = <String>{};
 
   static final _url = RegExp(r'https?://[^\s<>"]+');
 
+  static const _hesTermTheme = TerminalTheme(
+    cursor: Color(0xFF00E5FF),
+    selection: Color(0x6600E5FF),
+    foreground: Color(0xFFE6F4F1),
+    background: Color(0xFF070A12),
+    black: Color(0xFF0B111E),
+    red: Color(0xFFFF5370),
+    green: Color(0xFF34D399),
+    yellow: Color(0xFFFBBF24),
+    blue: Color(0xFF38BDF8),
+    magenta: Color(0xFFC084FC),
+    cyan: Color(0xFF22D3EE),
+    white: Color(0xFFE2E8F0),
+    brightBlack: Color(0xFF64748B),
+    brightRed: Color(0xFFFF758F),
+    brightGreen: Color(0xFF6EE7B7),
+    brightYellow: Color(0xFFFDE68A),
+    brightBlue: Color(0xFF7DD3FC),
+    brightMagenta: Color(0xFFD8B4FE),
+    brightCyan: Color(0xFF67E8F9),
+    brightWhite: Color(0xFFFFFFFF),
+    searchHitBackground: Color(0xFF38BDF8),
+    searchHitBackgroundCurrent: Color(0xFFFBBF24),
+    searchHitForeground: Color(0xFF070A12),
+  );
+
   @override
   void initState() {
     super.initState();
+    _terminal = Terminal(
+      maxLines: 10000,
+      onOutput: _handleTerminalOutput,
+      onResize: (w, h, pw, ph) {
+        _cols = w.clamp(20, 300);
+        _rows = h.clamp(6, 120);
+        if (_id != 0 && !_done) {
+          BuiltinLinux.shellResize(_id, _cols, _rows);
+        }
+      },
+    );
     _start();
+  }
+
+  void _handleTerminalOutput(String data) {
+    if (_done || _id == 0 || data.isEmpty) return;
+    var out = data;
+    if (_ctrl && data.length == 1) {
+      final code = data.toUpperCase().codeUnitAt(0);
+      if (code >= 64 && code <= 95) {
+        out = String.fromCharCode(code - 64);
+      }
+      if (mounted) setState(() => _ctrl = false);
+    } else if (_alt && data.length == 1) {
+      out = '\x1B$data';
+      if (mounted) setState(() => _alt = false);
+    }
+    _send(out);
   }
 
   Future<void> _start() async {
     try {
-      _id = await BuiltinLinux.shellStart(widget.command);
+      _id = await BuiltinLinux.shellStart(widget.command, cols: _cols, rows: _rows);
     } catch (e) {
-      setState(() {
-        _raw = 'Could not start: $e';
-        _done = true;
-      });
+      _terminal.write('Could not start: $e\r\n');
+      if (mounted) setState(() => _done = true);
       return;
     }
-    _t = Timer.periodic(const Duration(milliseconds: 400), (_) => _read());
+    _t = Timer.periodic(const Duration(milliseconds: 60), (_) => _read());
   }
 
   Future<void> _read() async {
@@ -372,15 +453,15 @@ class _LinuxTerminalViewState extends State<LinuxTerminalView> {
     final r = await BuiltinLinux.shellRead(_id);
     if (!mounted) return;
     if (r.text.isNotEmpty) {
-      setState(() => _raw += r.text);
+      _terminal.write(r.text);
+      _raw += r.text;
       if (_raw.length > 200000) _raw = _raw.substring(_raw.length - 150000);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
-      });
       await _catchToken();
+      if (_url.hasMatch(r.text)) setState(() {});
     }
     if (r.done && !_done) {
       _t?.cancel();
+      _terminal.write('\r\n\x1B[36m[Session finished]\x1B[0m\r\n');
       setState(() => _done = true);
     }
   }
@@ -402,20 +483,63 @@ class _LinuxTerminalViewState extends State<LinuxTerminalView> {
     } catch (_) {}
   }
 
+  Future<void> _copySelection() async {
+    final sel = _termCtrl.selection;
+    final text = sel == null ? BuiltinLinux.plain(_raw).trim() : _terminal.buffer.getText(sel);
+    if (text.isEmpty) {
+      Hes.toast('Select text in the terminal first.');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    _termCtrl.clearSelection();
+    Hes.toast(sel == null ? 'Copied terminal log.' : 'Copied selection.');
+  }
+
+  Future<void> _paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final t = data?.text ?? '';
+    if (t.isEmpty) return;
+    await _send(t);
+  }
+
   @override
   void dispose() {
     _t?.cancel();
     if (_id != 0 && !_done) BuiltinLinux.shellStop(_id);
+    _termCtrl.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final text = BuiltinLinux.plain(_raw);
-    final urls = _url.allMatches(text).map((m) => m.group(0)!.replaceAll(RegExp(r'[).,]+$'), '')).toSet().toList();
+    final plainText = BuiltinLinux.plain(_raw);
+    final urls = _url.allMatches(plainText).map((m) => m.group(0)!.replaceAll(RegExp(r'[).,]+$'), '')).toSet().toList();
+    Widget keyBtn(String label, VoidCallback onTap, {bool active = false, Color? color}) => Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: active ? Hes.sys.withValues(alpha: 0.25) : AssimilisBrand.panel,
+                border: Border.all(color: active ? Hes.sys : AssimilisBrand.line),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(label, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, fontWeight: FontWeight.w600, color: color ?? (active ? Hes.sys : AssimilisBrand.text))),
+            ),
+          ),
+        );
+
     return HesPage(
       title: widget.title,
-      subtitle: '\$ ${widget.command}'.toUpperCase(),
+      subtitle: '\$ ${widget.command} · $_cols×$_rows'.toUpperCase(),
+      actions: [
+        IconButton(icon: const Icon(Icons.text_decrease, size: 18), tooltip: 'Smaller text', onPressed: () => setState(() => _fontSize = (_fontSize - 1).clamp(8, 22))),
+        IconButton(icon: const Icon(Icons.text_increase, size: 18), tooltip: 'Larger text', onPressed: () => setState(() => _fontSize = (_fontSize + 1).clamp(8, 22))),
+        IconButton(icon: const Icon(Icons.copy, size: 18), tooltip: 'Copy selection', onPressed: _copySelection),
+        IconButton(icon: const Icon(Icons.paste, size: 18), tooltip: 'Paste', onPressed: _paste),
+      ],
       body: Column(children: [
         if (_tokenSaved)
           Container(
@@ -450,54 +574,66 @@ class _LinuxTerminalViewState extends State<LinuxTerminalView> {
           ),
         Expanded(
           child: Container(
-            color: Colors.black,
+            color: _hesTermTheme.background,
             width: double.infinity,
-            child: SingleChildScrollView(
-              controller: _scroll,
-              padding: const EdgeInsets.all(10),
-              child: SelectableText(text.isEmpty ? 'Starting…' : text,
-                  style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, color: Color(0xFFD1FAE5), height: 1.3)),
+            child: TerminalView(
+              _terminal,
+              controller: _termCtrl,
+              focusNode: _focus,
+              autofocus: true,
+              autoResize: true,
+              alwaysShowCursor: true,
+              deleteDetection: true,
+              theme: _hesTermTheme,
+              padding: const EdgeInsets.all(6),
+              textStyle: TerminalStyle(fontFamily: 'JetBrainsMono', fontSize: _fontSize, height: 1.25),
             ),
           ),
         ),
-        if (_done) Padding(padding: const EdgeInsets.all(8), child: Text('Finished.', style: AssimilisBrand.label(10, color: Hes.sysSoft))),
+        if (_done)
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Text('SESSION FINISHED', style: AssimilisBrand.label(10, color: Hes.sysSoft)),
+              const SizedBox(width: 12),
+              OutlinedButton(
+                onPressed: () {
+                  setState(() {
+                    _done = false;
+                    _raw = '';
+                  });
+                  _start();
+                },
+                child: const Text('RESTART'),
+              ),
+            ]),
+          ),
         if (!_done)
           SafeArea(
             top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-              child: Column(children: [
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _in,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12),
-                      decoration: const InputDecoration(hintText: 'Type or paste (a code, a choice)…', isDense: true),
-                      onSubmitted: (v) {
-                        _send('$v\r');
-                        _in.clear();
-                      },
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.send),
-                    onPressed: () {
-                      _send('${_in.text}\r');
-                      _in.clear();
-                    },
-                  ),
+            child: Container(
+              color: const Color(0xFF0C1220),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  keyBtn('ESC', () => _send('\x1B')),
+                  keyBtn('TAB', () => _send('\t')),
+                  keyBtn('CTRL', () => setState(() => _ctrl = !_ctrl), active: _ctrl),
+                  keyBtn('ALT', () => setState(() => _alt = !_alt), active: _alt),
+                  keyBtn('↑', () => _send('\x1B[A')),
+                  keyBtn('↓', () => _send('\x1B[B')),
+                  keyBtn('←', () => _send('\x1B[D')),
+                  keyBtn('→', () => _send('\x1B[C')),
+                  keyBtn('ENTER', () => _send('\r'), color: Hes.green),
+                  keyBtn('PGUP', () => _send('\x1B[5~')),
+                  keyBtn('PGDN', () => _send('\x1B[6~')),
+                  keyBtn('HOME', () => _send('\x1B[H')),
+                  keyBtn('END', () => _send('\x1B[F')),
+                  keyBtn('PASTE', _paste, color: Hes.sys),
+                  keyBtn('CTRL-C', () => _send('\x03'), color: Hes.red),
                 ]),
-                Wrap(spacing: 6, children: [
-                  for (final k in const {'ENTER': '\r', '↑': '\x1B[A', '↓': '\x1B[B', 'Y': 'y', 'ESC': '\x1B', 'CTRL-C': '\x03'}.entries)
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10), minimumSize: const Size(0, 30)),
-                      onPressed: () => _send(k.value),
-                      child: Text(k.key, style: const TextStyle(fontSize: 11)),
-                    ),
-                ]),
-              ]),
+              ),
             ),
           ),
       ]),

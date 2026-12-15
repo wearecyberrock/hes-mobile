@@ -11,7 +11,11 @@ import 'connectors_view.dart';
 import 'guard_view.dart';
 import 'launcher_view.dart';
 import 'linux_view.dart';
+import 'memory_vault_view.dart';
+import 'overlay_studio_view.dart';
 import 'phone_views.dart';
+import 'script_studio_view.dart';
+import 'system_health_view.dart';
 import 'system_tab.dart';
 import 'upgrades_view.dart';
 
@@ -21,6 +25,11 @@ class SelfPages {
     'shield': ('Focus Shield', () => const GuardView()),
     'alarms': ('Alarms', () => const AlarmsView()),
     'brain': ('Brain & Voice', () => const BrainView()),
+    'memory': ('Memory & Soul Vault', () => const MemoryVaultView()),
+    'soul_body': ('Soul & Body Profile', () => const MemoryVaultView(initialTab: 2)),
+    'overlays': ('Popups & Code Forge', () => const OverlayStudioView()),
+    'scripts': ('Automation Scripts', () => const ScriptStudioView()),
+    'health': ('System Health HUD', () => const SystemHealthView()),
     'sync': ('Sync to Assimilis', () => const SyncView()),
     'home': ('Home screen', () => const LauncherSettingsView()),
     'shop': ('System Shop', () => const ShopView()),
@@ -42,6 +51,10 @@ class SelfPages {
 
   static const aliases = {
     'focus shield': 'shield', 'guard': 'shield', 'voice': 'brain', 'brain and voice': 'brain', 'brain & voice': 'brain',
+    'memory vault': 'memory', 'facts': 'memory', 'icm': 'memory', 'soul': 'soul_body', 'body': 'soul_body', 'soul and body': 'soul_body',
+    'popups': 'overlays', 'popup': 'overlays', 'code forge': 'overlays', 'paste code': 'overlays', 'notifications code': 'overlays',
+    'script': 'scripts', 'macros': 'scripts', 'follow me': 'scripts', 'recorder': 'scripts',
+    'health hud': 'health', 'system health': 'health', 'organs': 'health', 'orb': 'health', 'core orb': 'health',
     'launcher': 'home', 'home screen': 'home', 'add-ons': 'addons', 'apps': 'addons', 'shadow army': 'shadow_army',
     'agents': 'shadow_army', 'auto mode': 'auto_mode', 'connectors': 'connected_apps', 'connected apps': 'connected_apps',
     'auto-reply': 'messages', 'auto reply': 'messages', 'update': 'updates', 'backup': 'updates', 'built-in linux': 'linux',

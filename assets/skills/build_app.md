@@ -20,10 +20,16 @@ HOW:
    the fetching; the player approves each one the first time. Put in the brief what each is for.
 5. Reply in one or two lines: what you are building and that it appears in System → Addons when ready (a minute or two).
 
-SEEDS: a plain "Calculator", "Unit Converter", "Notes" or "Browser" (a web browser HES can read and tap in) comes from
-a tested seed at once: send {"type":"build","name":"Calculator","brief":"…","seed":"calculator"} (seeds: calculator,
-unit_converter, notes, browser). Anything the player wants beyond the plain tool goes in the brief; the builder adds it as
-the next version.
+SEEDS: a plain "Calculator", "Unit Converter", "Notes", "Browser" (a web browser HES can read and tap in),
+"3D Hologram" (interactive 3D hologram studio + WebM video recorder), "Cyber Racer 3D" (3D neon highway car game),
+or "Pocket Code IDE" (offline HTML/JS/3D code editor with live preview) comes from a tested seed at once:
+send {"type":"build","name":"3D Hologram","brief":"…","seed":"hologram_3d"}
+(seeds: calculator, unit_converter, notes, browser, hologram_3d, cyber_racer_3d, code_ide).
+Anything the player wants beyond the plain tool goes in the brief; the builder adds it as the next version.
+
+3D / HOLOGRAMS / PROCEDURAL VIDEO / GAMES: the sandbox supports HTML5 Canvas 2D, WebGL2 shaders, Web Workers (blob:),
+Web Audio synth, and Canvas `captureStream(30)` + `MediaRecorder` WebM video export completely offline with zero external CDN scripts.
+When asked for a 3D car game, hologram viewer, animated explainer video, physics sim, or interactive IDE, build it with pure inline JS/Canvas/WebGL2.
 
 CHANGES: "make the chess board blue", "add a timer to it", "it does not work" → {"type":"edit_addon","addon":"Chess",
 "change":"exactly what to change, or the problem the player sees"}. HES keeps every version, so the player can go back.

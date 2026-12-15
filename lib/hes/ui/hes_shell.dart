@@ -34,17 +34,37 @@ class _HesShellState extends State<HesShell> {
   void initState() {
     super.initState();
     HesNative.launchedAsHome().then((v) => _home.value = v);
-    HesNative.listen((m) async {
-      switch (m) {
-        case 'homePressed':
-          Get.until((r) => r.isFirst);
-          _home.value = true;
-        case 'alarmRinging':
-          await hes.reconcile();
-        case 'notificationPosted' || 'securityEvent':
-          hes.nativeEvent(m);
-      }
-    });
+    HesNative.listen(
+      (m) async {
+        switch (m) {
+          case 'homePressed':
+            Get.until((r) => r.isFirst);
+            _home.value = true;
+          case 'alarmRinging':
+            await hes.reconcile();
+          case 'notificationPosted' || 'securityEvent':
+            hes.nativeEvent(m);
+          case 'orbTap' || 'coreOrbTap':
+            Get.until((r) => r.isFirst);
+            _home.value = false;
+            _tab.value = 0;
+          case 'sharedInput':
+            Get.until((r) => r.isFirst);
+            _home.value = false;
+            _tab.value = 0;
+          case 'coreOrbOcr':
+            Get.until((r) => r.isFirst);
+            _home.value = false;
+            _tab.value = 0;
+            await hes.send('read my screen');
+        }
+      },
+      onEvent: (method, args) async {
+        if (method == 'overlayEvent') {
+          await hes.handleOverlayEvent(args);
+        }
+      },
+    );
   }
 
   @override

@@ -134,7 +134,7 @@ export DEBIAN_FRONTEND=noninteractive
 echo "HESSTEP Updating package lists"
 apt-get update -q
 echo "HESSTEP Installing basics"
-apt-get install -y -q --no-install-recommends ca-certificates curl git python3 xz-utils ripgrep procps less nano unzip bsdutils
+apt-get install -y -q --no-install-recommends ca-certificates curl git python3 python3-pip xz-utils ripgrep procps less nano unzip bsdutils jq sqlite3 tmux
 if ! command -v node >/dev/null 2>&1; then
   echo "HESSTEP Installing Node.js 22"
   cd /tmp
@@ -148,11 +148,50 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 npm config set fund false >/dev/null 2>&1 || true
 npm config set update-notifier false >/dev/null 2>&1 || true
-mkdir -p /root/.hes/out /root/.local/bin
+mkdir -p /root/.hes/out /root/.hes/tools /root/.hes/inbox /root/.local/bin
 grep -q '.local/bin' /root/.bashrc 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$PATH"' >> /root/.bashrc
 touch /root/.hes/base-ok
 echo "HESBASE node $(node -v) python $(python3 -V 2>&1)"
 ''';
+
+  /// Super-App Power Pack: media/video synthesis (ffmpeg, imagemagick), offline PDF/OCR (poppler-utils, tesseract-ocr),
+  /// media download (yt-dlp), data & vision Python libs (pillow, numpy), GitHub CLI (gh), fuzzy finder (fzf), zip, socat.
+  static const powerPackScript = r'''
+set -e
+export DEBIAN_FRONTEND=noninteractive
+echo "HESSTEP Updating apt"
+apt-get update -q
+echo "HESSTEP Installing Super-App Linux tools"
+apt-get install -y -q --no-install-recommends ffmpeg imagemagick poppler-utils tesseract-ocr jq sqlite3 tmux fzf socat zip gh python3-pip
+echo "HESSTEP Installing Python media & data libraries"
+pip3 install --break-system-packages -q yt-dlp pillow numpy || true
+mkdir -p /root/.hes/tools /root/.hes/out
+cat > /root/.hes/tools/README.txt <<'EOF'
+HES Super-App Power Pack
+- ffmpeg / ffprobe: render, transcode, stitch WebM/MP4 videos and audio
+- convert (ImageMagick): edit, resize, composite images
+- pdftotext / pdfinfo (poppler-utils): extract text from PDFs
+- tesseract: offline CLI OCR on screenshots and scanned documents
+- yt-dlp: download audio/video/transcripts from web links
+- gh: GitHub CLI for repos, issues, PRs, Actions
+- sqlite3, jq, tmux, fzf, socat, zip, pillow, numpy
+EOF
+touch /root/.hes/powerpack-ok
+echo "HESPOWERPACK ready ffmpeg=$(command -v ffmpeg || echo none) gh=$(command -v gh || echo none) ytdlp=$(command -v yt-dlp || echo none)"
+''';
+
+  static Future<bool> powerPackReady() async {
+    final s = await status();
+    if (s['ready'] != true) return false;
+    return _marker('${s['rootfs']}', 'powerpack-ok').existsSync();
+  }
+
+  static Future<String> installPowerPack() async {
+    if (!await baseReady()) throw Exception('Install the built-in Linux first.');
+    final r = await sh(powerPackScript, timeoutSec: 3600);
+    if (r.code != 0) throw Exception('Super-App Pack install failed: ${_tail(r.stderr.isNotEmpty ? r.stderr : r.stdout)}');
+    return RegExp(r'HESPOWERPACK (.*)').firstMatch(r.stdout)?.group(1) ?? 'installed';
+  }
 
   static Future<String> setupBase() async {
     final r = await sh(baseScript, timeoutSec: 3600);
@@ -408,10 +447,13 @@ echo "HESBASE node $(node -v) python $(python3 -V 2>&1)"
     }
   }
 
-  // ── Terminal (sign-in) ──
+  // ── Terminal (xterm PTY) ──
 
-  static Future<int> shellStart(String command) async =>
-      await _call<int>('linuxShellStart', {'command': command, 'env': await _env()}) ?? 0;
+  static Future<int> shellStart(String command, {int cols = 80, int rows = 24}) async =>
+      await _call<int>('linuxShellStart', {'command': command, 'env': await _env(), 'cols': cols, 'rows': rows}) ?? 0;
+
+  static Future<void> shellResize(int id, int cols, int rows) =>
+      _call('linuxShellResize', {'id': id, 'cols': cols, 'rows': rows});
 
   static Future<({String text, bool done})> shellRead(int id) async {
     final m = (await _call<Map>('linuxShellRead', {'id': id}))?.cast<String, Object?>() ?? const {};

@@ -20,11 +20,18 @@ import 'auto_view.dart';
 import 'connectors_view.dart';
 import 'brain_view.dart';
 import 'guard_view.dart';
+import '../engine/icm_memory.dart';
+import '../engine/overlay_engine.dart';
+import '../engine/script_engine.dart';
 import '../engine/upgrades.dart';
 import 'hes_ui.dart';
 import 'launcher_view.dart';
+import 'memory_vault_view.dart';
 import 'onboarding_view.dart';
+import 'overlay_studio_view.dart';
 import 'phone_views.dart';
+import 'script_studio_view.dart';
+import 'system_health_view.dart';
 import 'upgrades_view.dart';
 import 'linux_view.dart';
 import 'self_pages.dart';
@@ -64,10 +71,18 @@ class SystemTab extends StatelessWidget {
 
       final shields = hes.state.guardRules.where((r) => r.enabled).length;
       final alarms = hes.state.alarms.where((a) => a.enabled).length;
+      final factsCount = IcmMemory(hes.state).facts.length;
+      final sb = SoulBodyProfile(hes.state.ext);
+      final overlaysCount = OverlayEngine(hes.state.ext).all.length;
+      final scriptsCount = ScriptEngine(hes.state.ext).all.length;
       return ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 100), children: [
         tile(Icons.shield_outlined, 'Focus Shield', '$shields app${shields == 1 ? '' : 's'} guarded · warnings, closes, Pacts', () => const GuardView(), color: Hes.red),
         tile(Icons.alarm, 'Alarms', alarms == 0 ? 'Wake quests that ring through Do Not Disturb' : '$alarms active', () => const AlarmsView()),
-        tile(Icons.psychology_outlined, 'Brain & Voice', 'Assimilis, ChatGPT, System Core, Fish voice', () => const BrainView()),
+        tile(Icons.psychology_outlined, 'Brain & Voice', 'Unified model router · Assimilis, ChatGPT, CLIs, System Core, Fish voice', () => const BrainView()),
+        tile(Icons.memory, 'Memory & Soul Vault', '$factsCount facts · Soul & Body ${sb.filledCount}/${sb.totalFields} · ICM workspace', () => const MemoryVaultView(), color: Hes.gold),
+        tile(Icons.layers_outlined, 'Popups & Code Forge', '$overlaysCount programmable overlays · popup-games · paste external code', () => const OverlayStudioView(), color: Hes.sys),
+        tile(Icons.auto_mode, 'Automation Scripts', '$scriptsCount saved · Follow-Me screen recorder · self-healing macros', () => const ScriptStudioView(), color: Hes.green),
+        tile(Icons.monitor_heart_outlined, 'System Health HUD', 'Live organ status · Floating Core Orb · Artemis MCP · tokens', () => const SystemHealthView(), color: Hes.purple),
         tile(Icons.cloud_sync_outlined, 'Sync to Assimilis', 'Sends a dated folder of your data on schedule', () => const SyncView()),
         tile(Icons.home_outlined, 'Home screen', 'Make HES your phone\'s home, with every app in the drawer', () => const LauncherSettingsView(), f: HesFeature.launcher),
         tile(Icons.storefront_outlined, 'System Shop', '${hes.state.coins} coins', () => const ShopView(), f: HesFeature.shop, color: Hes.gold),
@@ -82,7 +97,7 @@ class SystemTab extends StatelessWidget {
         tile(Icons.sensors, 'Senses', 'Steps, motion, compass, light, battery, signal, location', () => const SensesView(), color: Hes.green),
         tile(Icons.bolt, 'Auto mode', AutoMode(hes.state.ext).killed ? 'KILL SWITCH ON · everything asks first' : '${AutoMode.kinds.where(AutoMode(hes.state.ext).isOn).length} of ${AutoMode.kinds.length} on · send, comment, like, post, tools · action log', () => const AutoModeView(),
             color: AutoMode(hes.state.ext).killed ? Hes.red : Hes.gold),
-        tile(Icons.terminal, 'Built-in Linux', 'Claude Code & Antigravity inside HES · no Termux · sign in, pick the Core\'s brain', () => const LinuxView(), color: Hes.purple),
+        tile(Icons.terminal, 'Built-in Linux', 'Ubuntu + real xterm terminal · Claude Code & Antigravity inside HES', () => const LinuxView(), color: Hes.purple),
         tile(Icons.hub_outlined, 'Connected apps', 'Gmail, Calendar, Docs, Drive, Sheets, YouTube… through Composio', () => const ConnectorsView()),
         tile(Icons.mark_chat_unread_outlined, 'Messages & auto-reply', 'Notification feed · HES answers WhatsApp for you', () => const AutoReplyView()),
         tile(Icons.lock_outline, 'Security', 'App locks, seals, anti-theft · confidence ${hes.ownerConfidence.value}/100', () => const SecurityView(), color: hes.ownerConfidence.value < 70 ? Hes.red : Hes.sysSoft),

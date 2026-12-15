@@ -17,6 +17,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../assimilis/links/hermes_link.dart';
 import '../phone_agent/services/ai_service.dart';
 import '../phone_agent/services/app_launcher_service.dart';
+import '../phone_agent/services/navigator.dart';
 import '../phone_agent/services/screen_automation_service.dart';
 import '../phone_agent/services/screen_eyes.dart';
 import '../phone_agent/services/shizuku_service.dart';
@@ -26,6 +27,7 @@ import '../hub/shadow_runners.dart';
 import 'brain/actions.dart';
 import 'brain/brain_router.dart';
 import 'brain/hes_self.dart';
+import 'brain/icm_subagent.dart';
 import 'brain/game_master.dart';
 import 'brain/skills.dart';
 import 'brain/token_meter.dart';
@@ -34,12 +36,17 @@ import 'engine/addon_builder.dart';
 import 'engine/addon_live.dart';
 import 'engine/addon_perms.dart';
 import 'engine/addon_seeds.dart';
+import 'engine/context_radar.dart';
+import 'engine/icm_memory.dart';
+import 'engine/overlay_engine.dart';
+import 'engine/script_engine.dart';
 import 'engine/upgrades.dart';
 import 'engine/addons.dart';
 import 'engine/engine.dart';
 import 'engine/models.dart';
 import 'engine/progression.dart';
 import 'native/hes_native.dart';
+import 'signals/live_telemetry.dart';
 import 'phone/auto_mode.dart';
 import 'phone/undo_window.dart';
 import 'engine/screen_memory.dart';
@@ -49,6 +56,7 @@ import 'phone/senses.dart';
 import 'tools/addon_fetch.dart';
 import 'tools/addon_io.dart';
 import 'tools/builder_run.dart';
+import 'tools/document_reader.dart';
 import 'tools/shadow_upgrade.dart';
 import 'tools/connectors.dart';
 import '../phone_agent/services/notification_service.dart';
@@ -172,7 +180,13 @@ class HesController extends GetxService with WidgetsBindingObserver {
       // Agents (Claude Code / Antigravity / Gemini CLI / Codex, in HES's Linux or Termux) read and act on the HES core
       // through the same toolkit: hes_core_state and hes_core_action. Actions are checked exactly like the brain's.
       ..coreState = (() async => '${HesBrain.systemPrompt(e, compact: true)}${HesBrain.selfBrief(e, compact: true)}')
-      ..coreAct = _agentCoreAction;
+      ..coreAct = _agentCoreAction
+      ..ocrScreen = (() async => await HesNative.ocrScreen())
+      ..memoryQuery = ((q, limit) async => [
+            for (final h in IcmMemory(state).recall(q, limit: limit)) {'kind': h.kind, 'text': h.text, 'score': h.score, 'at': h.at},
+          ])
+      ..runScript = ((idOrName, vars) => runScript(idOrName, vars: vars))
+      ..showOverlay = _showOverlaySpec;
     unawaited(PhoneToolkit.wantedOn().then((on) => on ? PhoneToolkit.instance.start() : null));
     // HES's own Linux sets itself up on first start (Ubuntu, Node.js, Claude Code, Antigravity): the owner only signs in.
     unawaited(SelfView.load());
@@ -552,6 +566,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
       changed();
     }
     if (DateTime.now().minute % 15 == 0) unawaited(autofillAddons());
+    unawaited(_radarAndOverlayTick().catchError((_) {}));
     unawaited(_phoneWork(full: DateTime.now().minute % 10 == 0));
     if (state.settings.gameMaster) unawaited(review());
     unawaited(apiSync());
@@ -1040,6 +1055,12 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'delegate':
         final task = a.str('task', a.str('goal'));
         if (task.trim().isEmpty) return 'Nothing to hand over.';
+        final to = a.str('to').trim().toLowerCase();
+        if (to == 'subagent' || to == 'icm') {
+          final role = a.str('role', 'ICM Specialist');
+          final scope = a.str('scope', 'all');
+          return await IcmSubagent.run(eng, role: role, task: task, scope: scope);
+        }
         final d = await ShadowBrain.delegate(task, to: a.str('to'), from: 'core');
         return '${d.agent.name}${d.ok ? '' : ' could not do it'}: ${d.result}';
       case 'youtube':
@@ -1068,7 +1089,14 @@ class HesController extends GetxService with WidgetsBindingObserver {
         return msg;
       case 'remember':
         final f = a.str('fact').trim();
-        if (f.isNotEmpty && !state.facts.contains(f)) state.facts.add(f);
+        if (f.isNotEmpty) {
+          IcmMemory(state).remember(
+            f,
+            category: a.str('category').isEmpty ? null : a.str('category'),
+            pinned: a.args['pinned'] == true,
+            source: 'ai',
+          );
+        }
         return null;
       case 'addon':
         try {
@@ -1137,8 +1165,247 @@ class HesController extends GetxService with WidgetsBindingObserver {
         } catch (err) {
           return '$err'.replaceFirst('Invalid argument(s): ', '');
         }
+      case 'save_overlay':
+        final rule = HesOverlayRule.fromJson(a.args);
+        OverlayEngine(state.ext).upsert(rule, preserveGrants: false);
+        return 'Saved overlay "${rule.name}" (${rule.mode}, trigger: ${rule.triggerKind}). View or edit its code in System → Popups & Code Forge.';
+      case 'show_overlay':
+        return _showOverlaySpec(a.args);
+      case 'save_script':
+        final sc = HesScript.fromJson(a.args);
+        ScriptEngine(state.ext).upsert(sc);
+        return 'Saved script "${sc.name}" (${sc.steps.length} steps). Run or edit it in System → Automation Scripts.';
+      case 'run_script':
+        final vars = <String, String>{
+          for (final entry in ((a.args['vars'] as Map?) ?? const {}).entries) '${entry.key}': '${entry.value}',
+        };
+        return runScript(a.str('name', a.str('id', a.str('script'))), vars: vars);
+      case 'set_phone_setting':
+        final err = await HesNative.setPhoneSetting(a.str('setting'), a.str('value'));
+        return err ?? 'Phone setting updated: ${a.str('setting')} → ${a.str('value')}.';
+      case 'ocr_screen':
+        final ocr = await DocumentReader.readScreen();
+        if (ocr.text.isEmpty) return ocr.error.isEmpty ? 'No readable text found on screen.' : ocr.error;
+        return 'Screen text (offline OCR):\n${ocr.text.length > 1200 ? '${ocr.text.substring(0, 1200)}…' : ocr.text}';
+      case 'subagent':
+        final task = a.str('task');
+        if (task.trim().isEmpty) return 'Give the subagent a task.';
+        return await IcmSubagent.run(eng, role: a.str('role', 'ICM Specialist'), task: task, scope: a.str('scope', 'all'));
+      case 'connect_app':
+        final slug = a.str('toolkit', a.str('app')).trim().toLowerCase();
+        if (slug.isEmpty) return 'Tell me which app to connect (e.g. gmail, googledrive, github, slack, notion).';
+        try {
+          final link = await Composio.instance.createConnectLink(slug);
+          await launchUrl(Uri.parse(link.redirectUrl), mode: LaunchMode.externalApplication);
+          return 'Opened sign-in for $slug. Once you finish approving in your browser, HES will have $slug tools ready.';
+        } catch (err) {
+          return '$err'.replaceFirst('Exception: ', '');
+        }
     }
     return null;
+  }
+
+  /// Handles interactive events coming back from native floating WebView overlays (`HESOverlay.win/snooze/dismiss/act`).
+  Future<void> handleOverlayEvent(Map<String, dynamic> args) async {
+    final id = '${args['id'] ?? ''}'.trim();
+    final ev = '${args['event'] ?? ''}'.trim();
+    final engine = OverlayEngine(state.ext);
+    final rule = id.isEmpty ? null : engine.byId(id);
+    switch (ev) {
+      case 'win':
+        if (rule != null) engine.recordFire(rule.id, completed: true);
+        final notices = e.logActivity('Cleared overlay challenge: ${rule?.name ?? id}', StatId.DSC, xp: 15, coins: 5);
+        changed();
+        announce(notices, speak: false);
+      case 'snooze':
+        final mins = (args['minutes'] as num?)?.toInt() ?? 10;
+        if (rule != null) {
+          engine.snooze(rule.id, mins);
+          changed();
+        }
+      case 'dismiss':
+        if (rule != null) {
+          engine.recordFire(rule.id, completed: false);
+          changed();
+        }
+      case 'action':
+        final raw = '${args['payload'] ?? ''}'.trim();
+        if (raw.isEmpty) return;
+        try {
+          final parsed = jsonDecode(raw);
+          if (parsed is Map) {
+            final res = await _agentCoreAction(parsed.cast<String, dynamic>());
+            if (res.isNotEmpty) chat.add(ChatLine(false, res, source: 'overlay'));
+          }
+        } catch (_) {}
+    }
+  }
+
+  /// Evaluates live sensors + ContextRadar + programmable OverlayEngine rules (timed routines, escalating nudges, popup-games).
+  Future<void> _radarAndOverlayTick() async {
+    final alerts = ContextRadar.evaluate(
+      state,
+      stepsToday: LiveTelemetry.instance.steps.value,
+    );
+    for (final alert in alerts) {
+      final rule = alert.overlay;
+      if (rule == null) continue;
+      // Execute attached routine actions (e.g. set_phone_setting silent, send_message, run_script, speak)
+      for (final act in rule.actions) {
+        final type = '${act['type'] ?? ''}'.trim();
+        if (type == 'speak') {
+          final text = '${act['text'] ?? alert.message}'.trim();
+          if (text.isNotEmpty) unawaited(HesVoice.instance.say(text));
+        } else if (type.isNotEmpty) {
+          unawaited(_agentCoreAction(act).catchError((_) => ''));
+        }
+      }
+      if (rule.html.trim().isNotEmpty) {
+        await _showOverlaySpec({'id': rule.id, 'name': rule.name});
+      } else {
+        OverlayEngine(state.ext).recordFire(rule.id);
+        chat.add(ChatLine(false, '[${rule.name}] ${alert.message}', source: 'radar'));
+        changed();
+      }
+    }
+  }
+
+  /// Launches a saved or inline programmable HTML/JS floating overlay over apps.
+  Future<String> _showOverlaySpec(Map<String, dynamic> spec) async {
+    final name = '${spec['name'] ?? spec['id'] ?? ''}'.trim();
+    final saved = name.isEmpty ? null : (OverlayEngine(state.ext).byId(name) ?? OverlayEngine(state.ext).byName(name));
+    final title = '${spec['title'] ?? saved?.name ?? 'HES Overlay'}';
+    final html = '${spec['html'] ?? saved?.html ?? ''}'.trim();
+    final id = saved?.id ?? 'ov_live_${DateTime.now().millisecondsSinceEpoch}';
+    final full = spec['fullscreen'] == true || saved?.mode == 'fullscreen' || saved?.mode == 'game_lock';
+    final err = await HesNative.showWebOverlay(
+      id: id,
+      title: title,
+      html: html.isEmpty ? '<p>$title</p><button onclick="HESOverlay.dismiss()">OK</button>' : html,
+      fullscreen: full,
+    );
+    if (err != null) return err;
+    if (saved != null) {
+      OverlayEngine(state.ext).recordFire(saved.id);
+      changed();
+    }
+    return 'Showing overlay "$title".';
+  }
+
+  /// Runs a saved HES Automation Script step-by-step with Artemis dual-mode self-healing:
+  /// 1) Exact Accessibility clickByText  2) Artemis ScreenIndex fuzzy match  3) Fallback (x,y)  4) Offline ML Kit OCR box tap.
+  Future<String> runScript(String idOrName, {Map<String, String> vars = const {}}) async {
+    final eng = ScriptEngine(state.ext);
+    final script = eng.byId(idOrName) ?? eng.byName(idOrName);
+    if (script == null) return 'No script named "$idOrName".';
+    if (AutoMode(state.ext).killed) return 'Kill switch is on: refused to run "${script.name}".';
+
+    final screen = ScreenAutomationService();
+    var completed = 0;
+    var healed = 0;
+    for (final rawStep in script.steps) {
+      if (AutoMode(state.ext).killed) {
+        eng.recordRun(script.id, 'stopped (kill switch)');
+        changed();
+        return 'Stopped "${script.name}" after $completed steps (kill switch).';
+      }
+      final step = rawStep.resolve(vars);
+      try {
+        switch (step.kind) {
+          case 'open_app':
+            if (step.app.isNotEmpty) {
+              if (step.app.contains('.')) {
+                await AppLauncherService().openPackage(step.app);
+              } else {
+                await AppLauncherService().openApp(step.app);
+              }
+            }
+            break;
+          case 'tap_text':
+            var ok = await screen.clickByText(step.target);
+            if (!ok) {
+              // Artemis self-heal 1: fuzzy match on live Accessibility ScreenIndex
+              final idx = ScreenIndex.fromNodes(await screen.dumpScreen());
+              final hit = idx.find(step.target, minScore: 0.55);
+              if (hit != null && hit.hasBounds) {
+                ok = await screen.clickAt(hit.cx, hit.cy);
+                if (ok) healed++;
+              }
+            }
+            if (!ok && (step.x != 0 || step.y != 0)) {
+              ok = await screen.clickAt(step.x.toDouble(), step.y.toDouble());
+              if (ok) healed++;
+            }
+            if (!ok) {
+              // Artemis self-heal 2: offline ML Kit OCR bounding box lookup for custom canvases/WebViews
+              final ocr = await DocumentReader.readScreen();
+              final q = step.target.toLowerCase();
+              for (final b in ocr.blocks) {
+                if ('${b['text'] ?? ''}'.toLowerCase().contains(q)) {
+                  final cx = (((b['left'] as num?) ?? 0) + ((b['right'] as num?) ?? 0)) / 2.0;
+                  final cy = (((b['top'] as num?) ?? 0) + ((b['bottom'] as num?) ?? 0)) / 2.0;
+                  if (cx > 0 && cy > 0) {
+                    ok = await screen.clickAt(cx, cy);
+                    if (ok) healed++;
+                    break;
+                  }
+                }
+              }
+            }
+            break;
+          case 'tap_xy':
+            await screen.clickAt(step.x.toDouble(), step.y.toDouble());
+            break;
+          case 'type':
+            if (step.target.isNotEmpty) await screen.clickByText(step.target);
+            await screen.typeText(step.value);
+            break;
+          case 'scroll':
+            final dir = step.value.toLowerCase();
+            if (dir == 'up') {
+              await screen.swipe(540, 600, 540, 1400);
+            } else {
+              await screen.swipe(540, 1400, 540, 600);
+            }
+            break;
+          case 'press_key':
+            final k = step.value.toLowerCase();
+            if (k == 'home') {
+              await screen.pressHome();
+            } else {
+              await screen.pressBack();
+            }
+            break;
+          case 'set_setting':
+            await HesNative.setPhoneSetting(step.target, step.value);
+            break;
+          case 'send_message':
+            await _sendMessage(BrainAction('send_message', {'app': step.app.isEmpty ? 'whatsapp' : step.app, 'to': step.target, 'text': step.value}));
+            break;
+          case 'show_overlay':
+            await _showOverlaySpec({'name': step.target});
+            break;
+          case 'hes_action':
+            if (step.extra.isNotEmpty) await _agentCoreAction(step.extra);
+            break;
+          case 'wait':
+          default:
+            break;
+        }
+        completed++;
+        if (step.delayMs > 0) {
+          await Future.delayed(Duration(milliseconds: step.delayMs.clamp(50, 30000)));
+        }
+      } catch (err) {
+        eng.recordRun(script.id, 'error at step ${completed + 1}: $err');
+        changed();
+        return 'Script "${script.name}" stopped at step ${completed + 1}: $err';
+      }
+    }
+    final status = 'ok ($completed/${script.steps.length}${healed > 0 ? ', $healed self-healed' : ''})';
+    eng.recordRun(script.id, status);
+    changed();
+    return 'Ran "${script.name}": $status.';
   }
 
   /// Apps the System never shields or hides: calling, messaging, camera, settings, clock, emergency.

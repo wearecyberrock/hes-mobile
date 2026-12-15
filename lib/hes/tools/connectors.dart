@@ -151,9 +151,116 @@ class Composio {
     return t;
   }
 
+  /// Popular toolkits surfaced for 1-tap embedded OAuth inside HES.
+  static const popularToolkits = [
+    ('gmail', 'Gmail'),
+    ('googlecalendar', 'Google Calendar'),
+    ('googledrive', 'Google Drive'),
+    ('googledocs', 'Google Docs'),
+    ('googlesheets', 'Google Sheets'),
+    ('youtube', 'YouTube'),
+    ('github', 'GitHub'),
+    ('notion', 'Notion'),
+    ('slack', 'Slack'),
+    ('discord', 'Discord'),
+    ('instagram', 'Instagram'),
+    ('twitter', 'X / Twitter'),
+    ('spotify', 'Spotify'),
+    ('linear', 'Linear'),
+  ];
+
+  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
+    final c = await config();
+    if (c.key.isEmpty) throw Exception('Connect your apps first: save a Composio API key in System → Connected apps');
+    final hint = keyHint(c.key);
+    if (hint != null) throw Exception(hint);
+    final r = await client
+        .post(Uri.parse('$api$path'), headers: _headers(c.key), body: jsonEncode(body))
+        .timeout(const Duration(seconds: 30));
+    return _decode(r);
+  }
+
+  /// Searches Composio's catalog of 250+ app toolkits (e.g. "gmail", "github", "notion").
+  Future<List<({String slug, String name, String desc})>> listToolkits({String query = '', int limit = 25}) async {
+    final j = await _get('/toolkits', {
+      if (query.trim().isNotEmpty) 'search': query.trim(),
+      'limit': '${limit.clamp(1, 50)}',
+    });
+    return [
+      for (final m in ((j['items'] as List?) ?? const []).whereType<Map>())
+        (
+          slug: '${m['slug'] ?? ''}'.toLowerCase(),
+          name: '${m['name'] ?? m['slug'] ?? ''}',
+          desc: '${(m['meta'] is Map ? m['meta']['description'] : null) ?? m['description'] ?? ''}'.trim(),
+        ),
+    ].where((t) => t.slug.isNotEmpty).toList();
+  }
+
+  /// Embedded in-app OAuth: creates a Composio Connect Link for [toolkitSlug] right inside HES (no dashboard hunting).
+  /// Reuses an existing auth config for that toolkit or auto-creates a Composio-managed auth config, then requests
+  /// `/connected_accounts/link` returning the live `redirectUrl` for the owner to sign in.
+  Future<({String redirectUrl, String id, String toolkit})> createConnectLink(String toolkitSlug, {String? callbackUrl}) async {
+    final slug = toolkitSlug.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9_-]'), '');
+    if (slug.isEmpty) throw Exception('Give an app toolkit slug (e.g. gmail, github, notion).');
+    final c = await config();
+    final userId = c.user.isEmpty ? 'default' : c.user;
+
+    // 1. Find or create a Composio-managed auth config for this toolkit.
+    String authConfigId = '';
+    try {
+      final cfgs = await _get('/auth_configs', {'toolkit_slug': slug, 'limit': '5'});
+      final items = ((cfgs['items'] as List?) ?? const []).whereType<Map>().toList();
+      if (items.isNotEmpty) {
+        authConfigId = '${items.first['id'] ?? ''}'.trim();
+      }
+    } catch (_) {}
+
+    if (authConfigId.isEmpty) {
+      final created = await _post('/auth_configs', {
+        'toolkit': {'slug': slug},
+        'auth_config': {'type': 'use_composio_managed_auth', 'name': 'HES $slug'},
+      });
+      authConfigId = '${created['auth_config']?['id'] ?? created['id'] ?? ''}'.trim();
+    }
+    if (authConfigId.isEmpty) {
+      throw Exception('Could not prepare auth config for "$slug". Check that $slug is enabled in your Composio project.');
+    }
+
+    // 2. Request a Connect Link (v3.1 `/connected_accounts/link`, fallback to `/connected_accounts`).
+    Map<String, dynamic> res;
+    try {
+      res = await _post('/connected_accounts/link', {
+        'auth_config_id': authConfigId,
+        'user_id': userId,
+        if (callbackUrl != null && callbackUrl.isNotEmpty) 'callback_url': callbackUrl,
+      });
+    } catch (_) {
+      res = await _post('/connected_accounts', {
+        'auth_config': {'id': authConfigId},
+        'connection': {'user_id': userId},
+      });
+    }
+    final url = '${res['redirect_url'] ?? res['redirectUrl'] ?? res['connectionData']?['redirectUrl'] ?? ''}'.trim();
+    final id = '${res['connected_account_id'] ?? res['id'] ?? ''}'.trim();
+    if (url.isEmpty) {
+      throw Exception('Composio did not return a sign-in link for "$slug" (it may need an API key instead of OAuth).');
+    }
+    return (redirectUrl: url, id: id, toolkit: slug);
+  }
+
+  /// Disconnects a connected Composio account by [connectedAccountId].
+  Future<void> disconnectAccount(String connectedAccountId) async {
+    final c = await config();
+    if (c.key.isEmpty) throw Exception('No Composio key saved.');
+    final r = await client
+        .delete(Uri.parse('$api/connected_accounts/${Uri.encodeComponent(connectedAccountId)}'), headers: _headers(c.key))
+        .timeout(const Duration(seconds: 25));
+    if (r.statusCode >= 400) _decode(r);
+  }
+
   /// The owner's connected accounts: toolkit slug and status. When none sit under the saved user id, HES looks at every
   /// connected account in the project: one user id there is adopted (saved); several are named so the owner can pick.
-  Future<List<({String toolkit, String status, String id})>> accounts() async {
+  Future<List<({String toolkit, String status, String id})>> accounts({bool allowEmpty = false}) async {
     final c = await config();
     List<({String toolkit, String status, String id})> read(Map<String, dynamic> j) => [
           for (final m in ((j['items'] as List?) ?? const []).whereType<Map>())
@@ -170,6 +277,9 @@ class Composio {
       return read(all);
     }
     if (users.length > 1) throw Exception('No apps are connected under user id "${c.user}". This project has accounts under: ${users.join(', ')}. Put the right one in the user id field.');
-    throw Exception('${userHint(c.user) ?? 'No apps are connected yet.'} Connect Google (and the others) in the Composio dashboard → Connected accounts, then press CHECK.');
+    final badUser = userHint(c.user);
+    if (badUser != null) throw Exception('$badUser. Also no Connected accounts exist in this Composio project yet — tap an app below to connect it.');
+    if (allowEmpty) return const [];
+    throw Exception('Key works, but no apps are connected in this Composio project yet (Connected accounts is empty). Tap an app below to connect right inside HES.');
   }
 }

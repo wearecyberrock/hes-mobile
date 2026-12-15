@@ -88,6 +88,7 @@ dependencies:
   flutter_timezone: ^5.1.1
   webview_flutter: ^4.14.1
   nsd: ^5.0.1
+  xterm: ^4.0.0
 
 dependency_overrides:
   llama_flutter_android:

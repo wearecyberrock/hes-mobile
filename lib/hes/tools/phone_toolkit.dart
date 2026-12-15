@@ -57,6 +57,11 @@ class PhoneToolkit {
   /// HES action (the same `BrainAction` JSON the brain answers in, through the same checks) and says what happened.
   Future<String> Function()? coreState;
   Future<String> Function(Map<String, dynamic> action)? coreAct;
+  /// Artemis / HES extended MCP hooks (set by HesController).
+  Future<Map<String, Object?>> Function()? ocrScreen;
+  Future<String> Function(String idOrName, Map<String, String> vars)? runScript;
+  Future<List<Map<String, Object?>>> Function(String query, int limit)? memoryQuery;
+  Future<String> Function(Map<String, dynamic> spec)? showOverlay;
 
   bool get running => _server != null;
   bool get lan => _server != null && _server!.address.address == InternetAddress.anyIPv4.address;
@@ -197,6 +202,39 @@ class PhoneToolkit {
       } catch (e) {
         return (200, <String, Object?>{'ok': false, 'error': '$e'.replaceFirst('Exception: ', '')});
       }
+    }
+    if (tool == 'ocr_screen') {
+      final f = ocrScreen;
+      if (f == null) return (503, <String, Object?>{'ok': false, 'error': 'Screen OCR is not wired yet'});
+      return (200, await f());
+    }
+    if (tool == 'memory_query') {
+      final f = memoryQuery;
+      if (f == null) return (503, <String, Object?>{'ok': false, 'error': 'HES memory is still starting'});
+      final hits = await f('${a['query'] ?? ''}', (a['limit'] as num?)?.toInt() ?? 10);
+      return (200, <String, Object?>{'ok': true, 'hits': hits, 'text': hits.map((h) => '[${h['kind']}] ${h['text']}').join('\n')});
+    }
+    if (tool == 'run_script') {
+      final f = runScript;
+      if (f == null) return (503, <String, Object?>{'ok': false, 'error': 'Script runner is still starting'});
+      final name = '${a['script'] ?? a['name'] ?? a['id'] ?? ''}'.trim();
+      if (name.isEmpty) return (400, <String, Object?>{'ok': false, 'error': 'Provide script name or id'});
+      final vars = <String, String>{
+        for (final e in ((a['vars'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}',
+      };
+      var resText = 'not run';
+      final g = gate;
+      if (g != null) {
+        await g('Agent CLI: run script $name', () async => resText = await f(name, vars));
+      } else {
+        resText = await f(name, vars);
+      }
+      return (200, <String, Object?>{'ok': true, 'result': resText});
+    }
+    if (tool == 'show_overlay') {
+      final f = showOverlay;
+      if (f == null) return (503, <String, Object?>{'ok': false, 'error': 'Overlay engine is still starting'});
+      return (200, <String, Object?>{'ok': true, 'result': await f(a)});
     }
     if (!actions.contains(tool)) return (404, <String, Object?>{'ok': false, 'error': 'unknown tool $tool'});
     final what = switch (tool) {

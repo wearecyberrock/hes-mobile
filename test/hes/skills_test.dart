@@ -16,7 +16,7 @@ void main() {
       expect(s.body.length, greaterThan(200), reason: s.name);
       expect(s.body, isNot(startsWith('---')), reason: s.name);
     }
-    expect(all.where((s) => s.photo).map((s) => s.name), ['food_scan', 'workout', 'looksmax_scan']);
+    expect(all.where((s) => s.photo).map((s) => s.name), ['food_scan', 'workout', 'looksmax_scan', 'document_read']);
   });
 
   List<String> pick(String text, {bool photo = false}) => BrainSkill.pick(all, text, photo: photo).map((s) => s.name).toList();
@@ -32,7 +32,7 @@ void main() {
   });
 
   test('a photo brings the photo playbooks, narrowed by the words', () {
-    expect(pick('', photo: true), ['food_scan', 'workout', 'looksmax_scan']);
+    expect(pick('', photo: true), ['food_scan', 'workout', 'looksmax_scan', 'document_read']);
     expect(pick('my lunch', photo: true), ['food_scan']);
     expect(pick('rate my outfit', photo: true), ['looksmax_scan']);
   });

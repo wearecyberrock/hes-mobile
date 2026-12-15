@@ -449,29 +449,119 @@ object BuiltinLinux {
         }
     }.apply { isDaemon = true; start() }
 
-    // ── Terminal sessions (for signing in to a CLI): a real pty through `script`, output read by polling ──
+    // ── Terminal sessions: real resizable PTY (Python pty + SIGWINCH, fallback to `script`), polled by xterm ──
 
-    private class Session(val p: Process) {
+    private class Session(val p: Process, val ctlFile: File?) {
         val buf = StringBuilder()
         @Volatile var done = false
     }
     private val sessions = ConcurrentHashMap<Int, Session>()
     private val nextId = AtomicInteger(1)
 
-    fun shellStart(ctx: Context, command: String, env: Map<String, String>): Int {
+    /**
+     * Python PTY wrapper inside Ubuntu so interactive TUIs (`agy`, `claude`, `vim`, `htop`) get a real
+     * controlling terminal with proper rows/cols and instant live resizing via SIGUSR1 + control file.
+     */
+    private const val PTY_PY = """
+import os, sys, pty, select, fcntl, termios, struct, signal, subprocess
+ctl = sys.argv[1]
+cols = int(sys.argv[2])
+rows = int(sys.argv[3])
+cmd = sys.argv[4]
+master, slave = pty.openpty()
+def apply_size():
+    try:
+        c, r = cols, rows
+        if os.path.exists(ctl):
+            parts = open(ctl).read().strip().split()
+            if len(parts) == 2:
+                c, r = max(20, int(parts[0])), max(6, int(parts[1]))
+        fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack('HHHH', r, c, 0, 0))
+    except Exception:
+        pass
+apply_size()
+pid = os.fork()
+if pid == 0:
+    os.setsid()
+    os.close(master)
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+    os.dup2(slave, 0); os.dup2(slave, 1); os.dup2(slave, 2)
+    if slave > 2: os.close(slave)
+    os.execvp('/bin/bash', ['/bin/bash', '-lc', cmd])
+os.close(slave)
+def on_resize(signum, frame):
+    apply_size()
+    try: os.killpg(os.getpgid(pid), signal.SIGWINCH)
+    except Exception: pass
+signal.signal(signal.SIGUSR1, on_resize)
+last_mtime = 0.0
+stdin_fd = sys.stdin.fileno()
+stdout_fd = sys.stdout.fileno()
+while True:
+    try:
+        if os.path.exists(ctl):
+            mt = os.path.getmtime(ctl)
+            if mt != last_mtime:
+                last_mtime = mt
+                apply_size()
+                try: os.killpg(os.getpgid(pid), signal.SIGWINCH)
+                except Exception: pass
+    except Exception:
+        pass
+    try:
+        rlist, _, _ = select.select([master, stdin_fd], [], [], 0.2)
+    except InterruptedError:
+        continue
+    except Exception:
+        break
+    if master in rlist:
+        try:
+            data = os.read(master, 8192)
+            if not data: break
+            os.write(stdout_fd, data)
+        except OSError:
+            break
+    if stdin_fd in rlist:
+        try:
+            data = os.read(stdin_fd, 4096)
+            if not data: break
+            os.write(master, data)
+        except OSError:
+            break
+try:
+    _, st = os.waitpid(pid, 0)
+    sys.exit(os.waitstatus_to_exitcode(st))
+except Exception:
+    sys.exit(0)
+"""
+
+    fun shellStart(ctx: Context, command: String, env: Map<String, String>, cols: Int = 80, rows: Int = 24): Int {
         if (!ready(ctx)) throw IOException("The built-in Linux is not installed yet")
-        val q = command.replace("'", "'\\''")
-        val p = builder(ctx, "stty cols 80 rows 40 2>/dev/null; export COLUMNS=80 LINES=40; exec script -qfec '$q' /dev/null", env)
-            .redirectErrorStream(true).start()
-        val s = Session(p)
         val id = nextId.getAndIncrement()
+        val c = cols.coerceIn(20, 300)
+        val r = rows.coerceIn(6, 120)
+        val hesDir = File(rootfs(ctx), "root/.hes").apply { mkdirs() }
+        val ptyScript = File(hesDir, "pty_bridge.py")
+        if (!ptyScript.exists() || ptyScript.length() != PTY_PY.length.toLong()) {
+            ptyScript.writeText(PTY_PY)
+        }
+        val ctlHost = File(hesDir, "pty-$id.size").apply { writeText("$c $r") }
+        val ctlGuest = "/root/.hes/pty-$id.size"
+        val q = command.replace("'", "'\\''")
+        val launch =
+            "export COLUMNS=$c LINES=$r COLORTERM=truecolor; " +
+                "if command -v python3 >/dev/null 2>&1; then " +
+                "exec python3 /root/.hes/pty_bridge.py '$ctlGuest' $c $r '$q'; " +
+                "else stty cols $c rows $r 2>/dev/null; exec script -qfec '$q' /dev/null; fi"
+        val p = builder(ctx, launch, env).redirectErrorStream(true).start()
+        val s = Session(p, ctlHost)
         sessions[id] = s
         Thread {
             runCatching {
-                val r = p.inputStream.reader(Charsets.UTF_8)
+                val reader = p.inputStream.reader(Charsets.UTF_8)
                 val cb = CharArray(4096)
                 while (true) {
-                    val n = r.read(cb)
+                    val n = reader.read(cb)
                     if (n < 0) break
                     synchronized(s.buf) {
                         s.buf.append(cb, 0, n)
@@ -480,9 +570,17 @@ object BuiltinLinux {
                 }
             }
             p.waitFor()
+            runCatching { ctlHost.delete() }
             s.done = true
         }.apply { isDaemon = true; name = "hes-linux-shell-$id" }.start()
         return id
+    }
+
+    fun shellResize(id: Int, cols: Int, rows: Int) {
+        val s = sessions[id] ?: return
+        val c = cols.coerceIn(20, 300)
+        val r = rows.coerceIn(6, 120)
+        runCatching { s.ctlFile?.writeText("$c $r") }
     }
 
     fun shellRead(id: Int): Map<String, Any?> {
@@ -500,6 +598,10 @@ object BuiltinLinux {
     }
 
     fun shellStop(id: Int) {
-        sessions.remove(id)?.p?.let { p -> p.destroy(); Thread { if (!p.waitFor(2, TimeUnit.SECONDS)) p.destroyForcibly() }.start() }
+        sessions.remove(id)?.let { s ->
+            runCatching { s.ctlFile?.delete() }
+            s.p.destroy()
+            Thread { if (!s.p.waitFor(2, TimeUnit.SECONDS)) s.p.destroyForcibly() }.start()
+        }
     }
 }

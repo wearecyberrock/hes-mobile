@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../hub/brand.dart';
 import '../hes_controller.dart';
@@ -11,19 +12,22 @@ import '../tools/termux_cli.dart';
 import '../native/hes_native.dart';
 import 'hes_ui.dart';
 
-/// System → Connected apps: the Composio key and user id, and the accounts connected there
-/// (Gmail, Calendar, Docs, Drive, Sheets, YouTube, Instagram...). The Core finds and calls their tools.
+/// System → Connected apps: embedded Composio v3.1 OAuth right inside HES (connect Gmail, Calendar, Drive, Docs,
+/// Sheets, YouTube, GitHub, Notion, Slack, Discord, Instagram, X, Spotify & 250+ apps in 1 tap).
 class ConnectorsView extends StatefulWidget {
   const ConnectorsView({super.key});
   @override
   State<ConnectorsView> createState() => _ConnectorsViewState();
 }
 
-class _ConnectorsViewState extends State<ConnectorsView> {
+class _ConnectorsViewState extends State<ConnectorsView> with WidgetsBindingObserver {
   final _key = TextEditingController();
   final _user = TextEditingController();
   final _sheet = TextEditingController();
+  final _toolkitSearch = TextEditingController();
   String _termux = '';
+  bool _connecting = false;
+  List<({String slug, String name, String desc})> _foundToolkits = const [];
 
   Future<void> _termuxRefresh() async {
     final t = await TermuxCli.status();
@@ -65,6 +69,7 @@ class _ConnectorsViewState extends State<ConnectorsView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     Composio.instance.config().then((c) {
       if (!mounted) return;
       setState(() {
@@ -77,16 +82,61 @@ class _ConnectorsViewState extends State<ConnectorsView> {
     _termuxRefresh();
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _toolkitSearch.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _hasKey) _check();
+  }
+
+  Future<void> _connectToolkit(String slug, String label) async {
+    if (_connecting) return;
+    setState(() {
+      _connecting = true;
+      _status = 'Preparing embedded sign-in for $label…';
+    });
+    try {
+      final link = await Composio.instance.createConnectLink(slug);
+      await launchUrl(Uri.parse(link.redirectUrl), mode: LaunchMode.externalApplication);
+      if (mounted) setState(() => _status = 'Sign in to $label in your browser, then return to HES — it refreshes automatically.');
+    } catch (err) {
+      if (mounted) setState(() => _status = '$err'.replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _connecting = false);
+    }
+  }
+
+  Future<void> _searchToolkits() async {
+    final q = _toolkitSearch.text.trim();
+    if (q.isEmpty) return;
+    setState(() => _status = 'Searching Composio apps for "$q"…');
+    try {
+      final list = await Composio.instance.listToolkits(query: q, limit: 15);
+      if (!mounted) return;
+      setState(() {
+        _foundToolkits = list;
+        _status = list.isEmpty ? 'No Composio app matched "$q".' : 'Found ${list.length} app${list.length == 1 ? '' : 's'} — tap any to connect.';
+      });
+    } catch (err) {
+      if (mounted) setState(() => _status = '$err'.replaceFirst('Exception: ', ''));
+    }
+  }
+
   Future<void> _check() async {
     setState(() => _status = 'Checking…');
     try {
-      final list = await Composio.instance.accounts();
+      final list = await Composio.instance.accounts(allowEmpty: true);
       final user = (await Composio.instance.config()).user;
       if (!mounted) return;
       setState(() {
         _accounts = list;
         if (user != 'default') _user.text = user; // HES may have found the right user id
-        _status = list.isEmpty ? 'The key works, but no app is connected for user "${_user.text}" yet.' : 'Connected: ${list.where((a) => a.status == 'ACTIVE').length} active.';
+        _status = list.isEmpty ? 'Composio key works! Tap any app below to connect right from HES.' : 'Connected: ${list.where((a) => a.status == 'ACTIVE').length} active.';
       });
     } catch (err) {
       if (mounted) setState(() => _status = '$err'.replaceFirst('Exception: ', ''));
@@ -118,37 +168,82 @@ class _ConnectorsViewState extends State<ConnectorsView> {
 
   @override
   Widget build(BuildContext context) {
+    final activeSlugs = {for (final a in _accounts) if (a.status == 'ACTIVE') a.toolkit.toLowerCase()};
     return HesPage(
       title: 'Connected apps',
-      subtitle: 'GMAIL · CALENDAR · DOCS · DRIVE · SHEETS · YOUTUBE · MORE',
+      subtitle: 'EMBEDDED COMPOSIO · 250+ APPS IN ONE TAP',
       body: ListView(padding: const EdgeInsets.all(14), children: [
         Text(
-            'HES calls your apps through Composio. Connect your own Google, YouTube or Instagram accounts in the Composio '
-            'dashboard (composio.dev → Connected accounts), then paste the project API key here. It stays in this '
-            'phone\'s secure storage. Then just ask: "what\'s on my calendar tomorrow", "email Dana the invoice", '
-            '"add a row to my content sheet".',
+            'Built-in Composio OAuth: paste your Composio project API key once (dashboard.composio.dev → Project Settings → API Keys, starts with ak_), '
+            'then tap any app below to connect it directly from HES. Ask the Core: "what\'s on my calendar", "email Dana", "create a GitHub issue", "add a row to my sheet".',
             style: AssimilisBrand.label(10)),
         const SizedBox(height: 12),
         TextField(
           controller: _key,
           obscureText: true,
-          decoration: InputDecoration(labelText: _hasKey ? 'Composio API key (saved; paste to replace)' : 'Composio API key'),
+          decoration: InputDecoration(labelText: _hasKey ? 'Composio Project API key (saved; paste to replace)' : 'Composio Project API key (ak_…)'),
         ),
-        TextField(controller: _user, decoration: const InputDecoration(labelText: 'Composio user id (the one your accounts are connected under)')),
+        TextField(controller: _user, decoration: const InputDecoration(labelText: 'Composio user id (optional — defaults to "default")')),
         const SizedBox(height: 10),
         Row(children: [
           FilledButton(onPressed: _save, child: const Text('SAVE')),
           const SizedBox(width: 10),
-          if (_hasKey) OutlinedButton(onPressed: _check, child: const Text('CHECK')),
+          if (_hasKey) OutlinedButton(onPressed: _check, child: const Text('REFRESH')),
         ]),
         if (_status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_status, style: AssimilisBrand.label(10, color: Hes.sysSoft))),
-        if (_accounts.isNotEmpty) const SysHeader('Accounts'),
+        if (_hasKey) ...[
+          const SysHeader('Connect an app (1-tap OAuth)'),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final tk in Composio.popularToolkits)
+              ActionChip(
+                avatar: Icon(activeSlugs.contains(tk.$1) ? Icons.check_circle : Icons.add_link, size: 16, color: activeSlugs.contains(tk.$1) ? Hes.green : Hes.sys),
+                label: Text(tk.$2, style: AssimilisBrand.label(10)),
+                onPressed: _connecting ? null : () => _connectToolkit(tk.$1, tk.$2),
+              ),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _toolkitSearch,
+                decoration: const InputDecoration(hintText: 'Search 250+ apps (jira, trello, hubspot, shopify…)', isDense: true),
+                onSubmitted: (_) => _searchToolkits(),
+              ),
+            ),
+            const SizedBox(width: 6),
+            OutlinedButton(onPressed: _searchToolkits, child: const Text('SEARCH')),
+          ]),
+          for (final t in _foundToolkits)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.extension_outlined, color: Hes.sysSoft, size: 18),
+              title: Text(t.name, style: AssimilisBrand.body(12)),
+              subtitle: t.desc.isEmpty ? null : Text(t.desc, maxLines: 1, overflow: TextOverflow.ellipsis, style: AssimilisBrand.label(9)),
+              trailing: TextButton(onPressed: _connecting ? null : () => _connectToolkit(t.slug, t.name), child: const Text('CONNECT')),
+            ),
+        ],
+        if (_accounts.isNotEmpty) const SysHeader('Connected accounts'),
         for (final a in _accounts)
           ListTile(
             dense: true,
             leading: Icon(a.status == 'ACTIVE' ? Icons.link : Icons.link_off, color: a.status == 'ACTIVE' ? Hes.green : Hes.red),
             title: Text(a.toolkit.toUpperCase()),
             subtitle: Text(a.status, style: AssimilisBrand.label(9)),
+            trailing: a.id.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.link_off, size: 18, color: Hes.red),
+                    tooltip: 'Disconnect',
+                    onPressed: () async {
+                      try {
+                        await Composio.instance.disconnectAccount(a.id);
+                        Hes.toast('Disconnected ${a.toolkit}.');
+                        await _check();
+                      } catch (e) {
+                        Hes.toast('$e');
+                      }
+                    },
+                  ),
           ),
         const SysHeader('Agent CLIs (Termux)'),
         Text(

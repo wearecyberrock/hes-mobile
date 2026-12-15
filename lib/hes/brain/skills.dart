@@ -10,7 +10,22 @@ class BrainSkill {
   final String body;
   const BrainSkill(this.name, this.when, this.triggers, this.photo, this.body);
 
-  static const files = ['food_scan', 'workout', 'looksmax_scan', 'sleep_coach', 'life_review', 'forge_addon', 'build_app', 'phone_control', 'social_media', 'chat_objects', 'hes_self'];
+  static const files = [
+    'food_scan',
+    'workout',
+    'looksmax_scan',
+    'sleep_coach',
+    'life_review',
+    'forge_addon',
+    'build_app',
+    'phone_control',
+    'social_media',
+    'chat_objects',
+    'hes_self',
+    'document_read',
+    'script_builder',
+    'overlay_forge',
+  ];
 
   /// The playbooks the Core taught itself (the "skill" action) or the player wrote, kept in `state.ext['skills']`.
   static List<BrainSkill> custom(Map<String, dynamic> ext) => [

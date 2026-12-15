@@ -161,7 +161,7 @@ class HesMessenger {
   }
 
   /// Sends a file (a voice note, a photo, a video) to [to] on [app]. WhatsApp: the chat opens straight on the
-  /// person with the file attached, then HES presses Send ([send] false leaves that to the owner).
+  /// person with the file attached, then HES presses Send and any follow-up OK/Yes confirmation dialog automatically.
   /// Other apps get the file through their own share screen (null = the caller hands the rest to the screen agent).
   Future<String?> sendFile({required String app, required String to, required String path, String caption = '', bool send = true, String what = 'file'}) async {
     final which = appFor(app);
@@ -176,11 +176,16 @@ class HesMessenger {
         if (err != null) return 'WhatsApp did not open the $what: $err';
         if (!send) return 'WhatsApp is open on ${c.name} with the $what attached. Tap send when it looks right.';
         if (!await HesNative.accessibilityOn()) return 'WhatsApp is open on ${c.name} with the $what. Turn on HES Phone Control and I will press Send myself.';
-        final sent = await tapSend(pkg, const ['Send']);
-        return sent ? 'Sent the $what to ${c.name} on WhatsApp.' : 'WhatsApp is open on ${c.name} with the $what, but I could not press Send (did you deny it?). Tap it to finish.';
+        final sent = await tapSendSequence(pkg, primary: const ['Send', 'OK', 'Yes'], followUp: const ['OK', 'Send', 'Yes']);
+        return sent ? 'Sent the $what to ${c.name} on WhatsApp.' : 'WhatsApp is open on ${c.name} with the $what, but I could not press Send/OK (did you deny it?). Tap it to finish.';
       case 'telegram':
         final err = await HesNative.shareFile(path, mime, package: 'org.telegram.messenger', text: caption.isEmpty ? null : caption);
-        return err ?? 'Telegram is open with the $what: pick ${to.trim()} and send.';
+        if (err != null) return err;
+        if (send && await HesNative.accessibilityOn()) {
+          final sent = await tapSendSequence('org.telegram.messenger', primary: const ['Send', 'OK'], followUp: const ['OK', 'Send']);
+          if (sent) return 'Sent the $what on Telegram.';
+        }
+        return 'Telegram is open with the $what: pick ${to.trim()} and send.';
     }
     return null;
   }
@@ -201,6 +206,31 @@ class HesMessenger {
       }
     }
     return false;
+  }
+
+  /// Presses the primary send/confirm button (e.g. "Send" or "OK" on WhatsApp's "Send audio to X?" dialog),
+  /// then watches briefly for a second confirmation button ("OK" / "Yes" / "Send") and taps it automatically too.
+  Future<bool> tapSendSequence(
+    String? pkg, {
+    List<String> primary = const ['Send', 'OK', 'Yes'],
+    List<String> followUp = const ['OK', 'Send', 'Yes'],
+  }) async {
+    final firstOk = await tapSend(pkg, primary);
+    if (!firstOk) return false;
+    final screen = ScreenAutomationService();
+    // Poll briefly (~2.4s) for a secondary confirmation dialog (e.g. "Send voice note to X? [Cancel] [OK]").
+    for (var i = 0; i < 6; i++) {
+      await Future.delayed(const Duration(milliseconds: 400));
+      try {
+        if (pkg != null && await screen.getCurrentPackage() != pkg) break;
+        for (final l in followUp) {
+          if (await screen.clickByText(l)) return true;
+        }
+      } catch (err) {
+        debugPrint('[HES messenger followUp] $err');
+      }
+    }
+    return true;
   }
 }
 

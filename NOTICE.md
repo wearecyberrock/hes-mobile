@@ -47,3 +47,10 @@ New for Assimilis Mobile: `lib/hub/`, `SafetyGate.kt`, `AgentChannel.kt`, the Fu
   https://github.com/termux/libandroid-shmem), both from packages.termux.dev. They run as separate programs; HES's own
   code does not link them. The Ubuntu root filesystem, Node.js and the agent CLIs are downloaded on the phone from
   their official sources and are not part of the APK.
+
+## Added for HES v8 (2026-12)
+
+* **xterm (Dart/Flutter):** `xterm` 4.x (MIT License, TerminalStudio) powers the VT100/xterm-256color Built-in Linux terminal in `lib/hes/ui/linux_view.dart`.
+* **Google ML Kit Text Recognition:** `com.google.mlkit:text-recognition` (Apache-2.0 / Google APIs Terms) powers offline on-device image and screen OCR in `android/.../HesOcr.kt`.
+* **ICM Workspace Layout:** Folder-as-agent-architecture conventions (`00_profile/`, `01_memory/`, `02_skills/`, `03_scripts/`, `04_overlays/`, `AGENTS.md`) follow `wearecyberrock/icm-architect` (MIT).
+

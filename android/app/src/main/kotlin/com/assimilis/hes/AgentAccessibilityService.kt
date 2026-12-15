@@ -87,6 +87,9 @@ class AgentAccessibilityService : AccessibilityService() {
                 event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED || event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)) {
             guard?.onBrowser(pkg, rootInActiveWindow)
         }
+        if (HesActionRecorder.recording) {
+            HesActionRecorder.onEvent(event)
+        }
         val listener = eventListener ?: return
         
         // Filter out events from our own app so we don't record the Stop Overlay button clicks

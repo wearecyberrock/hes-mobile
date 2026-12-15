@@ -20,9 +20,14 @@ class HesNative {
     }
   }
 
-  /// Calls from Android: `homePressed` (HES is the home screen and Home was pressed), `alarmRinging`.
-  static void listen(Future<void> Function(String method) onCall) {
-    _ch.setMethodCallHandler((c) async => onCall(c.method));
+  /// Calls from Android: `homePressed`, `alarmRinging`, `overlayEvent` (with args), `coreOrbTap`, `coreOrbOcr`.
+  static void listen(Future<void> Function(String method) onCall, {Future<void> Function(String method, Map<String, dynamic> args)? onEvent}) {
+    _ch.setMethodCallHandler((c) async {
+      if (onEvent != null && c.arguments is Map) {
+        await onEvent(c.method, (_plain(c.arguments) as Map).cast<String, dynamic>());
+      }
+      return onCall(c.method);
+    });
   }
 
   // ── Guard ──
@@ -226,4 +231,85 @@ class HesNative {
   static Future<void> requestAdmin() => _call('requestAdmin');
   static Future<bool> lockNow() async => await _call<bool>('lockNow') ?? false;
   static Future<void> theftAlarm(bool on, {int seconds = 90}) => _call('theftAlarm', {'on': on, 'seconds': seconds});
+
+  // ── Clipboard image paste & Share-to-HES ──
+  /// Reads an image from the Android clipboard and saves it to cache; returns the file path or null.
+  static Future<String?> clipboardImage() => _call<String>('clipboardImage');
+
+  /// If HES received a shared image/PDF/text via Android Share sheet: {path, text, mime}. Cleared once read.
+  static Future<Map<String, dynamic>?> takeSharedInput() async {
+    final m = await _call<Map>('takeSharedInput');
+    return m?.cast<String, dynamic>();
+  }
+
+  // ── On-device offline OCR (ML Kit) ──
+  /// Runs offline ML Kit OCR on an image file path. Returns {ok, text, blocks, width, height, error?}.
+  static Future<Map<String, dynamic>> ocrImage(String path) async {
+    final m = await _call<Map>('ocrImage', {'path': path});
+    return m == null ? const {'ok': false, 'text': '', 'error': 'OCR is available on Android only'} : (_plain(m) as Map<String, dynamic>);
+  }
+
+  /// Captures the current screen via AccessibilityService and runs offline ML Kit OCR.
+  static Future<Map<String, dynamic>> ocrScreen() async {
+    final m = await _call<Map>('ocrScreen');
+    return m == null ? const {'ok': false, 'text': '', 'error': 'Screen OCR is available on Android 11+ only'} : (_plain(m) as Map<String, dynamic>);
+  }
+
+  // ── Phone settings (silent, vibrate, normal, DND, media volume) ──
+  /// Returns null on success, else a plain-English reason.
+  static Future<String?> setPhoneSetting(String setting, String value) async {
+    if (!_android) return 'Phone settings work on Android only.';
+    return _call<String>('setPhoneSetting', {'setting': setting, 'value': value});
+  }
+
+  // ── Floating WebView Overlays & Popup-Games (HesWebOverlay.kt) ──
+  static Future<bool> overlayPermissionOn() async => await _call<bool>('overlayPermissionOn') ?? false;
+  static Future<void> openOverlaySettings() => _call('openOverlaySettings');
+  static Future<String?> showWebOverlay({
+    required String id,
+    required String title,
+    required String html,
+    bool fullscreen = false,
+    bool dismissible = true,
+    double heightRatio = 0.55,
+  }) async {
+    if (!_android) return 'Floating overlays work on Android only.';
+    return _call<String>('showWebOverlay', {
+      'id': id,
+      'title': title,
+      'html': html,
+      'fullscreen': fullscreen,
+      'dismissible': dismissible,
+      'heightRatio': heightRatio,
+    });
+  }
+
+  static Future<void> dismissWebOverlay() => _call('dismissWebOverlay');
+
+  // ── Follow-Me Action Recorder (HesActionRecorder.kt) ──
+  static Future<bool> startActionRecorder() async => await _call<bool>('startActionRecorder') ?? false;
+  static Future<List<Map<String, dynamic>>> peekActionRecorder() async {
+    final l = await _call<List>('peekActionRecorder');
+    return l == null ? const [] : l.whereType<Map>().map((m) => _plain(m) as Map<String, dynamic>).toList();
+  }
+
+  static Future<List<Map<String, dynamic>>> stopActionRecorder() async {
+    final l = await _call<List>('stopActionRecorder');
+    return l == null ? const [] : l.whereType<Map>().map((m) => _plain(m) as Map<String, dynamic>).toList();
+  }
+
+  // ── Floating Core Orb (HesCoreOrb.kt) ──
+  static Future<bool> coreOrbOn() async => await _call<bool>('coreOrbOn') ?? false;
+  static Future<String?> setCoreOrb(bool on) async {
+    if (!_android) return 'Floating Core Orb works on Android only.';
+    return _call<String>('setCoreOrb', {'on': on});
+  }
+
+  // ── Live Real-Time Sensor & Wearable Telemetry (HesLiveTelemetry.kt) ──
+  static Future<bool> startLiveTelemetry() async => await _call<bool>('startLiveTelemetry') ?? false;
+  static Future<void> stopLiveTelemetry() => _call('stopLiveTelemetry');
+  static Future<Map<String, dynamic>?> readLiveTelemetry() async {
+    final m = await _call<Map>('readLiveTelemetry');
+    return m == null ? null : (_plain(m) as Map<String, dynamic>);
+  }
 }

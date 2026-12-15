@@ -24,6 +24,7 @@ object HesChannel {
     private const val HOME_ALIAS = "com.assimilis.hes.HesHome"
     var channel: MethodChannel? = null
     var launchedAsHome = false
+    @Volatile var pendingShared: Map<String, Any?>? = null
 
     fun register(engine: FlutterEngine, activity: Activity) {
         val ctx = activity.applicationContext
@@ -213,11 +214,88 @@ object HesChannel {
                         )
                     }
                     "linuxShellStart" -> result.success(
-                        BuiltinLinux.shellStart(ctx, call.argument<String>("command") ?: "bash", call.argument<Map<String, String>>("env") ?: emptyMap())
+                        BuiltinLinux.shellStart(
+                            ctx,
+                            call.argument<String>("command") ?: "bash",
+                            call.argument<Map<String, String>>("env") ?: emptyMap(),
+                            call.argument<Int>("cols") ?: 80,
+                            call.argument<Int>("rows") ?: 24,
+                        )
                     )
+                    "linuxShellResize" -> {
+                        BuiltinLinux.shellResize(
+                            call.argument<Int>("id") ?: 0,
+                            call.argument<Int>("cols") ?: 80,
+                            call.argument<Int>("rows") ?: 24,
+                        )
+                        result.success(true)
+                    }
                     "linuxShellRead" -> result.success(BuiltinLinux.shellRead(call.argument<Int>("id") ?: 0))
                     "linuxShellWrite" -> { BuiltinLinux.shellWrite(call.argument<Int>("id") ?: 0, call.argument<String>("text") ?: ""); result.success(true) }
                     "linuxShellStop" -> { BuiltinLinux.shellStop(call.argument<Int>("id") ?: 0); result.success(true) }
+                    // ── Clipboard image paste & Share-to-HES ──
+                    "clipboardImage" -> result.success(clipboardImage(ctx))
+                    "takeSharedInput" -> {
+                        val s = pendingShared
+                        pendingShared = null
+                        result.success(s)
+                    }
+                    // ── Offline on-device OCR (ML Kit) ──
+                    "ocrImage" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        HesOcr.ocrFile(ctx, path) { res ->
+                            activity.runOnUiThread { result.success(res) }
+                        }
+                    }
+                    "ocrScreen" -> {
+                        HesOcr.ocrScreen { res ->
+                            activity.runOnUiThread { result.success(res) }
+                        }
+                    }
+                    // ── Phone settings (silent, vibrate, normal, DND, media volume) ──
+                    "setPhoneSetting" -> result.success(
+                        setPhoneSetting(
+                            ctx,
+                            call.argument<String>("setting") ?: "",
+                            call.argument<String>("value") ?: "",
+                        )
+                    )
+                    // ── Floating WebView Overlays & Popup-Games (HesWebOverlay.kt) ──
+                    "overlayPermissionOn" -> result.success(HesWebOverlay.canDraw(ctx))
+                    "openOverlaySettings" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            val i = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
+                            runCatching { activity.startActivity(i) }
+                        }
+                        result.success(true)
+                    }
+                    "showWebOverlay" -> result.success(
+                        HesWebOverlay.show(
+                            ctx,
+                            call.argument<String>("id") ?: "overlay",
+                            call.argument<String>("title") ?: "HES",
+                            call.argument<String>("html") ?: "",
+                            call.argument<Boolean>("fullscreen") ?: false,
+                            call.argument<Boolean>("dismissible") ?: true,
+                            (call.argument<Number>("heightRatio") ?: 0.55).toDouble(),
+                        )
+                    )
+                    "dismissWebOverlay" -> { HesWebOverlay.dismiss(ctx); result.success(true) }
+                    // ── Follow-Me Action Recorder (HesActionRecorder.kt) ──
+                    "startActionRecorder" -> result.success(HesActionRecorder.start())
+                    "peekActionRecorder" -> result.success(HesActionRecorder.peek())
+                    "stopActionRecorder" -> result.success(HesActionRecorder.stop())
+                    // ── Floating Core Orb (HesCoreOrb.kt) ──
+                    "coreOrbOn" -> result.success(HesCoreOrb.isShowing)
+                    "setCoreOrb" -> {
+                        val on = call.argument<Boolean>("on") == true
+                        if (on) result.success(HesCoreOrb.show(ctx))
+                        else { HesCoreOrb.hide(ctx); result.success(null) }
+                    }
+                    // ── Live Real-Time Sensor & Wearable Telemetry (HesLiveTelemetry.kt) ──
+                    "startLiveTelemetry" -> result.success(HesLiveTelemetry.start(ctx))
+                    "stopLiveTelemetry" -> { HesLiveTelemetry.stop(); result.success(true) }
+                    "readLiveTelemetry" -> result.success(HesLiveTelemetry.read(ctx))
                     else -> result.notImplemented()
                 }
             } catch (e: Exception) {
@@ -403,5 +481,103 @@ object HesChannel {
             put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
         })
         return null
+    }
+
+    /** Copies any readable content:// URI (clipboard image, shared screenshot, PDF) into HES's cache folder. */
+    fun copyUriToCache(ctx: Context, uri: Uri, mimeHint: String = ""): String? {
+        return runCatching {
+            val mime = (ctx.contentResolver.getType(uri) ?: mimeHint).lowercase()
+            val ext = when {
+                mime.contains("png") -> "png"
+                mime.contains("webp") -> "webp"
+                mime.contains("gif") -> "gif"
+                mime.contains("pdf") -> "pdf"
+                mime.contains("text") -> "txt"
+                else -> "jpg"
+            }
+            val dir = java.io.File(ctx.cacheDir, "hes_inbox").apply { mkdirs() }
+            // Keep inbox tidy (drop files older than 48h).
+            val cutoff = System.currentTimeMillis() - 48L * 3600_000L
+            dir.listFiles()?.forEach { if (it.lastModified() < cutoff) runCatching { it.delete() } }
+            val out = java.io.File(dir, "hes-${System.currentTimeMillis()}.$ext")
+            ctx.contentResolver.openInputStream(uri)?.use { inp ->
+                java.io.FileOutputStream(out).use { o ->
+                    val buf = ByteArray(32 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > 25L * 1024 * 1024) throw IllegalStateException("File over 25 MB")
+                        o.write(buf, 0, n)
+                    }
+                }
+            } ?: return null
+            if (out.length() > 0) out.absolutePath else null
+        }.getOrNull()
+    }
+
+    /** Reads an image from the Android system clipboard (screenshot, copied photo, browser copy) and saves it to cache. */
+    private fun clipboardImage(ctx: Context): String? {
+        return runCatching {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return null
+            val clip = cm.primaryClip ?: return null
+            for (i in 0 until clip.itemCount) {
+                val uri = clip.getItemAt(i)?.uri ?: continue
+                val mime = ctx.contentResolver.getType(uri)?.lowercase() ?: ""
+                if (mime.startsWith("image/") || uri.toString().contains("image", ignoreCase = true) ||
+                    uri.toString().contains("screenshot", ignoreCase = true)) {
+                    val saved = copyUriToCache(ctx, uri, mime.ifEmpty { "image/png" })
+                    if (saved != null) return saved
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    /** Changes common Android settings (ringer silent/vibrate/normal, DND, volume). Returns null on success else reason. */
+    private fun setPhoneSetting(ctx: Context, setting: String, value: String): String? {
+        val k = setting.trim().lowercase()
+        val v = value.trim().lowercase()
+        return runCatching {
+            when (k) {
+                "ringer", "sound", "silent" -> {
+                    val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                    val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                    if ((v == "silent" || v == "mute" || (k == "silent" && (v == "on" || v == "true"))) && !nm.isNotificationPolicyAccessGranted) {
+                        return "Allow Do Not Disturb access for HES so it can silence the ringer."
+                    }
+                    am.ringerMode = when {
+                        v == "silent" || v == "mute" || (k == "silent" && (v == "on" || v == "true")) -> android.media.AudioManager.RINGER_MODE_SILENT
+                        v == "vibrate" -> android.media.AudioManager.RINGER_MODE_VIBRATE
+                        else -> android.media.AudioManager.RINGER_MODE_NORMAL
+                    }
+                    null
+                }
+                "dnd", "do_not_disturb" -> {
+                    val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                    if (!nm.isNotificationPolicyAccessGranted) {
+                        return "Allow Do Not Disturb access for HES in Android Settings first."
+                    }
+                    val on = v in setOf("on", "true", "1", "priority", "alarms", "total")
+                    val filter = when {
+                        !on -> android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+                        v == "alarms" -> android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS
+                        v == "total" -> android.app.NotificationManager.INTERRUPTION_FILTER_NONE
+                        else -> android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                    }
+                    nm.setInterruptionFilter(filter)
+                    null
+                }
+                "volume", "media_volume" -> {
+                    val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                    val pct = v.replace("%", "").toIntOrNull()?.coerceIn(0, 100) ?: return "Give volume as 0-100."
+                    val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+                    am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (max * pct / 100), 0)
+                    null
+                }
+                else -> "Unknown phone setting: $setting"
+            }
+        }.getOrElse { it.message ?: "Failed to change $setting" }
     }
 }

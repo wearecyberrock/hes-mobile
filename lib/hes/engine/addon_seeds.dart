@@ -29,6 +29,15 @@ class AddonSeeds {
     AddonSeed('browser', 'Browser', 'A web browser with a URL bar that HES can read and click in. The Website Shield applies.', 'tools',
         RegExp(r'^(?:web )?browser$|^(?:a )?web ?view$|^internet$'),
         kind: 'browser', fullscreen: true),
+    AddonSeed('hologram_3d', '3D Hologram', 'Interactive 3D wireframe hologram studio (reactor, torus, DNA, car, globe) with explode mode and 30fps WebM video recording.', 'creative',
+        RegExp(r'^(?:3d )?hologram(?: studio| viewer)?$|^hologram video$'),
+        fullscreen: true),
+    AddonSeed('cyber_racer_3d', 'Cyber Racer 3D', 'Offline 3D neon highway car racing game with nitro boost, traffic AI and high-score tracking.', 'games',
+        RegExp(r'^(?:3d )?(?:car |cyber )?(?:racer|racing|car) game$|^cyber racer$'),
+        fullscreen: true),
+    AddonSeed('code_ide', 'Pocket Code IDE', 'Offline HTML/CSS/JS/3D Canvas code editor with live sandbox preview and error console.', 'tools',
+        RegExp(r'^(?:pocket )?(?:code )?(?:ide|editor|sandbox|playground)$'),
+        fullscreen: true),
   ];
 
   static String _norm(String s) => s

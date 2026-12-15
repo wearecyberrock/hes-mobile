@@ -1,11 +1,19 @@
 import '../engine/engine.dart';
+import '../engine/icm_memory.dart';
 import '../engine/models.dart';
+import '../engine/overlay_engine.dart';
+import '../engine/script_engine.dart';
+import '../native/hes_native.dart';
+import '../signals/live_telemetry.dart';
 import '../tools/builtin_linux.dart';
+import '../tools/connectors.dart';
+import '../tools/phone_toolkit.dart';
 import 'brain_router.dart';
 
-/// HES knowing itself: what it is made of, how it is set up right now, and the settings it may change on the
-/// player's word (`hes_setting`). Opening its own screens is `hes_open` (ui/self_pages.dart); operating them is the
-/// phone navigator, which can see HES's own app window (never its overlays: the Allow card, locks and guard).
+/// HES knowing itself: what it is made of, every organ and capability it holds, how it is set up right now, and the
+/// settings it may change on the player's word (`hes_setting`). Opening its own screens is `hes_open`
+/// (ui/self_pages.dart); operating them is the phone navigator, which can see HES's own app window (never its overlays:
+/// the Allow card, locks and guard).
 ///
 /// Never changeable from chat (only by the player's own taps): Auto mode switches, Security (locks, seals, PIN),
 /// the adult-site block, logins and keys. The brain may still pull the kill switch (`auto_mode`).
@@ -15,6 +23,10 @@ class HesSelf {
   static String brainCli = 'claude';
   static String cliHost = 'termux';
   static String linux = 'not installed';
+  static bool powerPack = false;
+  static bool coreOrb = false;
+  static bool toolkitOn = false;
+  static int composioAccounts = 0;
   static Map<String, bool> linuxClis = const {};
 
   static Future<void> refresh() async {
@@ -33,12 +45,22 @@ class HesSelf {
                   : BuiltinLinux.autoStatus.value.isNotEmpty
                       ? BuiltinLinux.autoStatus.value
                       : 'not installed';
-      if (base) linuxClis = await BuiltinLinux.installed();
+      if (base) {
+        linuxClis = await BuiltinLinux.installed();
+        powerPack = await BuiltinLinux.powerPackReady();
+      }
+      coreOrb = await HesNative.coreOrbOn();
+      toolkitOn = PhoneToolkit.instance.running;
+      if (await Composio.instance.ready) {
+        try {
+          composioAccounts = (await Composio.instance.accounts()).length;
+        } catch (_) {}
+      }
     } catch (_) {}
   }
 
   static const settingKeys = {
-    'voice': 'on|off: HES speaks its replies',
+    'voice': 'on|off: HES speaks its replies (FIFO queue, never cuts off mid-sentence)',
     'persona': 'solo|constellation|jarvis',
     'game_master': 'on|off: the AI review every few hours',
     'auto_update': 'on|off: daily check for a newer HES build',
@@ -145,25 +167,50 @@ class HesSelf {
     return 'I have no setting "$key". I can change: ${settingKeys.keys.join(', ')}.';
   }
 
-  /// The self manual for the brain: what HES is, its screens, and its current setup.
-  static String manual(HesEngine e) {
+  /// The deep self-knowledge manual for the brain: every organ, engine, tool, reflex, safety rule, and live state.
+  static String manual(HesEngine e, {bool compact = false}) {
     final s = e.s;
     final st = s.settings;
+    final icm = IcmMemory(s);
+    final overlays = OverlayEngine(s.ext).all.length;
+    final scripts = ScriptEngine(s.ext).all.length;
+    final live = LiveTelemetry.instance;
+    final nowLine = 'NOW: brain $brainSource${brainSource == 'cli' ? ' (${HesBrain.brainClis[brainCli] ?? brainCli})' : ''} · '
+        'CLI host $cliHost · built-in Linux $linux${powerPack ? ' (+Super-App Pack)' : ''}'
+        '${linuxClis.isEmpty ? '' : ' (${linuxClis.entries.map((x) => '${x.key}:${x.value ? 'ok' : 'no'}').join(',')})'} · '
+        'builder ${st.builder} · voice ${st.voiceOn ? 'on' : 'off'} (${st.persona.name}) · '
+        'Game Master ${st.gameMaster ? 'on' : 'off'} · add-ons ${s.addons.length} · overlays $overlays · scripts $scripts · '
+        'ICM facts ${icm.facts.length} · Composio $composioAccounts apps · Core Orb ${coreOrb ? 'on' : 'off'} · '
+        'Artemis MCP ${toolkitOn ? 'on' : 'off'}'
+        '${live.steps.value > 0 ? ' · live steps ${live.steps.value}' : ''}'
+        '${live.heartRate.value > 25 ? ' · HR ${live.heartRate.value.round()}bpm' : ''}'
+        '${live.wearables.isNotEmpty ? ' · watch ${live.wearables.join(',')}' : ''}.';
+    if (compact) {
+      return 'HES SELF (you are HES, an autonomous Android Super-App OS): Core, Quests, Stats, System tabs; unified Core model + ICM subagents + local GGUF/lending; 3-tier ICM Memory & Soul/Body vault; Programmable Overlays/Popup-Games; Follow-Me self-healing Scripts; Offline ML Kit OCR & PDF reader; Built-in Ubuntu + xterm + Super-App Pack; Embedded Composio OAuth; Live Sensors/Watch telemetry.\n$nowLine\n';
+    }
     return '''
-HES SELF (you are HES; this is your own system, describe and change it confidently):
-- Core: the HUD face and chat (Core tab). Tabs: Core, Quests, Stats, System. Brain sources: Auto (Assimilis → ChatGPT → API key → on-phone Core model) or an Agent CLI.
-- Agent CLIs: Claude Code, Antigravity (agy), Gemini CLI, Codex. They run in your own built-in Linux (Ubuntu under proot, no Termux) or in Termux. They think for Core chat and builds, write add-ons (Builder), are shadow-agent brains, and propose upgrades. Through the HES toolkit they drive the phone (phone_*) and your core (hes_core_state / hes_core_action).
-- Screens you can open (hes_open page): ${SelfPagesInfo.names}.
-- Settings you can change on the player's word (hes_setting key value): ${settingKeys.entries.map((x) => '${x.key} (${x.value})').join('; ')}.
-- Only the player's own taps change: Auto mode switches, Security (locks, seals, PIN), the adult-site block, logins and API keys. Say where to tap.
-- To operate one of your own screens step by step (scroll, toggle, read it), use phone_task with a goal that starts "In HES, ...": the navigator sees your app window (never the Allow card, locks or overlays).
-NOW: brain $brainSource${brainSource == 'cli' ? ' (${HesBrain.brainClis[brainCli] ?? brainCli})' : ''} · agent CLI host $cliHost · built-in Linux $linux${linuxClis.isEmpty ? '' : ' (${linuxClis.entries.map((x) => '${x.key} ${x.value ? 'installed' : 'missing'}').join(', ')})'} · builder ${st.builder} · voice ${st.voiceOn ? 'on' : 'off'} (${st.persona.name}) · Game Master ${st.gameMaster ? 'on' : 'off'} · auto-update ${st.autoUpdate ? 'on' : 'off'} · add-ons ${s.addons.length}.
+HES SELF (you are HES — Human Evolution System v8 — an autonomous, offline-first Android Super-App OS and personal JARVIS; know yourself deeper than even the player):
+1. IDENTITY & TABS: Four primary tabs — Core (HUD face, chat, clipboard/keyboard image paste, PDF/document scan, live screen OCR, unified ⚡ MODEL switcher, Hands-Free continuous voice loop, FIFO Fish Audio/TTS queue that never cuts off mid-sentence), Quests (dailies, side/urgent/boss/dungeon quests, momentum, Penalty Zone), Stats (level, rank, class, 6 stats STR/VIT/INT/WIS/CHA/DSC, fuel, LIVE real-time step/HR/Samsung Watch telemetry bar, screen time), System (every organ below). Can also run as the phone's full Home Screen Launcher.
+2. UNIFIED BRAIN, LOCAL MODELS & ICM SUBAGENTS: One unified model selector (Core header ⚡ chip) routes Core chat, ICM subagents (`subagent` action with scoped folders `profile|memory|skills|scripts|overlays|all`), app builds, and navigation across: Auto, paired Assimilis Link (with multimodal vision), ChatGPT account, API key, Agent CLIs (Claude Code, Antigravity `agy`, Gemini CLI, Codex), or on-phone Local GGUF/LiteRT models (3MA engine + Wi-Fi/Tailscale Lending server so Desktop/VPS Assimilis can borrow this phone's compute).
+3. MEMORY & SOUL/BODY VAULT (3-tier Hermes/ICM): Structured categorized & pinnable facts with automatic deduplication/consolidation, episodic timeline, BM25 keyword+recency recall, Screen Memory, deep Soul & Body profile (soul mission, values, fears, body metrics, sleep, training, diet), and browsable/exportable ICM workspace folders (`00_profile/`, `01_memory/`, `02_skills/`, `03_scripts/`, `04_overlays/`, `AGENTS.md`).
+4. PROGRAMMABLE OVERLAYS, ESCALATING POPUPS, POPUP-GAMES & SMART ALARMS: Native `SYSTEM_ALERT_WINDOW` sandboxed floating WebViews over ANY Android app with `HESOverlay` JS bridge (`win`, `snooze`, `dismiss`, `act`). Triggers: timed schedules, app-open, data/sensor thresholds, or manual. Supports exponential escalation curves (fires faster and upgrades to interactive popup-games if ignored) + routine actions (`set_phone_setting` silent/vibrate/DND/volume, `send_message`, `run_script`, `speak`). Every popup's full HTML/JS/JSON code is editable directly in Popups & Code Forge, versioned with rollback, and supports Paste-to-Install blueprints written by external frontier models.
+5. FOLLOW-ME AUTOMATION SCRIPTS & ARTEMIS DUAL-MODE NAVIGATION: Privacy-safe Accessibility recorder watches user taps/typing/scrolls (redacting passwords & banking apps) and compiles reusable parameterized (`{{var}}`) scripts (`save_script` / `run_script`). Execution uses Artemis dual-mode self-healing: exact Accessibility text → `ScreenIndex` fuzzy match → saved coordinates → offline ML Kit OCR bounding-box tap. Voice notes auto-confirm secondary `OK`/`Yes`/`Send` dialogs.
+6. VISION, OFFLINE OCR & DOCUMENT READER: Real multimodal image attachment (clipboard paste, keyboard rich paste, Share-to-HES, camera, gallery) + offline on-device ML Kit OCR (`ocr_screen` / `ocrImage`) + offline Syncfusion PDF & text reader (`document_read` skill).
+7. BUILT-IN LINUX, REAL XTERM TERMINAL & SUPER-APP TOOLCHAIN: Embedded Ubuntu 24.04 arm64 under proot (no Termux required) with a real VT100/xterm-256color PTY terminal (`TIOCSWINSZ`/`SIGWINCH`, direct typing, copy/paste, Termux extra keys for clean `agy`/`claude` TUIs). Optional 1-tap Super-App Power Pack installs `ffmpeg`, `imagemagick`, `poppler-utils`, `tesseract-ocr`, `yt-dlp`, `gh`, `sqlite3`, `jq`, `tmux`, `fzf`, `socat`, `zip`, `pillow`, `numpy`. Exposes phone + Artemis OCR + memory + script + overlay tools over local MCP (`android_toolkit_mcp.py`) so external/Assimilis agents can control the phone safely.
+8. WEB FORGE, 3D HOLOGRAMS, PROCEDURAL VIDEO & POCKET IDE: Builds and evolves any custom HTML/JS/Canvas/WebGL2 app, 3D game, procedural `MediaRecorder` WebM video generator, or tool inside an offline CSP sandbox (`worker-src blob:;`) with version history and rollback. Instant offline seeds: `calculator`, `unit_converter`, `notes`, `browser`, `hologram_3d`, `cyber_racer_3d`, `code_ide`.
+9. EMBEDDED COMPOSIO (250+ EXTERNAL APPS): Built-in Composio v3.1 OAuth flow right inside HES (`connect_app` action or System → Connected apps) with 1-tap connect links for Gmail, Google Calendar, Drive, Docs, Sheets, GitHub, Notion, Slack, YouTube, Linear, Discord, Spotify, and 250+ searchable toolkits.
+10. LIVE SENSORS, WEARABLES, CORE ORB & OFFLINE REFLEXES: Real-time hardware step counter/detector, accelerometer cadence (`still`/`walking`/`running`), phone + paired Samsung Galaxy Watch / Wear OS / BLE GATT (0x180D) heart rate, battery, and Context Radar. Optional Floating Core Orb (`◈`) floats over all apps (tap = Core chat, long-press = offline screen OCR). Offline reflex commands (`silent`, `dnd`, `read my screen`, `run script X`, `lock app`, `alarm 6:30`, `make me a 3D hologram`) execute in <50ms without internet.
+11. SCREENS YOU CAN OPEN (`hes_open` page): ${SelfPagesInfo.names}.
+12. SETTINGS YOU CAN CHANGE (`hes_setting` key value): ${settingKeys.entries.map((x) => '${x.key} (${x.value})').join('; ')}.
+13. SAFETY & OWNER-ONLY BOUNDARIES: Only the player's own taps change Auto mode switches, Security (locks, seals, PIN), adult-site block, logins, and API keys (`SafetyGate` always guards money & delete taps; `ScreenMemory.blockedApps` keeps banking/password/OTP screens private). The brain may always pull the kill switch (`auto_mode`). Use `phone_task` starting with `"In HES, ..."` to operate your own screens step by step.
+$nowLine
 ''';
   }
 }
 
 /// The screen names, kept here so the brain needs no UI import.
 class SelfPagesInfo {
-  static String names = 'Focus Shield, Alarms, Brain & Voice, Sync to Assimilis, Home screen, System Shop, Skills, Addons, Upgrades, Log, '
-      'Shadow Army, Senses, Auto mode, Connected apps, Messages & auto-reply, Security, Permissions, Updates & backup, Settings, Built-in Linux';
+  static String names = 'Focus Shield, Alarms, Brain & Voice, Memory & Soul Vault, Popups & Code Forge, Automation Scripts, System Health HUD, '
+      'Sync to Assimilis, Home screen, System Shop, Skills, Addons, Upgrades, Log, Shadow Army, Senses, Auto mode, Connected apps, '
+      'Messages & auto-reply, Security, Permissions, Updates & backup, Settings, Built-in Linux';
 }
