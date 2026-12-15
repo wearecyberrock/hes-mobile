@@ -60,7 +60,7 @@
     <application
         android:label="HES"
         android:usesCleartextTraffic="true"
-        android:name=".HesApplication"
+        android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:largeHeap="true">
         <activity

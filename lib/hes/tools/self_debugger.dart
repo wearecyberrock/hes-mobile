@@ -93,11 +93,20 @@ class SelfDebugger {
     _persist();
   }
 
+  Timer? _persistTimer;
+
   void _persist() {
     final ext = _ext;
     if (ext == null) return;
     ext['errorVault'] = _entries.map((e) => Map<String, dynamic>.from(e)).toList();
-    _onChanged?.call();
+    final cb = _onChanged;
+    if (cb == null) return;
+    _persistTimer?.cancel();
+    _persistTimer = Timer(const Duration(milliseconds: 500), () {
+      try {
+        cb();
+      } catch (_) {}
+    });
   }
 
   /// Produces a redacted diagnostic bundle suitable for Core chat, clipboard copy, or `hes_diagnose` MCP tool.

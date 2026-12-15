@@ -37,11 +37,6 @@ class MainActivity : FlutterActivity() {
     private var pendingModelsDir: String? = null
     private val monitoredInAppDownloads = ConcurrentHashMap.newKeySet<Long>()
 
-    override fun provideFlutterEngine(context: Context): FlutterEngine =
-        HesApplication.getOrCreateEngine(context)
-
-    override fun shouldDestroyEngineWithHost(): Boolean = false
-
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AgentChannel.register(flutterEngine, applicationContext)
