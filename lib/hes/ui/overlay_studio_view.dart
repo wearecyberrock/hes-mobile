@@ -72,6 +72,9 @@ class _OverlayStudioViewState extends State<OverlayStudioView> with SingleTicker
       html: rule.html.isEmpty ? '<p>${rule.description.isEmpty ? rule.name : rule.description}</p><button onclick="HESOverlay.dismiss()">OK</button>' : rule.html,
       fullscreen: rule.mode == 'fullscreen' || rule.mode == 'game_lock',
       dismissible: true,
+      heightRatio: (rule.mode == 'banner' || rule.mode == 'silent_nudge') ? 0.24 : 0.50,
+      durationSeconds: rule.effectiveDurationSeconds,
+      mode: rule.mode,
     );
     if (err != null) {
       Hes.toast(err);
@@ -101,6 +104,7 @@ class _OverlayStudioViewState extends State<OverlayStudioView> with SingleTicker
         final rule = HesOverlayRule.fromJson(bp.payload);
         OverlayEngine(hes.state.ext).upsert(rule, preserveGrants: false);
         hes.changed();
+        hes.syncOverlaysNative();
         Hes.toast('Installed overlay "${rule.name}" (review permissions before live launch).');
         _tabs.animateTo(0);
         break;
@@ -180,7 +184,7 @@ class _OverlayStudioViewState extends State<OverlayStudioView> with SingleTicker
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(r.name.toUpperCase(), style: AssimilisBrand.label(11, color: AssimilisBrand.text)),
-                      Text('${r.mode} · trigger: ${r.triggerKind}${r.escalation.enabled ? ' · escalating (${r.escalation.initialMinutes}m→${r.escalation.minMinutes}m)' : ''}',
+                      Text('${r.mode} · trigger: ${r.triggerKind}${r.effectiveIntervalSeconds > 0 ? ' (${r.effectiveIntervalSeconds}s)' : ''}${r.effectiveDurationSeconds > 0 ? ' · auto-hide ${r.effectiveDurationSeconds}s' : ''}${r.escalation.enabled ? ' · escalating (${r.escalation.initialMinutes}m→${r.escalation.minMinutes}m)' : ''}',
                           style: AssimilisBrand.label(9, color: Hes.sysSoft)),
                     ]),
                   ),
@@ -190,6 +194,7 @@ class _OverlayStudioViewState extends State<OverlayStudioView> with SingleTicker
                       r.enabled = v;
                       eng.upsert(r);
                       hes.changed();
+                      hes.syncOverlaysNative();
                     },
                   ),
                 ]),
@@ -214,6 +219,7 @@ class _OverlayStudioViewState extends State<OverlayStudioView> with SingleTicker
                       onPressed: () {
                         eng.rollback(r.id);
                         hes.changed();
+                        hes.syncOverlaysNative();
                         Hes.toast('Rolled back "${r.name}".');
                       },
                       child: Text('UNDO (${r.history.length})'),
@@ -223,6 +229,7 @@ class _OverlayStudioViewState extends State<OverlayStudioView> with SingleTicker
                     onPressed: () {
                       eng.delete(r.id);
                       hes.changed();
+                      hes.syncOverlaysNative();
                     },
                   ),
                 ]),
@@ -251,6 +258,7 @@ class _OverlayStudioViewState extends State<OverlayStudioView> with SingleTicker
                     final copy = HesOverlayRule.fromJson(tpl.toJson())..id = 'ov_${DateTime.now().millisecondsSinceEpoch}';
                     OverlayEngine(hes.state.ext).upsert(copy, preserveGrants: false);
                     hes.changed();
+                    hes.syncOverlaysNative();
                     Hes.toast('Cloned "${tpl.name}" into MY POPUPS.');
                     _tabs.animateTo(0);
                   },

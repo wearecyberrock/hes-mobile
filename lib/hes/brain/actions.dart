@@ -419,6 +419,37 @@ class InstantParser {
       ]);
     }
 
+    // Repeating auto-disappearing floating popup everywhere:
+    // "make a popup that pops up everywhere every 30 seconds and disappears after 5 seconds"
+    if (RegExp(r'\bpop ?ups?\b|\boverlay\b').hasMatch(l) && RegExp(r'\bevery\b|\binterval\b|\bdisappear|\bauto ?(?:hide|close|dismiss)|\beverywhere\b').hasMatch(l)) {
+      final everyMatch = RegExp(r'every\s+(\d{1,3})\s*(s|sec|secs|seconds?|m|min|mins|minutes?)').firstMatch(l);
+      final hideMatch = RegExp(r'(?:disappears?|hides?|dismiss(?:es)?|closes?|lasts?|vanish(?:es)?|stays?(?:\s+up)?|for)\s*(?:after|for)?\s*(\d{1,3})\s*(s|sec|secs|seconds?|m|min|mins|minutes?)').firstMatch(l);
+      final n = int.tryParse(everyMatch?.group(1) ?? '') ?? 30;
+      final unit = everyMatch?.group(2) ?? 's';
+      final intSec = unit.startsWith('m') ? (n * 60) : n;
+      final hideN = int.tryParse(hideMatch?.group(1) ?? '') ?? 6;
+      final hideUnit = hideMatch?.group(2) ?? 's';
+      final durSec = hideUnit.startsWith('m') ? (hideN * 60) : hideN;
+      final msg = raw.replaceAll(RegExp(r'^(?:hes,?\s*)?(?:make|create|show|give|build|set)(?:\s+me)?\s+(?:a\s+)?', caseSensitive: false), '').trim();
+      return r('Live floating banner armed: pops up everywhere every ${intSec}s and auto-hides after ${durSec}s.', [
+        BrainAction('save_overlay', {
+          'name': 'Live Interval Nudge',
+          'description': msg,
+          'mode': 'banner',
+          'triggerKind': 'interval',
+          'intervalSeconds': intSec.clamp(5, 86400),
+          'durationSeconds': durSec.clamp(2, 300),
+          'triggerConfig': {
+            'intervalSeconds': intSec.clamp(5, 86400),
+            if (intSec >= 60) 'intervalMinutes': (intSec / 60).round().clamp(1, 1440),
+            'durationSeconds': durSec.clamp(2, 300),
+          },
+          'perms': ['overlay'],
+          'html': '<div style="text-align:center"><div style="color:#00E5FF;font-weight:800;font-size:15px">[ SYSTEM PULSE ]</div><p style="margin:6px 0 0;color:#E6F4F1;font-size:13px">${msg.replaceAll('<', '&lt;')}</p></div>',
+        }),
+      ]);
+    }
+
     // Phone control
     final open = RegExp(r'^(?:open|launch|start) (.+)$').firstMatch(l);
     if (open != null && !RegExp(r'dungeon|timer|focus|raid|boss|wake').hasMatch(l)) {

@@ -58,6 +58,7 @@ class AgentAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         guard = HesGuard(this).also { it.start() }
+        HesWebOverlay.ensureScheduler(this)
         val f = android.content.IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
@@ -79,8 +80,10 @@ class AgentAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            guard?.onForeground(event.packageName?.toString())
-            HesSecurity.onForeground(this, event.packageName?.toString())
+            val p = event.packageName?.toString()
+            guard?.onForeground(p)
+            HesSecurity.onForeground(this, p)
+            if (p != null && p != ownPackageName) HesWebOverlay.tick(this, p)
         }
         val pkg = event.packageName?.toString()
         if (pkg != null && guard != null && isBrowser(pkg) && (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||

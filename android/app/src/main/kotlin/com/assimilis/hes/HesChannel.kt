@@ -278,8 +278,14 @@ object HesChannel {
                             call.argument<Boolean>("fullscreen") ?: false,
                             call.argument<Boolean>("dismissible") ?: true,
                             (call.argument<Number>("heightRatio") ?: 0.55).toDouble(),
+                            call.argument<Int>("durationSeconds") ?: 0,
+                            call.argument<String>("mode") ?: "card",
                         )
                     )
+                    "syncOverlays" -> {
+                        HesWebOverlay.syncRules(ctx, call.argument<String>("rules") ?: "[]")
+                        result.success(true)
+                    }
                     "dismissWebOverlay" -> { HesWebOverlay.dismiss(ctx); result.success(true) }
                     // ── Follow-Me Action Recorder (HesActionRecorder.kt) ──
                     "startActionRecorder" -> result.success(HesActionRecorder.start())

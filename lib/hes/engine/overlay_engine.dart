@@ -68,6 +68,10 @@ class HesOverlayRule {
   /// Actions executed when triggered: [{type: "set_phone_setting"|"send_message"|"run_script"|"guard"|"speak"|"show_overlay", ...}]
   List<Map<String, dynamic>> actions;
   String html;
+  /// Optional auto-disappear duration in seconds (0 = stays open until dismissed/won).
+  int durationSeconds;
+  /// Optional repeat interval in seconds (when > 0, overrides intervalMinutes for sub-minute intervals).
+  int intervalSeconds;
   List<String> perms;
   List<String> grants;
   int missCount;
@@ -86,6 +90,8 @@ class HesOverlayRule {
     EscalationCurve? escalation,
     this.actions = const [],
     this.html = '',
+    this.durationSeconds = 0,
+    this.intervalSeconds = 0,
     this.perms = const [],
     this.grants = const [],
     this.missCount = 0,
@@ -98,6 +104,16 @@ class HesOverlayRule {
 
   bool get needsApproval => perms.any((p) => !grants.contains(p));
 
+  int get effectiveDurationSeconds =>
+      durationSeconds > 0 ? durationSeconds : ((triggerConfig['durationSeconds'] as num?)?.toInt() ?? 0);
+
+  int get effectiveIntervalSeconds {
+    if (intervalSeconds > 0) return intervalSeconds;
+    final fromCfg = (triggerConfig['intervalSeconds'] as num?)?.toInt() ?? 0;
+    if (fromCfg > 0) return fromCfg;
+    return 0;
+  }
+
   /// Evaluates whether a `data_threshold` or `time`/`interval` trigger should fire right now given live [metrics].
   /// Pure and deterministic for unit tests.
   bool shouldFire(DateTime now, {Map<String, num> metrics = const {}, String foregroundPackage = ''}) {
@@ -106,7 +122,8 @@ class HesOverlayRule {
     if (snoozedUntil > nowMs) return false;
 
     final waitMin = escalation.enabled ? escalation.intervalForMisses(missCount) : ((triggerConfig['intervalMinutes'] as num?)?.toInt() ?? 30);
-    final elapsedMin = lastFiredAt == 0 ? 999999 : ((nowMs - lastFiredAt) / 60000).floor();
+    final elapsedMs = lastFiredAt == 0 ? 999999999 : (nowMs - lastFiredAt);
+    final elapsedMin = (elapsedMs / 60000).floor();
 
     switch (triggerKind) {
       case 'time':
@@ -121,6 +138,11 @@ class HesOverlayRule {
         if (escalation.enabled && missCount > 0 && elapsedMin >= waitMin) return true;
         return false;
       case 'interval':
+        final sec = effectiveIntervalSeconds;
+        if (sec > 0 && !escalation.enabled) {
+          final durMs = effectiveDurationSeconds * 1000;
+          return elapsedMs >= (sec * 1000 + durMs);
+        }
         return elapsedMin >= waitMin;
       case 'app_open':
         final pkgs = [for (final p in (triggerConfig['packages'] as List? ?? const [])) '$p'.toLowerCase()];
@@ -158,6 +180,8 @@ class HesOverlayRule {
         'escalation': escalation.toJson(),
         'actions': actions,
         'html': html,
+        if (effectiveDurationSeconds > 0) 'durationSeconds': effectiveDurationSeconds,
+        if (effectiveIntervalSeconds > 0) 'intervalSeconds': effectiveIntervalSeconds,
         'perms': perms,
         'grants': grants,
         'missCount': missCount,
@@ -179,6 +203,11 @@ class HesOverlayRule {
         escalation: EscalationCurve.fromJson(j['escalation'] is Map ? (j['escalation'] as Map).cast<String, dynamic>() : null),
         actions: [for (final a in (j['actions'] as List? ?? const [])) if (a is Map) a.cast<String, dynamic>()],
         html: '${j['html'] ?? ''}',
+        durationSeconds: (j['durationSeconds'] as num?)?.toInt() ??
+            (j['autoDismissSeconds'] as num?)?.toInt() ??
+            (j['duration'] as num?)?.toInt() ??
+            0,
+        intervalSeconds: (j['intervalSeconds'] as num?)?.toInt() ?? 0,
         perms: [for (final p in (j['perms'] as List? ?? const [])) if (allowedPerms.contains('$p')) '$p'],
         grants: [for (final g in (j['grants'] as List? ?? const [])) if (allowedPerms.contains('$g')) '$g'],
         missCount: (j['missCount'] as num?)?.toInt() ?? 0,

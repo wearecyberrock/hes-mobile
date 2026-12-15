@@ -348,6 +348,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     changed();
     await pushGuard();
     await scheduleAlarms();
+    await syncOverlaysNative();
     if (out.isNotEmpty) announce(out);
     unawaited(autoSync());
     if (state.settings.gameMaster) unawaited(review());
@@ -1173,7 +1174,20 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'save_overlay':
         final rule = HesOverlayRule.fromJson(a.args);
         OverlayEngine(state.ext).upsert(rule, preserveGrants: false);
-        return 'Saved overlay "${rule.name}" (${rule.mode}, trigger: ${rule.triggerKind}). View or edit its code in System → Popups & Code Forge.';
+        await syncOverlaysNative();
+        if (rule.triggerKind == 'interval' || a.args['showNow'] == true) {
+          final allowed = await HesNative.overlayPermissionOn();
+          if (!allowed) {
+            await HesNative.openOverlaySettings();
+            return 'Saved "${rule.name}". Allow "Display over other apps" in Android Settings (just opened) so it can pop up everywhere.';
+          }
+          await _showOverlaySpec({'id': rule.id, 'name': rule.name});
+        }
+        final dur = rule.effectiveDurationSeconds;
+        final sec = rule.effectiveIntervalSeconds;
+        final min = (rule.triggerConfig['intervalMinutes'] as num?)?.toInt();
+        final cadence = sec > 0 ? 'every ${sec}s' : (min != null ? 'every ${min}m' : rule.triggerKind);
+        return 'Active overlay "${rule.name}" ($cadence${dur > 0 ? ', auto-hides after ${dur}s' : ''}). Edit or stop anytime in System → Popups & Code Forge.';
       case 'show_overlay':
         return _showOverlaySpec(a.args);
       case 'save_script':
@@ -1419,6 +1433,11 @@ class HesController extends GetxService with WidgetsBindingObserver {
     }
   }
 
+  Future<void> syncOverlaysNative() async {
+    final list = [for (final r in OverlayEngine(state.ext).all) r.toJson()];
+    await HesNative.syncOverlays(list);
+  }
+
   /// Launches a saved or inline programmable HTML/JS floating overlay over apps.
   Future<String> _showOverlaySpec(Map<String, dynamic> spec) async {
     final name = '${spec['name'] ?? spec['id'] ?? ''}'.trim();
@@ -1426,19 +1445,26 @@ class HesController extends GetxService with WidgetsBindingObserver {
     final title = '${spec['title'] ?? saved?.name ?? 'HES Overlay'}';
     final html = '${spec['html'] ?? saved?.html ?? ''}'.trim();
     final id = saved?.id ?? 'ov_live_${DateTime.now().millisecondsSinceEpoch}';
-    final full = spec['fullscreen'] == true || saved?.mode == 'fullscreen' || saved?.mode == 'game_lock';
+    final mode = '${spec['mode'] ?? saved?.mode ?? 'card'}';
+    final full = spec['fullscreen'] == true || mode == 'fullscreen' || mode == 'game_lock';
+    final dur = (spec['durationSeconds'] as num?)?.toInt() ?? saved?.effectiveDurationSeconds ?? 0;
+    final banner = mode == 'banner' || mode == 'silent_nudge';
     final err = await HesNative.showWebOverlay(
       id: id,
       title: title,
-      html: html.isEmpty ? '<p>$title</p><button onclick="HESOverlay.dismiss()">OK</button>' : html,
+      html: html.isEmpty ? '<p style="text-align:center;font-size:15px">${saved?.description.isNotEmpty == true ? saved!.description : title}</p>' : html,
       fullscreen: full,
+      heightRatio: banner ? 0.24 : 0.50,
+      durationSeconds: dur,
+      mode: mode,
     );
     if (err != null) return err;
     if (saved != null) {
       OverlayEngine(state.ext).recordFire(saved.id);
       changed();
+      unawaited(syncOverlaysNative());
     }
-    return 'Showing overlay "$title".';
+    return 'Showing overlay "$title"${dur > 0 ? ' (${dur}s)' : ''}.';
   }
 
   /// Runs a saved HES Automation Script step-by-step with Artemis dual-mode self-healing:

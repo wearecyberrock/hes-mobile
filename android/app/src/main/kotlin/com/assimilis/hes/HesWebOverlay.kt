@@ -19,19 +19,207 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Calendar
+import kotlin.math.pow
 
 /**
  * Floating interactive HTML/JS overlay over ANY Android app (SYSTEM_ALERT_WINDOW).
- * Powers HES customizable popups, escalating nudges, and interactive popup-games (win a game to unlock an app).
- * Runs in a sandboxed WebView (no file access, no navigation) with only the `HESOverlay` JS bridge.
+ * Powers HES customizable popups, auto-disappearing repeating banners, escalating nudges, and interactive popup-games.
+ * Includes a native Android background scheduler so `interval` / `time` / `app_open` popups continue firing
+ * everywhere over other apps even when HES itself is in the background.
  */
 object HesWebOverlay {
+    private const val PREFS = "hes_web_overlays"
+    private const val KEY_RULES = "rules"
+
     private val main = Handler(Looper.getMainLooper())
     private var rootView: View? = null
     private var activeId: String = ""
+    private var appCtx: Context? = null
+    private var schedulerStarted = false
+
+    private val autoDismissRunner = Runnable {
+        appCtx?.let { dismissInternal(it) }
+    }
+
+    private val nativeTickRunner = object : Runnable {
+        override fun run() {
+            val c = appCtx ?: return
+            val hasWork = tick(c, "")
+            if (hasWork) {
+                main.postDelayed(this, 5_000L)
+            } else {
+                schedulerStarted = false
+            }
+        }
+    }
 
     fun canDraw(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(ctx)
+
+    /** Persists all overlay rules natively and starts the 5s native scheduler if any repeating rules are enabled. */
+    fun syncRules(ctx: Context, rulesJson: String) {
+        val c = ctx.applicationContext
+        appCtx = c
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_RULES, rulesJson).apply()
+        ensureScheduler(c)
+    }
+
+    fun ensureScheduler(ctx: Context) {
+        val c = ctx.applicationContext
+        appCtx = c
+        main.post {
+            main.removeCallbacks(nativeTickRunner)
+            val raw = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_RULES, "[]") ?: "[]"
+            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: JSONArray()
+            var hasAuto = false
+            for (i in 0 until arr.length()) {
+                val r = arr.optJSONObject(i) ?: continue
+                if (r.optBoolean("enabled", true) && r.optString("triggerKind", "manual") in setOf("interval", "time", "app_open")) {
+                    hasAuto = true
+                    break
+                }
+            }
+            if (hasAuto) {
+                schedulerStarted = true
+                main.postDelayed(nativeTickRunner, 5_000L)
+            } else {
+                schedulerStarted = false
+            }
+        }
+    }
+
+    /** Evaluates persisted `interval` / `time` / `app_open` rules natively even when HES is backgrounded. */
+    fun tick(ctx: Context, foregroundPkg: String = ""): Boolean {
+        val c = ctx.applicationContext
+        appCtx = c
+        if (!canDraw(c)) return true
+        val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_RULES, "[]") ?: "[]"
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return false
+        var hasAuto = false
+        var changed = false
+        val nowMs = System.currentTimeMillis()
+        val cal = Calendar.getInstance()
+        val isoWeekday = when (cal.get(Calendar.DAY_OF_WEEK)) {
+            Calendar.MONDAY -> 1
+            Calendar.TUESDAY -> 2
+            Calendar.WEDNESDAY -> 3
+            Calendar.THURSDAY -> 4
+            Calendar.FRIDAY -> 5
+            Calendar.SATURDAY -> 6
+            else -> 7
+        }
+
+        for (i in 0 until arr.length()) {
+            val r = arr.optJSONObject(i) ?: continue
+            if (!r.optBoolean("enabled", true)) continue
+            val kind = r.optString("triggerKind", "manual")
+            if (kind !in setOf("interval", "time", "app_open")) continue
+            hasAuto = true
+
+            // Don't interrupt an already-visible overlay unless expired
+            if (rootView != null) continue
+            val snoozedUntil = r.optLong("snoozedUntil", 0L)
+            if (snoozedUntil > nowMs) continue
+
+            val cfg = r.optJSONObject("triggerConfig") ?: JSONObject()
+            val esc = r.optJSONObject("escalation") ?: JSONObject()
+            val escOn = esc.optBoolean("enabled", false)
+            val missCount = r.optInt("missCount", 0)
+            val lastFiredAt = r.optLong("lastFiredAt", 0L)
+            val elapsedMs = if (lastFiredAt == 0L) 999_999_999L else (nowMs - lastFiredAt)
+            val elapsedMin = elapsedMs / 60_000L
+
+            val initMin = esc.optInt("initialMinutes", 20).coerceIn(1, 1440)
+            val stepFactor = esc.optDouble("stepFactor", 0.65).coerceIn(0.25, 0.95)
+            val minMin = esc.optInt("minMinutes", 2).coerceIn(1, 120)
+            val maxLvl = esc.optInt("maxLevel", 5).coerceIn(1, 12)
+            val waitMin = if (escOn && missCount > 0) {
+                (initMin * stepFactor.pow(missCount.coerceAtMost(maxLvl).toDouble())).toInt().coerceIn(minMin, 1440)
+            } else if (escOn) {
+                initMin
+            } else {
+                cfg.optInt("intervalMinutes", 30).coerceAtLeast(1)
+            }
+
+            val durSec = (r.optInt("durationSeconds", 0).takeIf { it > 0 }
+                ?: cfg.optInt("durationSeconds", 0)).coerceIn(0, 600)
+            val intervalSec = (r.optInt("intervalSeconds", 0).takeIf { it > 0 }
+                ?: cfg.optInt("intervalSeconds", 0)).coerceIn(0, 86400)
+
+            val shouldFire = when (kind) {
+                "interval" -> {
+                    if (intervalSec > 0 && !escOn) {
+                        elapsedMs >= (intervalSec * 1000L + durSec * 1000L)
+                    } else {
+                        elapsedMin >= waitMin
+                    }
+                }
+                "time" -> {
+                    val h = cfg.optInt("hour", -1)
+                    val m = cfg.optInt("minute", 0)
+                    if (h < 0) false else {
+                        val daysArr = cfg.optJSONArray("days")
+                        var dayOk = true
+                        if (daysArr != null && daysArr.length() > 0) {
+                            dayOk = false
+                            for (d in 0 until daysArr.length()) {
+                                if (daysArr.optInt(d) == isoWeekday) { dayOk = true; break }
+                            }
+                        }
+                        if (!dayOk) false
+                        else (cal.get(Calendar.HOUR_OF_DAY) == h && cal.get(Calendar.MINUTE) == m && elapsedMin >= 2) ||
+                            (escOn && missCount > 0 && elapsedMin >= waitMin)
+                    }
+                }
+                "app_open" -> {
+                    val pkgLower = foregroundPkg.lowercase()
+                    val pkgs = cfg.optJSONArray("packages")
+                    var pkgMatch = false
+                    if (pkgLower.isNotEmpty() && pkgs != null) {
+                        for (p in 0 until pkgs.length()) {
+                            val needle = pkgs.optString(p, "").lowercase()
+                            if (needle.isNotEmpty() && pkgLower.contains(needle)) { pkgMatch = true; break }
+                        }
+                    }
+                    val cool = if (escOn) waitMin else cfg.optInt("cooldownMinutes", 5).coerceAtLeast(1)
+                    pkgMatch && elapsedMin >= cool
+                }
+                else -> false
+            }
+
+            if (shouldFire) {
+                val id = r.optString("id", "ov_${nowMs}")
+                val title = r.optString("name", "HES")
+                val mode = r.optString("mode", "card")
+                val desc = r.optString("description", "")
+                val html = r.optString("html", "").trim().ifEmpty {
+                    "<div style='text-align:center'><p style='font-size:15px;margin:6px 0'>${desc.ifEmpty { title }}</p></div>"
+                }
+                r.put("lastFiredAt", nowMs)
+                changed = true
+                show(
+                    c,
+                    id = id,
+                    title = title,
+                    html = html,
+                    fullscreen = (mode == "fullscreen" || mode == "game_lock"),
+                    dismissible = true,
+                    heightRatio = if (mode == "banner" || mode == "silent_nudge") 0.24 else 0.50,
+                    durationSeconds = durSec,
+                    mode = mode,
+                )
+                break
+            }
+        }
+        if (changed) {
+            prefs.edit().putString(KEY_RULES, arr.toString()).apply()
+        }
+        return hasAuto
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     fun show(
@@ -42,8 +230,11 @@ object HesWebOverlay {
         fullscreen: Boolean = false,
         dismissible: Boolean = true,
         heightRatio: Double = 0.55,
+        durationSeconds: Int = 0,
+        mode: String = "card",
     ): String? {
         if (!canDraw(ctx)) return "Allow \"Display over other apps\" for HES in Android Settings first."
+        appCtx = ctx.applicationContext
         main.post {
             dismissInternal(ctx)
             runCatching {
@@ -55,12 +246,16 @@ object HesWebOverlay {
                     @Suppress("DEPRECATION")
                     WindowManager.LayoutParams.TYPE_PHONE
                 }
+                val isBanner = (mode == "banner" || mode == "silent_nudge") && !fullscreen
                 val flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                    (if (isBanner) (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) else 0)
                 val w = if (fullscreen) WindowManager.LayoutParams.MATCH_PARENT else (dm.widthPixels * 0.92).toInt()
-                val h = if (fullscreen) WindowManager.LayoutParams.MATCH_PARENT else (dm.heightPixels * heightRatio.coerceIn(0.22, 0.95)).toInt()
+                val effRatio = if (isBanner) heightRatio.coerceIn(0.15, 0.36) else heightRatio.coerceIn(0.22, 0.95)
+                val h = if (fullscreen) WindowManager.LayoutParams.MATCH_PARENT else (dm.heightPixels * effRatio).toInt()
                 val params = WindowManager.LayoutParams(w, h, type, flags, PixelFormat.TRANSLUCENT).apply {
-                    gravity = Gravity.CENTER
+                    gravity = if (isBanner) (Gravity.TOP or Gravity.CENTER_HORIZONTAL) else Gravity.CENTER
+                    if (isBanner) y = (42 * dm.density).toInt()
                 }
 
                 val container = LinearLayout(ctx).apply {
@@ -70,17 +265,17 @@ object HesWebOverlay {
                         setStroke(3, Color.parseColor("#00E5FF"))
                         cornerRadius = if (fullscreen) 0f else 24f
                     }
-                    setPadding(16, 16, 16, 16)
+                    setPadding(16, 14, 16, 14)
                 }
 
                 // Header bar with title and emergency close
                 val header = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(8, 4, 8, 12)
+                    setPadding(8, 2, 8, 8)
                 }
                 val titleView = TextView(ctx).apply {
-                    text = "[ ${title.uppercase()} ]"
+                    text = if (durationSeconds > 0) "[ ${title.uppercase()} · ${durationSeconds}s ]" else "[ ${title.uppercase()} ]"
                     setTextColor(Color.parseColor("#00E5FF"))
                     textSize = 13f
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -147,6 +342,10 @@ object HesWebOverlay {
                 wm.addView(container, params)
                 rootView = container
                 activeId = id
+
+                if (durationSeconds > 0) {
+                    main.postDelayed(autoDismissRunner, durationSeconds.coerceIn(1, 600) * 1000L)
+                }
             }
         }
         return null
@@ -157,6 +356,7 @@ object HesWebOverlay {
     }
 
     private fun dismissInternal(ctx: Context) {
+        main.removeCallbacks(autoDismissRunner)
         val v = rootView ?: return
         rootView = null
         activeId = ""

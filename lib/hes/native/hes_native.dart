@@ -272,6 +272,8 @@ class HesNative {
     bool fullscreen = false,
     bool dismissible = true,
     double heightRatio = 0.55,
+    int durationSeconds = 0,
+    String mode = 'card',
   }) async {
     if (!_android) return 'Floating overlays work on Android only.';
     return _call<String>('showWebOverlay', {
@@ -281,8 +283,13 @@ class HesNative {
       'fullscreen': fullscreen,
       'dismissible': dismissible,
       'heightRatio': heightRatio,
+      'durationSeconds': durationSeconds,
+      'mode': mode,
     });
   }
+
+  static Future<void> syncOverlays(List<Map<String, dynamic>> rules) =>
+      _call('syncOverlays', {'rules': jsonEncode(rules)});
 
   static Future<void> dismissWebOverlay() => _call('dismissWebOverlay');
 

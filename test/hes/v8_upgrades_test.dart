@@ -335,6 +335,18 @@ void main() {
       expect(InstantParser.parse('start zone 2 boss raid')?.actions.single.args['mode'], 'hr_zone');
       expect(InstantParser.parse('turn on hey hes')?.actions.single.type, 'wake_word');
       expect(InstantParser.parse('buzz my watch')?.actions.single.type, 'watch_haptic');
+
+      // 4. Repeating auto-disappear popup everywhere
+      final ovCmd = InstantParser.parse('make a popup that pops up everywhere every 30 seconds and disappears after 5 seconds');
+      expect(ovCmd?.actions.single.type, 'save_overlay');
+      expect(ovCmd?.actions.single.args['mode'], 'banner');
+      expect(ovCmd?.actions.single.args['triggerKind'], 'interval');
+      expect(ovCmd?.actions.single.args['intervalSeconds'], 30);
+      expect(ovCmd?.actions.single.args['durationSeconds'], 5);
+
+      final secRule = HesOverlayRule.fromJson(ovCmd!.actions.single.args)..lastFiredAt = 1000000;
+      expect(secRule.shouldFire(DateTime.fromMillisecondsSinceEpoch(1020000)), isFalse);
+      expect(secRule.shouldFire(DateTime.fromMillisecondsSinceEpoch(1035000)), isTrue);
     });
   });
 }
