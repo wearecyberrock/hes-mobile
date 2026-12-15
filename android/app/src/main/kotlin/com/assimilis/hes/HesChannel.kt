@@ -296,6 +296,46 @@ object HesChannel {
                     "startLiveTelemetry" -> result.success(HesLiveTelemetry.start(ctx))
                     "stopLiveTelemetry" -> { HesLiveTelemetry.stop(); result.success(true) }
                     "readLiveTelemetry" -> result.success(HesLiveTelemetry.read(ctx))
+                    // ── Offline "Hey HES" Wake-Word Engine (HesWakeWord.kt) ──
+                    "wakeWordOn" -> result.success(HesWakeWord.enabled)
+                    "setWakeWord" -> {
+                        val on = call.argument<Boolean>("on") == true
+                        if (on) {
+                            val phrases = call.argument<List<String>>("phrases")
+                            result.success(HesWakeWord.start(ctx, phrases))
+                        } else {
+                            HesWakeWord.stop()
+                            result.success(null)
+                        }
+                    }
+                    "pauseWakeWord" -> {
+                        HesWakeWord.setPaused(call.argument<Boolean>("paused") == true)
+                        result.success(true)
+                    }
+                    // ── Galaxy Watch / Wear OS Companion & Wrist Haptics (HesWatchBridge.kt) ──
+                    "watchHaptic" -> result.success(
+                        HesWatchBridge.sendHaptic(
+                            ctx,
+                            call.argument<String>("pattern") ?: "gentle",
+                            call.argument<String>("title") ?: "[ HES WRIST NUDGE ]",
+                            call.argument<String>("body") ?: "",
+                        )
+                    )
+                    "watchSyncTile" -> result.success(
+                        HesWatchBridge.syncTile(
+                            ctx,
+                            level = call.argument<Int>("level") ?: 1,
+                            rank = call.argument<String>("rank") ?: "E",
+                            dailiesDone = call.argument<Int>("dailiesDone") ?: 0,
+                            dailiesTotal = call.argument<Int>("dailiesTotal") ?: 0,
+                            steps = call.argument<Int>("steps") ?: 0,
+                            stepGoal = call.argument<Int>("stepGoal") ?: 8000,
+                            bpm = call.argument<Int>("bpm") ?: 0,
+                            raidTitle = call.argument<String>("raidTitle") ?: "",
+                            raidPct = call.argument<Int>("raidPct") ?: 0,
+                            showCard = call.argument<Boolean>("showCard") != false,
+                        )
+                    )
                     else -> result.notImplemented()
                 }
             } catch (e: Exception) {

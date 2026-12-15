@@ -119,6 +119,25 @@ class _SystemHealthViewState extends State<SystemHealthView> {
                   onChanged: _toggleOrb,
                 ),
               ),
+              const SizedBox(height: 8),
+              SysPanel(
+                accent: hes.wakeWordOn.value ? Hes.green : Hes.sysSoft,
+                child: SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('OFFLINE "HEY HES" / "ARISE" WAKE-WORD', style: AssimilisBrand.label(11, color: hes.wakeWordOn.value ? Hes.green : Hes.sysSoft)),
+                  subtitle: Text('Say "Hey HES", "Arise", or "Hey HES put phone on silent" hands-free using on-device recognition.', style: AssimilisBrand.body(11)),
+                  value: hes.wakeWordOn.value,
+                  onChanged: (v) async {
+                    final err = await hes.setWakeWord(v);
+                    if (err != null) {
+                      Hes.toast(err);
+                    } else {
+                      Hes.toast(v ? '"Hey HES" wake-word active.' : 'Wake-word stopped.');
+                    }
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ),
               const SizedBox(height: 10),
               SysPanel(
                 accent: Hes.gold,

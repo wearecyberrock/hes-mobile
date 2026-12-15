@@ -36,6 +36,7 @@ import 'engine/addon_builder.dart';
 import 'engine/addon_live.dart';
 import 'engine/addon_perms.dart';
 import 'engine/addon_seeds.dart';
+import 'engine/biometric_raids.dart';
 import 'engine/context_radar.dart';
 import 'engine/icm_memory.dart';
 import 'engine/overlay_engine.dart';
@@ -201,6 +202,10 @@ class HesController extends GetxService with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     e.rollover(); // today's board is ready before the first frame
     unawaited(reconcile()); // native work (guard, alarms, reports) must never hold up boot: HES may be the home screen
+    LiveTelemetry.instance.onTick = _onBiometricTick;
+    if (BiometricRaidEngine(state.ext).activeRaids.isNotEmpty) {
+      unawaited(LiveTelemetry.instance.acquire());
+    }
     _tick = Timer.periodic(const Duration(minutes: 1), (_) => _minute());
     return this;
   }
@@ -1201,8 +1206,141 @@ class HesController extends GetxService with WidgetsBindingObserver {
         } catch (err) {
           return '$err'.replaceFirst('Exception: ', '');
         }
+      case 'start_raid':
+        final raid = BiometricRaid.fromJson({
+          'id': 'raid_${DateTime.now().millisecondsSinceEpoch}',
+          ...a.args,
+        });
+        await startBiometricRaid(raid);
+        return 'Biometric Raid active: ${raid.title} (${raid.goalSummary}). Live sensors are tracking now.';
+      case 'watch_haptic':
+        final pat = a.str('pattern', 'escalate');
+        await HesNative.watchHaptic(
+          pattern: pat,
+          title: a.str('title', '[ HES WRIST NUDGE ]'),
+          body: a.str('body', 'Attention requested by HES Core.'),
+        );
+        return 'Sent silent "$pat" wrist haptic to your paired watch.';
+      case 'wake_word':
+        final on = a.args['on'] != false && a.str('value', 'on').toLowerCase() != 'off';
+        return await setWakeWord(on) ?? (on ? '"Hey HES" offline wake-word is ON.' : '"Hey HES" wake-word is OFF.');
     }
     return null;
+  }
+
+  // ── v9: Biometric Boss Raids, Offline "Hey HES" Wake-Word, & Galaxy Watch Bridge ──
+
+  final wakeWordOn = false.obs;
+  final wakeWordPulse = 0.obs;
+  final liveRaidStatus = ''.obs;
+  bool _raidTelemetryHeld = false;
+
+  bool get watchPrePopup => state.ext['watch_pre_popup'] != false;
+  set watchPrePopup(bool v) => state.ext['watch_pre_popup'] = v;
+
+  Future<String?> setWakeWord(bool on) async {
+    final err = await HesNative.setWakeWord(on);
+    if (err != null) {
+      wakeWordOn.value = false;
+      return err;
+    }
+    wakeWordOn.value = on;
+    return null;
+  }
+
+  /// Called when native `HesWakeWord.kt` hears "Hey HES" / "Arise" / "Hey System".
+  Future<void> handleWakeWord(Map<String, dynamic> args) async {
+    final cmd = '${args['command'] ?? ''}'.trim();
+    if (cmd.isNotEmpty) {
+      await send(cmd, voice: true);
+      if (wakeWordOn.value) {
+        unawaited(HesNative.pauseWakeWord(false));
+      }
+    } else {
+      wakeWordPulse.value++;
+    }
+  }
+
+  Future<void> startBiometricRaid(BiometricRaid raid) async {
+    if (raid.unlockPackage.isEmpty && raid.unlockAppName.isNotEmpty) {
+      final found = await resolveApp(raid.unlockAppName);
+      if (found != null) raid.unlockPackage = found.package;
+    }
+    if (!_raidTelemetryHeld) {
+      _raidTelemetryHeld = true;
+      await LiveTelemetry.instance.acquire();
+    }
+    BiometricRaidEngine(state.ext).start(raid, currentSteps: LiveTelemetry.instance.steps.value);
+    liveRaidStatus.value = 'RAID ARMED: ${raid.title}';
+    changed();
+    unawaited(syncWatchTile());
+  }
+
+  void _onBiometricTick(int steps, double heartRate, String activity) {
+    final eng = BiometricRaidEngine(state.ext);
+    final active = eng.activeRaids;
+    if (active.isEmpty) {
+      if (_raidTelemetryHeld) {
+        _raidTelemetryHeld = false;
+        unawaited(LiveTelemetry.instance.release());
+      }
+      return;
+    }
+    final results = eng.tickAll(steps: steps, heartRate: heartRate, activity: activity);
+    if (results.isEmpty) return;
+    liveRaidStatus.value = results.first.statusLine;
+    for (final r in results) {
+      if (!r.justCompleted) continue;
+      final raid = r.raid;
+      final notices = e.logActivity(
+        'Defeated ${raid.title}',
+        raid.statId,
+        xp: raid.rewardXp,
+        coins: raid.rewardCoins,
+        statGain: raid.rewardStatGain,
+      );
+      if (raid.unlockPackage.isNotEmpty) {
+        passes[raid.unlockPackage] = DateTime.now().add(Duration(minutes: raid.unlockMinutes)).millisecondsSinceEpoch;
+        unawaited(pushGuard());
+      }
+      announce([
+        SystemNotice(
+          raid.mode == 'steps_unlock' ? 'GATE UNLOCKED' : 'BOSS DEFEATED',
+          raid.title,
+          raid.unlockAppName.isNotEmpty
+              ? '${raid.unlockAppName} unlocked for ${raid.unlockMinutes} min · +${raid.rewardXp} XP · +${raid.rewardCoins} coins'
+              : '+${raid.rewardXp} XP · +${raid.rewardCoins} coins · +${raid.rewardStatGain} ${raid.stat}',
+          NoticeLevel.gold,
+        ),
+        ...notices,
+      ]);
+      unawaited(HesNative.watchHaptic(
+        pattern: 'victory',
+        title: '[ BOSS DEFEATED ]',
+        body: '${raid.title} cleared! +${raid.rewardXp} XP',
+      ));
+      unawaited(syncWatchTile());
+    }
+    changed();
+  }
+
+  /// Syncs live Level, Rank, Dailies, Steps, BPM & Active Boss Raid to paired Galaxy Watch / Wear OS.
+  Future<void> syncWatchTile() async {
+    final t = LiveTelemetry.instance;
+    final dailies = e.todaysDailies;
+    final done = dailies.where((q) => q.completed).length;
+    final activeRaid = BiometricRaidEngine(state.ext).activeRaids.firstOrNull;
+    await HesNative.watchSyncTile(
+      level: e.level.level,
+      rank: e.rank,
+      dailiesDone: done,
+      dailiesTotal: dailies.length,
+      steps: t.steps.value,
+      stepGoal: t.stepGoal.value,
+      bpm: t.heartRate.value.round(),
+      raidTitle: activeRaid?.title ?? '',
+      raidPct: activeRaid == null ? 0 : (activeRaid.progress * 100).round(),
+    );
   }
 
   /// Handles interactive events coming back from native floating WebView overlays (`HESOverlay.win/snooze/dismiss/act`).
@@ -1250,6 +1388,17 @@ class HesController extends GetxService with WidgetsBindingObserver {
     for (final alert in alerts) {
       final rule = alert.overlay;
       if (rule == null) continue;
+      // Silent escalating wrist haptic to paired Galaxy Watch / Wear OS before firing intrusive phone popups
+      if (watchPrePopup) {
+        final pat = rule.missCount == 0 ? 'gentle' : (rule.missCount == 1 ? 'escalate' : 'urgent');
+        unawaited(HesNative.watchHaptic(pattern: pat, title: '[ ${rule.name.toUpperCase()} ]', body: alert.message));
+        // On the very first miss of an escalating nudge when a watch is connected, give the wrist a quiet heads-up first.
+        if (rule.escalation.enabled && rule.missCount == 0 && LiveTelemetry.instance.wearables.isNotEmpty && rule.mode != 'game_lock') {
+          OverlayEngine(state.ext).recordFire(rule.id);
+          changed();
+          continue;
+        }
+      }
       // Execute attached routine actions (e.g. set_phone_setting silent, send_message, run_script, speak)
       for (final act in rule.actions) {
         final type = '${act['type'] ?? ''}'.trim();

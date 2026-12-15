@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hes/hes/brain/actions.dart';
 import 'package:hes/hes/brain/hes_self.dart';
 import 'package:hes/hes/engine/addon_seeds.dart';
+import 'package:hes/hes/engine/biometric_raids.dart';
 import 'package:hes/hes/engine/context_radar.dart';
 import 'package:hes/hes/engine/engine.dart';
 import 'package:hes/hes/engine/icm_memory.dart';
@@ -278,6 +279,62 @@ void main() {
       expect(AddonSeeds.fromRequest('make me a code ide')?.id, 'code_ide');
       expect(BuiltinLinux.powerPackScript, contains('ffmpeg'));
       expect(BuiltinLinux.powerPackScript, contains('yt-dlp'));
+    });
+
+    test('v9 Biometric Boss Raids: Zone-2 HR boss, Step-to-Unlock gate, and Cadence sprint progress accurately', () {
+      final ext = <String, dynamic>{};
+      final engine = BiometricRaidEngine(ext);
+
+      // 1. Zone-2 Heart-Rate Boss Raid
+      final hrBoss = BiometricRaid(
+        id: 'hr1',
+        title: 'Zone-2 VIT Boss',
+        mode: 'hr_zone',
+        minBpm: 130,
+        maxBpm: 150,
+        targetSeconds: 10,
+      );
+      engine.start(hrBoss);
+      // Out of zone -> 0 progress
+      var res = engine.tickAll(steps: 100, heartRate: 110, activity: 'walking', dtSeconds: 5);
+      expect(res.single.inZone, isFalse);
+      expect(res.single.raid.progressSeconds, 0);
+      // In zone -> advances & completes
+      res = engine.tickAll(steps: 120, heartRate: 142, activity: 'running', dtSeconds: 6);
+      expect(res.single.inZone, isTrue);
+      expect(res.single.justCompleted, isFalse);
+      expect(res.single.raid.progressSeconds, 6);
+      res = engine.tickAll(steps: 140, heartRate: 145, activity: 'running', dtSeconds: 4);
+      expect(res.single.justCompleted, isTrue);
+      expect(res.single.raid.completed, isTrue);
+      expect(res.single.raid.peakBpm, 145);
+
+      // 2. Live Step-to-Unlock Focus Gate
+      final stepGate = BiometricRaid(
+        id: 'sg1',
+        title: '200-Step Instagram Unlock',
+        mode: 'steps_unlock',
+        targetSteps: 200,
+        unlockPackage: 'com.instagram.android',
+        unlockAppName: 'Instagram',
+        unlockMinutes: 15,
+      );
+      engine.start(stepGate, currentSteps: 1000);
+      res = engine.tickAll(steps: 1120, heartRate: 90, activity: 'walking');
+      expect(res.single.raid.progressSteps, 120);
+      expect(res.single.justCompleted, isFalse);
+      res = engine.tickAll(steps: 1210, heartRate: 95, activity: 'walking');
+      expect(res.single.justCompleted, isTrue);
+      expect(res.single.raid.unlockAppName, 'Instagram');
+
+      // 3. v9 offline reflexes
+      final sgCmd = InstantParser.parse('walk 200 steps to unlock instagram for 20 min');
+      expect(sgCmd?.actions.single.type, 'start_raid');
+      expect(sgCmd?.actions.single.args['targetSteps'], 200);
+      expect(sgCmd?.actions.single.args['unlockMinutes'], 20);
+      expect(InstantParser.parse('start zone 2 boss raid')?.actions.single.args['mode'], 'hr_zone');
+      expect(InstantParser.parse('turn on hey hes')?.actions.single.type, 'wake_word');
+      expect(InstantParser.parse('buzz my watch')?.actions.single.type, 'watch_haptic');
     });
   });
 }

@@ -312,4 +312,42 @@ class HesNative {
     final m = await _call<Map>('readLiveTelemetry');
     return m == null ? null : (_plain(m) as Map<String, dynamic>);
   }
+
+  // ── Offline "Hey HES" Wake-Word Engine (HesWakeWord.kt) ──
+  static Future<bool> wakeWordOn() async => await _call<bool>('wakeWordOn') ?? false;
+  static Future<String?> setWakeWord(bool on, {List<String>? phrases}) async {
+    if (!_android) return 'Wake-word listening works on Android only.';
+    return _call<String>('setWakeWord', {'on': on, if (phrases != null) 'phrases': phrases});
+  }
+
+  static Future<void> pauseWakeWord(bool paused) => _call('pauseWakeWord', {'paused': paused});
+
+  // ── Galaxy Watch / Wear OS Companion & Wrist Haptics (HesWatchBridge.kt) ──
+  static Future<bool> watchHaptic({required String pattern, String title = '[ HES WRIST NUDGE ]', String body = ''}) async =>
+      await _call<bool>('watchHaptic', {'pattern': pattern, 'title': title, 'body': body}) ?? false;
+
+  static Future<String?> watchSyncTile({
+    required int level,
+    required String rank,
+    required int dailiesDone,
+    required int dailiesTotal,
+    required int steps,
+    required int stepGoal,
+    required int bpm,
+    String raidTitle = '',
+    int raidPct = 0,
+    bool showCard = true,
+  }) =>
+      _call<String>('watchSyncTile', {
+        'level': level,
+        'rank': rank,
+        'dailiesDone': dailiesDone,
+        'dailiesTotal': dailiesTotal,
+        'steps': steps,
+        'stepGoal': stepGoal,
+        'bpm': bpm,
+        'raidTitle': raidTitle,
+        'raidPct': raidPct,
+        'showCard': showCard,
+      });
 }

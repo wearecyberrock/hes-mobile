@@ -20,10 +20,12 @@ import 'auto_view.dart';
 import 'connectors_view.dart';
 import 'brain_view.dart';
 import 'guard_view.dart';
+import '../engine/biometric_raids.dart';
 import '../engine/icm_memory.dart';
 import '../engine/overlay_engine.dart';
 import '../engine/script_engine.dart';
 import '../engine/upgrades.dart';
+import 'boss_raid_view.dart';
 import 'hes_ui.dart';
 import 'launcher_view.dart';
 import 'memory_vault_view.dart';
@@ -36,7 +38,7 @@ import 'upgrades_view.dart';
 import 'linux_view.dart';
 import 'self_pages.dart';
 
-/// SYSTEM: everything else, in one calm list. Fog of War hides what is not unlocked yet.
+/// SYSTEM: Holographic Command Center — flagship Bento Grid + categorized organs. Fog of War hides locked features.
 class SystemTab extends StatelessWidget {
   const SystemTab({super.key});
 
@@ -46,24 +48,41 @@ class SystemTab extends StatelessWidget {
     return Obx(() {
       hes.rev.value;
       final e = hes.e;
+      Widget bento(IconData i, String title, String metric, Color color, Widget Function() page) => SysPanel(
+            accent: color,
+            padding: const EdgeInsets.all(11),
+            onTap: () => SelfView.open(page()),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(i, color: color, size: 19),
+                const Spacer(),
+                Icon(Icons.arrow_outward, color: color.withValues(alpha: 0.65), size: 14),
+              ]),
+              const SizedBox(height: 8),
+              Text(title.toUpperCase(), style: AssimilisBrand.label(10, color: AssimilisBrand.text, w: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 2),
+              Text(metric, style: AssimilisBrand.label(8.5, color: color), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ]),
+          );
+
       Widget tile(IconData i, String t, String sub, Widget Function() page, {HesFeature? f, Color color = Hes.sysSoft}) {
         final locked = f != null && !e.unlocked(f);
         return Padding(
-          padding: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.only(bottom: 7),
           child: SysPanel(
-            accent: locked ? AssimilisBrand.faint : Hes.sys,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            accent: locked ? AssimilisBrand.faint : color,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             onTap: locked ? () => Hes.toast('$t unlocks in ${e.daysUntil(f)} days.') : () => SelfView.open(page()),
             child: Row(children: [
-              Icon(locked ? Icons.lock_outline : i, color: locked ? AssimilisBrand.faint : color, size: 22),
+              Icon(locked ? Icons.lock_outline : i, color: locked ? AssimilisBrand.faint : color, size: 20),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(t.toUpperCase(), style: AssimilisBrand.label(12, color: locked ? AssimilisBrand.faint : AssimilisBrand.text)),
-                  Text(locked ? 'Unlocks in ${e.daysUntil(f)} days' : sub, style: AssimilisBrand.label(9)),
+                  Text(t.toUpperCase(), style: AssimilisBrand.label(11, color: locked ? AssimilisBrand.faint : AssimilisBrand.text, w: FontWeight.w700)),
+                  Text(locked ? 'Unlocks in ${e.daysUntil(f)} days' : sub, style: AssimilisBrand.label(9, color: AssimilisBrand.muted)),
                 ]),
               ),
-              const Icon(Icons.chevron_right, color: AssimilisBrand.faint),
+              const Icon(Icons.chevron_right, color: AssimilisBrand.faint, size: 18),
             ]),
           ),
         );
@@ -75,33 +94,54 @@ class SystemTab extends StatelessWidget {
       final sb = SoulBodyProfile(hes.state.ext);
       final overlaysCount = OverlayEngine(hes.state.ext).all.length;
       final scriptsCount = ScriptEngine(hes.state.ext).all.length;
+      final activeRaids = BiometricRaidEngine(hes.state.ext).activeRaids.length;
+      final pendingUpgrades = Upgrades(hes.state.ext).pending.length;
+
       return ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 100), children: [
-        tile(Icons.shield_outlined, 'Focus Shield', '$shields app${shields == 1 ? '' : 's'} guarded · warnings, closes, Pacts', () => const GuardView(), color: Hes.red),
-        tile(Icons.alarm, 'Alarms', alarms == 0 ? 'Wake quests that ring through Do Not Disturb' : '$alarms active', () => const AlarmsView()),
-        tile(Icons.psychology_outlined, 'Brain & Voice', 'Unified model router · Assimilis, ChatGPT, CLIs, System Core, Fish voice', () => const BrainView()),
-        tile(Icons.memory, 'Memory & Soul Vault', '$factsCount facts · Soul & Body ${sb.filledCount}/${sb.totalFields} · ICM workspace', () => const MemoryVaultView(), color: Hes.gold),
-        tile(Icons.layers_outlined, 'Popups & Code Forge', '$overlaysCount programmable overlays · popup-games · paste external code', () => const OverlayStudioView(), color: Hes.sys),
-        tile(Icons.auto_mode, 'Automation Scripts', '$scriptsCount saved · Follow-Me screen recorder · self-healing macros', () => const ScriptStudioView(), color: Hes.green),
-        tile(Icons.monitor_heart_outlined, 'System Health HUD', 'Live organ status · Floating Core Orb · Artemis MCP · tokens', () => const SystemHealthView(), color: Hes.purple),
-        tile(Icons.cloud_sync_outlined, 'Sync to Assimilis', 'Sends a dated folder of your data on schedule', () => const SyncView()),
-        tile(Icons.home_outlined, 'Home screen', 'Make HES your phone\'s home, with every app in the drawer', () => const LauncherSettingsView(), f: HesFeature.launcher),
-        tile(Icons.storefront_outlined, 'System Shop', '${hes.state.coins} coins', () => const ShopView(), f: HesFeature.shop, color: Hes.gold),
-        tile(Icons.auto_graph, 'Skills', '${hes.state.skills.length} learned · rust after 21 days', () => const SkillsView(), f: HesFeature.skills),
-        tile(Icons.extension_outlined, 'Addons', '${hes.state.addons.length} built · apps, games, tutors, trackers${hes.building.isEmpty ? '' : ' · building ${hes.building.length}'}', () => const AddonsView(), f: HesFeature.addons),
-        tile(Icons.upgrade, 'Upgrades', () {
-          final p = Upgrades(hes.state.ext).pending.length;
-          return p == 0 ? 'Claude Code / Codex propose better add-ons and skills; you approve' : '$p waiting for you · read the changes, approve or say no';
-        }(), () => const UpgradesView(), f: HesFeature.addons, color: Upgrades(hes.state.ext).pending.isEmpty ? Hes.sysSoft : Hes.gold),
-        tile(Icons.history, 'Log', 'Everything the System recorded', () => const LogView(), f: HesFeature.analytics),
+        const SysHeader('Command organs', color: Hes.sys),
+        Row(children: [
+          Expanded(child: bento(Icons.memory, 'Memory & Soul', '$factsCount facts · ${sb.filledCount}/${sb.totalFields}', Hes.gold, () => const MemoryVaultView())),
+          const SizedBox(width: 8),
+          Expanded(child: bento(Icons.layers_outlined, 'Popups & Code', '$overlaysCount overlays · paste', Hes.sys, () => const OverlayStudioView())),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: bento(Icons.auto_mode, 'Follow-Me Scripts', '$scriptsCount saved macros', Hes.green, () => const ScriptStudioView())),
+          const SizedBox(width: 8),
+          Expanded(child: bento(Icons.watch, 'Watch & Raids', activeRaids > 0 ? '$activeRaids LIVE RAID' : 'HR Boss · Haptics', activeRaids > 0 ? Hes.red : Hes.gold, () => const BossRaidView())),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: bento(Icons.terminal, 'Built-in Linux', 'Ubuntu · xterm · Pack', Hes.purple, () => const LinuxView())),
+          const SizedBox(width: 8),
+          Expanded(child: bento(Icons.monitor_heart_outlined, 'Health & Orb', hes.wakeWordOn.value ? 'HEY HES ON · HUD' : 'Orb · Wake · MCP', Hes.sysSoft, () => const SystemHealthView())),
+        ]),
+
+        const SysHeader('AI, brains & connections', color: Hes.purple),
+        tile(Icons.psychology_outlined, 'Brain & Voice', 'Unified model router · Assimilis, ChatGPT, CLIs, Local GGUF & Lending, Fish voice', () => const BrainView(), color: Hes.sys),
+        tile(Icons.hub_outlined, 'Connected apps', 'Embedded Composio 1-tap OAuth · Gmail, Drive, GitHub, Slack, Notion (250+)', () => const ConnectorsView(), color: Hes.green),
+        tile(Icons.extension_outlined, 'Addons', '${hes.state.addons.length} built · 3D Hologram, Cyber Racer, Pocket IDE, apps${hes.building.isEmpty ? '' : ' · building ${hes.building.length}'}', () => const AddonsView(), f: HesFeature.addons, color: Hes.sys),
+        tile(Icons.upgrade, 'Upgrades', pendingUpgrades == 0 ? 'Claude Code / Codex propose better add-ons and skills; you approve' : '$pendingUpgrades waiting for you · inspect & approve', () => const UpgradesView(), f: HesFeature.addons, color: pendingUpgrades == 0 ? Hes.sysSoft : Hes.gold),
         tile(Icons.groups_outlined, 'Shadow Army', 'PrivateLM · PocketStrike · PrivateAgent', () => const HubView(), color: Hes.purple),
-        tile(Icons.sensors, 'Senses', 'Steps, motion, compass, light, battery, signal, location', () => const SensesView(), color: Hes.green),
-        tile(Icons.bolt, 'Auto mode', AutoMode(hes.state.ext).killed ? 'KILL SWITCH ON · everything asks first' : '${AutoMode.kinds.where(AutoMode(hes.state.ext).isOn).length} of ${AutoMode.kinds.length} on · send, comment, like, post, tools · action log', () => const AutoModeView(),
+        tile(Icons.cloud_sync_outlined, 'Sync to Assimilis', 'Dated ICM snapshots to your Assimilis workspace', () => const SyncView()),
+
+        const SysHeader('RPG & discipline', color: Hes.gold),
+        tile(Icons.shield_outlined, 'Focus Shield', '$shields app${shields == 1 ? '' : 's'} guarded · warnings, closes, Pacts', () => const GuardView(), color: Hes.red),
+        tile(Icons.alarm, 'Alarms', alarms == 0 ? 'Wake quests that ring through Do Not Disturb' : '$alarms active', () => const AlarmsView(), color: Hes.sys),
+        tile(Icons.storefront_outlined, 'System Shop', '${hes.state.coins} coins', () => const ShopView(), f: HesFeature.shop, color: Hes.gold),
+        tile(Icons.auto_graph, 'Skills', '${hes.state.skills.length} learned · rust after 21 days', () => const SkillsView(), f: HesFeature.skills, color: Hes.green),
+        tile(Icons.history, 'Log', 'Everything the System recorded', () => const LogView(), f: HesFeature.analytics),
+
+        const SysHeader('Phone, automation & security', color: Hes.red),
+        tile(Icons.bolt, 'Auto mode', AutoMode(hes.state.ext).killed ? 'KILL SWITCH ON · everything asks first' : '${AutoMode.kinds.where(AutoMode(hes.state.ext).isOn).length} of ${AutoMode.kinds.length} on · send, comment, like, post, tools', () => const AutoModeView(),
             color: AutoMode(hes.state.ext).killed ? Hes.red : Hes.gold),
-        tile(Icons.terminal, 'Built-in Linux', 'Ubuntu + real xterm terminal · Claude Code & Antigravity inside HES', () => const LinuxView(), color: Hes.purple),
-        tile(Icons.hub_outlined, 'Connected apps', 'Gmail, Calendar, Docs, Drive, Sheets, YouTube… through Composio', () => const ConnectorsView()),
         tile(Icons.mark_chat_unread_outlined, 'Messages & auto-reply', 'Notification feed · HES answers WhatsApp for you', () => const AutoReplyView()),
+        tile(Icons.sensors, 'Senses', 'Steps, motion, compass, light, battery, signal, location', () => const SensesView(), color: Hes.green),
         tile(Icons.lock_outline, 'Security', 'App locks, seals, anti-theft · confidence ${hes.ownerConfidence.value}/100', () => const SecurityView(), color: hes.ownerConfidence.value < 70 ? Hes.red : Hes.sysSoft),
-        tile(Icons.verified_user_outlined, 'Permissions', 'Phone Control, usage, notifications, contacts, SMS, location', () => const PermissionsView()),
+        tile(Icons.home_outlined, 'Home screen', 'Make HES your phone\'s home, with every app in the drawer', () => const LauncherSettingsView(), f: HesFeature.launcher),
+
+        const SysHeader('Device & settings'),
+        tile(Icons.verified_user_outlined, 'Permissions', 'Phone Control, usage, overlays, notifications, mic, Bluetooth, location', () => const PermissionsView()),
         tile(Icons.system_update, 'Updates & backup', hes.update.value == null ? 'Install new builds in place · back up your System' : 'HES ${hes.update.value!.label} is ready', () => const UpdatesView(),
             color: hes.update.value == null ? Hes.sysSoft : Hes.gold),
         tile(Icons.tune, 'Settings', 'Profile, paths, persona, targets, Fog of War', () => const SettingsView()),

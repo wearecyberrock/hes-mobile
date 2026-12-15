@@ -128,12 +128,36 @@ class SysGrid extends CustomPainter {
   const SysGrid();
   @override
   void paint(Canvas c, Size s) {
-    final p = Paint()..color = Hes.sys.withValues(alpha: 0.035);
-    for (var x = 0.0; x < s.width; x += 32) {
+    // Subtle top-center cyan holographic aura + lower-right violet nebula
+    final aura1 = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(0.0, -0.85),
+        radius: 0.95,
+        colors: [Hes.sys.withValues(alpha: 0.11), Colors.transparent],
+      ).createShader(Offset.zero & s);
+    c.drawRect(Offset.zero & s, aura1);
+
+    final aura2 = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(0.9, 0.85),
+        radius: 0.85,
+        colors: [Hes.purple.withValues(alpha: 0.08), Colors.transparent],
+      ).createShader(Offset.zero & s);
+    c.drawRect(Offset.zero & s, aura2);
+
+    final p = Paint()..color = Hes.sys.withValues(alpha: 0.032);
+    final dot = Paint()..color = Hes.sys.withValues(alpha: 0.095);
+    const step = 36.0;
+    for (var x = 0.0; x < s.width; x += step) {
       c.drawLine(Offset(x, 0), Offset(x, s.height), p);
     }
-    for (var y = 0.0; y < s.height; y += 32) {
+    for (var y = 0.0; y < s.height; y += step) {
       c.drawLine(Offset(0, y), Offset(s.width, y), p);
+    }
+    for (var x = step; x < s.width; x += step * 2) {
+      for (var y = step; y < s.height; y += step * 2) {
+        c.drawCircle(Offset(x, y), 1.1, dot);
+      }
     }
   }
 

@@ -42,6 +42,7 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
   final _attachedLabel = ''.obs;
   bool _speechReady = false;
   late final Worker _chatWorker;
+  late final Worker _wakeWorker;
   final _awayFromBottom = false.obs; // shows the jump-to-latest button
   final _unread = 0.obs; // replies that arrived while scrolled up
   final _slash = ''.obs; // what follows "/" in the box, for command suggestions
@@ -56,6 +57,9 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _seen = hes.chat.length;
     _chatWorker = ever(hes.chat, (_) => _onChat());
+    _wakeWorker = ever(hes.wakeWordPulse, (_) {
+      if (mounted && !listening.value) _mic();
+    });
     _scroll.addListener(_onScroll);
     _input.addListener(() {
       final t = _input.text;
@@ -155,6 +159,7 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _chatWorker.dispose();
+    _wakeWorker.dispose();
     _speech.cancel();
     _input.dispose();
     _scroll.dispose();
@@ -190,14 +195,16 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
     _input.clear();
     _clearAttachment();
     await hes.send(t, imagePath: attach, voice: voice);
-    // Hands-Free Walk / Commute mode: wait until the FIFO voice queue finishes, then listen again automatically!
-    if (_handsFree.value && mounted) {
-      while (mounted && _handsFree.value && (HesVoice.instance.speaking.value || HesVoice.instance.queued.value > 0)) {
+    // Hands-Free Walk / Commute mode or Wake-Word resume: wait for FIFO voice queue to finish cleanly.
+    if ((_handsFree.value || hes.wakeWordOn.value) && mounted) {
+      while (mounted && (HesVoice.instance.speaking.value || HesVoice.instance.queued.value > 0)) {
         await Future.delayed(const Duration(milliseconds: 250));
       }
       if (mounted && _handsFree.value && !listening.value) {
         await Future.delayed(const Duration(milliseconds: 350));
         if (mounted && _handsFree.value && !listening.value) await _mic();
+      } else if (mounted && hes.wakeWordOn.value && !listening.value) {
+        await HesNative.pauseWakeWord(false);
       }
     }
   }
@@ -210,7 +217,18 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
     } else {
       await _speech.stop();
       listening.value = false;
+      if (hes.wakeWordOn.value) await HesNative.pauseWakeWord(false);
       Hes.toast('Hands-Free Voice Loop OFF.');
+    }
+  }
+
+  Future<void> _toggleWakeWord() async {
+    final next = !hes.wakeWordOn.value;
+    final err = await hes.setWakeWord(next);
+    if (err != null) {
+      Hes.toast(err);
+    } else {
+      Hes.toast(next ? 'Offline "Hey HES" / "Arise" wake-word ON.' : 'Wake-word listener OFF.');
     }
   }
 
@@ -218,12 +236,20 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
     if (listening.value) {
       await _speech.stop();
       listening.value = false;
+      if (hes.wakeWordOn.value) await HesNative.pauseWakeWord(false);
       return;
     }
+    if (hes.wakeWordOn.value) await HesNative.pauseWakeWord(true);
     await HesVoice.instance.stop();
     _speechReady = _speechReady || await _speech.initialize(onStatus: (s) {
-      if (s == 'done' || s == 'notListening') listening.value = false;
-    }, onError: (_) => listening.value = false);
+      if (s == 'done' || s == 'notListening') {
+        listening.value = false;
+        if (hes.wakeWordOn.value && !_handsFree.value) HesNative.pauseWakeWord(false);
+      }
+    }, onError: (_) {
+      listening.value = false;
+      if (hes.wakeWordOn.value && !_handsFree.value) HesNative.pauseWakeWord(false);
+    });
     if (!_speechReady) {
       _handsFree.value = false;
       Hes.toast('Speech recognition is not available. Allow the microphone for HES.');
@@ -445,6 +471,23 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
               );
             }),
           ),
+          Obx(() {
+            final on = hes.wakeWordOn.value;
+            return InkWell(
+              onTap: _toggleWakeWord,
+              borderRadius: BorderRadius.circular(4),
+              child: Container(
+                margin: const EdgeInsets.only(right: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                decoration: BoxDecoration(
+                  color: (on ? Hes.green : AssimilisBrand.raised).withValues(alpha: on ? 0.16 : 0.6),
+                  border: Border.all(color: on ? Hes.green : AssimilisBrand.line),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(on ? '● HEY HES' : 'HEY HES', style: AssimilisBrand.label(7.5, color: on ? Hes.green : AssimilisBrand.muted)),
+              ),
+            );
+          }),
           Obx(() {
             HesBrain.instance.activeSource.value;
             HesBrain.instance.activeCli.value;

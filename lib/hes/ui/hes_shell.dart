@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
+import '../engine/biometric_raids.dart';
 import '../engine/engine.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
 import '../voice/hes_voice.dart';
 import 'core_tab.dart';
 import 'hes_ui.dart';
+import 'holo_widgets.dart';
 import 'launcher_view.dart';
 import 'onboarding_view.dart';
 import 'quests_tab.dart';
@@ -62,6 +64,11 @@ class _HesShellState extends State<HesShell> {
       onEvent: (method, args) async {
         if (method == 'overlayEvent') {
           await hes.handleOverlayEvent(args);
+        } else if (method == 'wakeWord') {
+          Get.until((r) => r.isFirst);
+          _home.value = false;
+          _tab.value = 2; // Core tab
+          await hes.handleWakeWord(args);
         }
       },
     );
@@ -104,45 +111,37 @@ class _HesShellState extends State<HesShell> {
           await SystemNavigator.pop();
         }
       },
-      child: Obx(() => Scaffold(
-            backgroundColor: Hes.bg,
-            resizeToAvoidBottomInset: true,
-            appBar: _tab.value == 2
-                ? null
-                : AppBar(
-                    backgroundColor: Hes.bg,
-                    centerTitle: true,
-                    toolbarHeight: 46,
-                    title: Text(const ['[ STATUS ]', '[ QUESTS ]', '', '[ SYSTEM ]'][_tab.value],
-                        style: AssimilisBrand.display(15, color: Hes.sysSoft).copyWith(shadows: [const Shadow(color: Hes.sys, blurRadius: 12)])),
-                    actions: [
-                      if (_tab.value == 1) IconButton(onPressed: showAddQuest, icon: const Icon(Icons.add, color: Hes.sysSoft)),
-                    ],
-                  ),
-            body: Stack(children: [
-              const Positioned.fill(child: CustomPaint(painter: SysGrid())),
-              Positioned.fill(child: SafeArea(bottom: false, top: _tab.value == 2, child: IndexedStack(index: _tab.value, children: pages))),
-            ]),
-            bottomNavigationBar: NavigationBarTheme(
-              data: NavigationBarThemeData(
-                backgroundColor: AssimilisBrand.panel,
-                indicatorColor: Hes.sys.withValues(alpha: 0.18),
-                labelTextStyle: WidgetStateProperty.all(AssimilisBrand.label(9, color: AssimilisBrand.text)),
-                iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(color: s.contains(WidgetState.selected) ? Hes.sysSoft : AssimilisBrand.muted)),
-              ),
-              child: NavigationBar(
-                height: 62,
-                selectedIndex: _tab.value,
-                onDestinationSelected: (i) => _tab.value = i,
-                destinations: const [
-                  NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'STATUS'),
-                  NavigationDestination(icon: Icon(Icons.flag_outlined), selectedIcon: Icon(Icons.flag), label: 'QUESTS'),
-                  NavigationDestination(icon: Icon(Icons.blur_circular), label: 'CORE'),
-                  NavigationDestination(icon: Icon(Icons.grid_view_outlined), selectedIcon: Icon(Icons.grid_view), label: 'SYSTEM'),
-                ],
-              ),
-            ),
-          )),
+      child: Obx(() {
+        hes.rev.value;
+        final hasRaid = BiometricRaidEngine(hes.state.ext).activeRaids.isNotEmpty;
+        final ww = hes.wakeWordOn.value;
+        return Scaffold(
+          backgroundColor: Hes.bg,
+          resizeToAvoidBottomInset: true,
+          appBar: _tab.value == 2
+              ? null
+              : AppBar(
+                  backgroundColor: Hes.bg,
+                  centerTitle: true,
+                  toolbarHeight: 46,
+                  title: Text(const ['[ STATUS ]', '[ QUESTS ]', '', '[ SYSTEM ]'][_tab.value],
+                      style: AssimilisBrand.display(15, color: Hes.sysSoft).copyWith(shadows: [const Shadow(color: Hes.sys, blurRadius: 12)])),
+                  actions: [
+                    if (_tab.value == 1) IconButton(onPressed: showAddQuest, icon: const Icon(Icons.add, color: Hes.sysSoft)),
+                  ],
+                ),
+          body: Stack(children: [
+            const Positioned.fill(child: CustomPaint(painter: SysGrid())),
+            Positioned.fill(child: SafeArea(bottom: false, top: _tab.value == 2, child: IndexedStack(index: _tab.value, children: pages))),
+          ]),
+          bottomNavigationBar: HoloNavDock(
+            index: _tab.value,
+            onSelect: (i) => _tab.value = i,
+            bossActive: hasRaid,
+            wakeWordOn: ww,
+          ),
+        );
+      }),
     );
   }
 }

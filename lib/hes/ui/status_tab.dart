@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../engine/biometric_raids.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../engine/progression.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
 import '../signals/live_telemetry.dart';
+import 'boss_raid_view.dart';
 import 'hes_ui.dart';
+import 'holo_widgets.dart';
+import 'self_pages.dart';
 
-/// STATUS: who you are in the System. Level, rank, the six stats, today's fuel and screen time.
+/// STATUS: who you are in the System. Level, rank, holographic stat radar, live biometrics & watch, fuel and screen time.
 class StatusTab extends StatelessWidget {
   const StatusTab({super.key});
 
@@ -22,6 +26,7 @@ class StatusTab extends StatelessWidget {
       final e = hes.e;
       final lv = e.level;
       final meals = e.mealsToday();
+      final activeRaid = BiometricRaidEngine(s.ext).activeRaids.firstOrNull;
       return ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 100), children: [
         if (e.inPenaltyZone)
           Padding(
@@ -35,23 +40,42 @@ class StatusTab extends StatelessWidget {
               ]),
             ),
           ),
+        // ── HUNTER DOSSIER HERO ──
         SysPanel(
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            RankBadge(e.rank, size: 70),
+          accent: AssimilisBrand.rankColor(e.rank),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            RankBadge(e.rank, size: 74),
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(s.profile.name.toUpperCase(), style: AssimilisBrand.display(18)),
-                if (s.profile.activeTitle.isNotEmpty) Text('[${s.profile.activeTitle}]', style: AssimilisBrand.label(11, color: Hes.gold)),
-                Text('${s.profile.mainClass}${s.profile.subclass.isEmpty ? '' : ' · ${s.profile.subclass}'}', style: AssimilisBrand.label(11)),
-                const SizedBox(height: 8),
                 Row(children: [
-                  Text('LV ${lv.level}', style: AssimilisBrand.display(14, color: Hes.sysSoft)),
-                  const SizedBox(width: 10),
-                  Expanded(child: HudBar(lv.next == 0 ? 0 : lv.xp / lv.next, color: Hes.sys)),
+                  Expanded(
+                    child: Text(
+                      s.profile.name.toUpperCase(),
+                      style: AssimilisBrand.display(18, color: AssimilisBrand.text)
+                          .copyWith(shadows: [Shadow(color: Hes.sys.withValues(alpha: 0.6), blurRadius: 12)]),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  HoloPill('LV ${lv.level}', color: Hes.sys),
                 ]),
-                const SizedBox(height: 3),
-                Text('${lv.xp} / ${lv.next} XP', style: AssimilisBrand.label(10)),
+                if (s.profile.activeTitle.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text('[ ${s.profile.activeTitle.toUpperCase()} ]', style: AssimilisBrand.label(10, color: Hes.gold, w: FontWeight.w700)),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text('${s.profile.mainClass}${s.profile.subclass.isEmpty ? '' : ' · ${s.profile.subclass}'}', style: AssimilisBrand.label(10.5, color: Hes.sysSoft)),
+                ),
+                const SizedBox(height: 10),
+                HudBar(lv.next == 0 ? 0 : lv.xp / lv.next, color: Hes.sys, height: 6),
+                const SizedBox(height: 4),
+                Row(children: [
+                  Text('${lv.xp} / ${lv.next} XP', style: AssimilisBrand.label(9.5, color: AssimilisBrand.muted)),
+                  const Spacer(),
+                  Text('${lv.next == 0 ? 0 : ((lv.xp / lv.next) * 100).round()}%', style: AssimilisBrand.label(9.5, color: Hes.sysSoft)),
+                ]),
               ]),
             ),
           ]),
@@ -66,8 +90,44 @@ class StatusTab extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(child: _Mini('POWER', e.power.toStringAsFixed(0), Hes.purple)),
         ]),
+        if (activeRaid != null) ...[
+          const SizedBox(height: 10),
+          SysPanel(
+            accent: Hes.red,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            onTap: () => SelfView.open(const BossRaidView()),
+            child: Row(children: [
+              HoloArcGauge(
+                size: 56,
+                progress: activeRaid.progress,
+                valueText: '${(activeRaid.progress * 100).round()}%',
+                label: 'RAID',
+                color: Hes.red,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('ACTIVE BIOMETRIC RAID · ${activeRaid.title}', style: AssimilisBrand.label(9.5, color: Hes.red, w: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 3),
+                  Text(activeRaid.progressText, style: AssimilisBrand.display(13, color: AssimilisBrand.text)),
+                  Text(hes.liveRaidStatus.value.isNotEmpty ? hes.liveRaidStatus.value : activeRaid.goalSummary, style: AssimilisBrand.label(8.5, color: Hes.sysSoft), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ]),
+              ),
+              const Icon(Icons.chevron_right, color: Hes.red),
+            ]),
+          ),
+        ],
+        SysHeader(
+          'Live telemetry & watch',
+          color: Hes.green,
+          trailing: GestureDetector(
+            onTap: () => SelfView.open(const BossRaidView()),
+            child: Text('BOSS RAIDS ›', style: AssimilisBrand.label(9.5, color: Hes.gold, w: FontWeight.w700)),
+          ),
+        ),
+        const _LiveTelemetryPanel(),
         if (s.profile.achievements.isNotEmpty) ...[
-          SysHeader('Achievements', trailing: GestureDetector(
+          SysHeader('Achievements', color: Hes.gold, trailing: GestureDetector(
             onTap: () => Get.to(() => const AchievementsView()),
             child: Text('${s.profile.achievements.length} · ALL ›', style: AssimilisBrand.label(10, color: Hes.gold)),
           )),
@@ -77,18 +137,23 @@ class StatusTab extends StatelessWidget {
               for (final a in Progression(e).recent.take(8))
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                    decoration: BoxDecoration(border: Border.all(color: Hes.gold.withValues(alpha: 0.6)), color: Hes.gold.withValues(alpha: 0.07)),
-                    child: Text('★ ${a['title']}', style: AssimilisBrand.label(10, color: Hes.gold)),
-                  ),
+                  child: HoloPill('★ ${a['title']}', color: Hes.gold),
                 ),
             ]),
           ),
         ],
-        SysHeader('Stats', trailing: s.ap > 0 ? Text('${s.ap} AP TO SPEND', style: AssimilisBrand.label(10, color: Hes.gold)) : null),
+        SysHeader('Stats matrix', trailing: s.ap > 0 ? HoloPill('${s.ap} AP READY', color: Hes.gold, pulsing: true) : null),
         SysPanel(
           child: Column(children: [
+            Center(
+              child: RadarChart(
+                size: 186,
+                color: Hes.sys,
+                labels: [for (final st in StatId.values) st.name],
+                values: [for (final st in StatId.values) (s.stats[st] ?? 10)],
+              ),
+            ),
+            const SizedBox(height: 8),
             for (final st in StatId.values)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 5),
@@ -120,15 +185,12 @@ class StatusTab extends StatelessWidget {
           const SysHeader('Maxing paths'),
           Wrap(spacing: 6, runSpacing: 6, children: [
             for (final p in s.profile.paths)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(border: Border.all(color: Hes.statColor(p.stat)), color: Hes.statColor(p.stat).withValues(alpha: 0.08)),
-                child: Text('${p.label.toUpperCase()} · ${p.stat.name}', style: AssimilisBrand.label(10, color: Hes.statColor(p.stat))),
-              ),
+              HoloPill('${p.label} · ${p.stat.name}', color: Hes.statColor(p.stat)),
           ]),
         ],
-        const SysHeader('Fuel today'),
+        const SysHeader('Fuel today', color: Hes.gold),
         SysPanel(
+          accent: Hes.gold,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _Fuel('CALORIES', meals.calories, s.settings.caloriesTarget, 'kcal', Hes.gold),
             const SizedBox(height: 8),
@@ -137,8 +199,6 @@ class StatusTab extends StatelessWidget {
             Text('Tell the Core what you ate, or scan your plate with the camera.', style: AssimilisBrand.label(10, color: AssimilisBrand.faint)),
           ]),
         ),
-        const SysHeader('Live telemetry & wearables'),
-        const _LiveTelemetryPanel(),
         const SysHeader('Screen time today'),
         const _ScreenTime(),
       ]);
@@ -156,7 +216,10 @@ class _Mini extends StatelessWidget {
         accent: color,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         child: Column(children: [
-          Text(value, style: AssimilisBrand.display(15, color: color)),
+          Text(
+            value,
+            style: AssimilisBrand.display(15, color: color).copyWith(shadows: [Shadow(color: color.withValues(alpha: 0.55), blurRadius: 8)]),
+          ),
           const SizedBox(height: 2),
           Text(label, style: AssimilisBrand.label(8)),
         ]),
@@ -275,48 +338,48 @@ class _LiveTelemetryPanelState extends State<_LiveTelemetryPanel> {
       final actColor = act == 'running' ? Hes.red : (act == 'walking' ? Hes.green : Hes.sys);
       return SysPanel(
         accent: actColor,
+        onTap: () => SelfView.open(const BossRaidView()),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Icon(act == 'running' ? Icons.directions_run : (act == 'walking' ? Icons.directions_walk : Icons.sensors), size: 15, color: actColor),
-            const SizedBox(width: 6),
-            Text('LIVE · ${act.toUpperCase()}', style: AssimilisBrand.label(10, color: actColor)),
+            HoloPill(act, color: actColor, pulsing: act != 'still'),
             const Spacer(),
-            if (hr > 25) ...[
-              const Icon(Icons.favorite, size: 13, color: Hes.red),
-              const SizedBox(width: 3),
-              Text('${hr.round()} BPM', style: AssimilisBrand.label(10, color: Hes.red)),
-              const SizedBox(width: 10),
-            ],
             if (bat >= 0)
-              Text('${chg ? '⚡' : ''}$bat%', style: AssimilisBrand.label(10, color: bat <= 20 ? Hes.red : AssimilisBrand.muted)),
+              HoloPill('${chg ? '⚡' : ''}$bat%', color: bat <= 20 ? Hes.red : Hes.sysSoft),
           ]),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Row(children: [
-            Expanded(child: Text('STEPS (LIVE)', style: AssimilisBrand.label(10))),
-            Text('$steps / $goal', style: AssimilisBrand.label(10, color: AssimilisBrand.text)),
-          ]),
-          const SizedBox(height: 4),
-          HudBar(goal <= 0 ? 0 : (steps / goal).clamp(0.0, 1.0), color: Hes.green, height: 6),
-          const SizedBox(height: 8),
-          if (watches.isNotEmpty)
-            Wrap(spacing: 6, runSpacing: 4, children: [
-              for (final w in watches)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Hes.sys.withValues(alpha: 0.5)),
-                    color: Hes.sys.withValues(alpha: 0.08),
+            HoloArcGauge(
+              size: 104,
+              progress: goal <= 0 ? 0 : (steps / goal),
+              valueText: '$steps',
+              label: 'STEPS',
+              subLabel: '/ $goal',
+              color: Hes.green,
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  const Icon(Icons.favorite, size: 14, color: Hes.red),
+                  const SizedBox(width: 5),
+                  Text(
+                    hr > 25 ? '${hr.round()} BPM' : 'STANDBY BPM',
+                    style: AssimilisBrand.display(16, color: hr > 25 ? Hes.red : AssimilisBrand.muted),
                   ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.watch, size: 11, color: Hes.sys),
-                    const SizedBox(width: 4),
-                    Text(w, style: AssimilisBrand.label(9, color: Hes.sys)),
-                  ]),
-                ),
-            ])
-          else
-            Text('Walk to watch the bar climb live. Pair a Galaxy Watch / Wear OS / BLE HRM for live heart rate.',
-                style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
+                ]),
+                const SizedBox(height: 4),
+                LiveEcgWaveform(bpm: hr, color: hr > 25 ? Hes.red : Hes.sys, height: 34),
+                const SizedBox(height: 6),
+                if (watches.isNotEmpty)
+                  Wrap(spacing: 5, runSpacing: 4, children: [
+                    for (final w in watches.take(2)) HoloPill(w, color: Hes.sys, icon: Icons.watch),
+                  ])
+                else
+                  Text('Walk to charge the ring live · Tap for Boss Raids & Watch sync.',
+                      style: AssimilisBrand.label(8.5, color: AssimilisBrand.faint)),
+              ]),
+            ),
+          ]),
         ]),
       );
     });

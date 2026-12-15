@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../engine/biometric_raids.dart';
 import '../engine/models.dart';
 import '../hes_controller.dart';
+import 'boss_raid_view.dart';
 import 'hes_ui.dart';
+import 'holo_widgets.dart';
+import 'self_pages.dart';
 
-/// QUESTS: today's dailies, then urgent / dungeon / boss / side quests. Tap +1 to log progress, the check to clear.
+/// QUESTS: today's dailies, biometric boss raids, then urgent / dungeon / boss / side quests. Tap +1 to log progress, the check to clear.
 class QuestsTab extends StatelessWidget {
   const QuestsTab({super.key});
 
@@ -20,7 +24,50 @@ class QuestsTab extends StatelessWidget {
         ..sort((a, b) => _order(a.kind).compareTo(_order(b.kind)));
       final done = hes.state.quests.where((q) => q.completed && q.kind != QuestKind.daily).toList().reversed.take(8).toList();
       final cleared = dailies.where((q) => q.completed).length;
-      return ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 110), children: [
+      final activeRaids = BiometricRaidEngine(hes.state.ext).activeRaids;
+      final ratio = dailies.isEmpty ? 0.0 : cleared / dailies.length;
+      return ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 110), children: [
+        // ── DAILY COMPLETION + BIOMETRIC BOSS RAID HERO ──
+        SysPanel(
+          accent: activeRaids.isNotEmpty ? Hes.red : (e.dailiesCleared ? Hes.green : Hes.sys),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              HoloArcGauge(
+                size: 74,
+                progress: ratio,
+                valueText: '$cleared/${dailies.length}',
+                label: 'DAILIES',
+                color: e.dailiesCleared ? Hes.green : Hes.sys,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(
+                    e.dailiesCleared ? 'ALL DAILIES CLEARED' : 'DAILY EVOLUTION PROTOCOL',
+                    style: AssimilisBrand.display(13, color: e.dailiesCleared ? Hes.green : Hes.sysSoft),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    activeRaids.isNotEmpty
+                        ? 'LIVE BOSS: ${activeRaids.first.title} (${(activeRaids.first.progress * 100).round()}%)'
+                        : 'Clear dailies to protect streak & lift Focus Shields.',
+                    style: AssimilisBrand.label(9.5, color: activeRaids.isNotEmpty ? Hes.red : AssimilisBrand.muted),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 6, runSpacing: 6, children: [
+                    HoloPill(
+                      activeRaids.isNotEmpty ? 'OPEN RAID ARENA' : 'BOSS RAIDS & WATCH',
+                      color: activeRaids.isNotEmpty ? Hes.red : Hes.gold,
+                      icon: Icons.monitor_heart,
+                      pulsing: activeRaids.isNotEmpty,
+                      onTap: () => SelfView.open(const BossRaidView()),
+                    ),
+                  ]),
+                ]),
+              ),
+            ]),
+          ]),
+        ),
         SysHeader('Daily quests', trailing: Text('$cleared / ${dailies.length}', style: AssimilisBrand.label(11, color: cleared == dailies.length && dailies.isNotEmpty ? Hes.green : Hes.sysSoft))),
         if (dailies.isEmpty) const HudNote('Dailies are issued at 04:00.'),
         for (final q in dailies) _QuestCard(q),

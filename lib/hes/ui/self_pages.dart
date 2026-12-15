@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../hub/hub_view.dart';
 import 'addon_view.dart';
 import 'auto_view.dart';
+import 'boss_raid_view.dart';
 import 'brain_view.dart';
 import 'connectors_view.dart';
 import 'guard_view.dart';
@@ -29,6 +30,7 @@ class SelfPages {
     'soul_body': ('Soul & Body Profile', () => const MemoryVaultView(initialTab: 2)),
     'overlays': ('Popups & Code Forge', () => const OverlayStudioView()),
     'scripts': ('Automation Scripts', () => const ScriptStudioView()),
+    'raids': ('Boss Raids & Watch', () => const BossRaidView()),
     'health': ('System Health HUD', () => const SystemHealthView()),
     'sync': ('Sync to Assimilis', () => const SyncView()),
     'home': ('Home screen', () => const LauncherSettingsView()),
@@ -54,6 +56,7 @@ class SelfPages {
     'memory vault': 'memory', 'facts': 'memory', 'icm': 'memory', 'soul': 'soul_body', 'body': 'soul_body', 'soul and body': 'soul_body',
     'popups': 'overlays', 'popup': 'overlays', 'code forge': 'overlays', 'paste code': 'overlays', 'notifications code': 'overlays',
     'script': 'scripts', 'macros': 'scripts', 'follow me': 'scripts', 'recorder': 'scripts',
+    'boss raid': 'raids', 'boss raids': 'raids', 'watch': 'raids', 'galaxy watch': 'raids', 'biometric': 'raids', 'step gate': 'raids',
     'health hud': 'health', 'system health': 'health', 'organs': 'health', 'orb': 'health', 'core orb': 'health',
     'launcher': 'home', 'home screen': 'home', 'add-ons': 'addons', 'apps': 'addons', 'shadow army': 'shadow_army',
     'agents': 'shadow_army', 'auto mode': 'auto_mode', 'connectors': 'connected_apps', 'connected apps': 'connected_apps',

@@ -43,13 +43,23 @@ class HudPanel extends StatelessWidget {
       foregroundPainter: _Brackets(accent),
       child: Container(
         decoration: BoxDecoration(
-          color: AssimilisBrand.panel,
-          border: Border.all(color: AssimilisBrand.line),
-          boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.08), blurRadius: 18)],
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color.alphaBlend(accent.withValues(alpha: 0.08), const Color(0xFF0E1526)),
+              const Color(0xFF080C17),
+            ],
+          ),
+          border: Border.all(color: accent.withValues(alpha: 0.24), width: 0.9),
+          boxShadow: [
+            BoxShadow(color: accent.withValues(alpha: 0.11), blurRadius: 20, spreadRadius: -2),
+            const BoxShadow(color: Color(0x88000000), blurRadius: 10, offset: Offset(0, 4)),
+          ],
         ),
         child: Material(
           type: MaterialType.transparency,
-          child: onTap == null ? body : InkWell(onTap: onTap, splashColor: accent.withValues(alpha: 0.12), child: body),
+          child: onTap == null ? body : InkWell(onTap: onTap, splashColor: accent.withValues(alpha: 0.16), child: body),
         ),
       ),
     );
@@ -61,13 +71,29 @@ class _Brackets extends CustomPainter {
   _Brackets(this.color);
   @override
   void paint(Canvas c, Size s) {
-    final p = Paint()
+    final strong = Paint()
       ..color = color
-      ..strokeWidth = 2
+      ..strokeWidth = 2.0
       ..style = PaintingStyle.stroke;
-    const l = 14.0;
-    c.drawPath(Path()..moveTo(0, l)..lineTo(0, 0)..lineTo(l, 0), p);
-    c.drawPath(Path()..moveTo(s.width - l, s.height)..lineTo(s.width, s.height)..lineTo(s.width, s.height - l), p);
+    final soft = Paint()
+      ..color = color.withValues(alpha: 0.45)
+      ..strokeWidth = 1.3
+      ..style = PaintingStyle.stroke;
+    const l = 13.0;
+    const sm = 8.0;
+    // Primary top-left & bottom-right brackets
+    c.drawPath(Path()..moveTo(0, l)..lineTo(0, 0)..lineTo(l, 0), strong);
+    c.drawPath(Path()..moveTo(s.width - l, s.height)..lineTo(s.width, s.height)..lineTo(s.width, s.height - l), strong);
+    // Secondary top-right & bottom-left micro-brackets
+    c.drawPath(Path()..moveTo(s.width - sm, 0)..lineTo(s.width, 0)..lineTo(s.width, sm), soft);
+    c.drawPath(Path()..moveTo(0, s.height - sm)..lineTo(0, s.height)..lineTo(sm, s.height), soft);
+    // Subtle holographic top specular shimmer line
+    final shimmer = Paint()
+      ..shader = LinearGradient(
+        colors: [Colors.transparent, color.withValues(alpha: 0.45), Colors.transparent],
+      ).createShader(Rect.fromLTWH(l, 0, (s.width - l * 2).clamp(1, 2000), 1))
+      ..strokeWidth = 1;
+    c.drawLine(Offset(l, 0.5), Offset((s.width - l).clamp(l, s.width), 0.5), shimmer);
   }
 
   @override
@@ -84,13 +110,35 @@ class HudHeader extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(2, 18, 2, 10),
         child: Row(children: [
-          Container(width: 3, height: 14, color: color, margin: const EdgeInsets.only(right: 8)),
-          Expanded(
-            child: Text(text.toUpperCase(),
-                style: AssimilisBrand.label(13, color: color, w: FontWeight.w700)
-                    .copyWith(shadows: [Shadow(color: color.withValues(alpha: 0.6), blurRadius: 10)])),
+          Container(
+            width: 3.5,
+            height: 14,
+            margin: const EdgeInsets.only(right: 8),
+            decoration: BoxDecoration(
+              color: color,
+              boxShadow: [BoxShadow(color: color.withValues(alpha: 0.75), blurRadius: 8)],
+            ),
           ),
-          if (trailing != null) trailing!,
+          Flexible(
+            fit: FlexFit.loose,
+            child: Text(
+              text.toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AssimilisBrand.label(11.5, color: color, w: FontWeight.w700)
+                  .copyWith(letterSpacing: 1.4, shadows: [Shadow(color: color.withValues(alpha: 0.6), blurRadius: 10)]),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Container(
+              height: 1,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: [color.withValues(alpha: 0.4), Colors.transparent]),
+              ),
+            ),
+          ),
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         ]),
       );
 }
@@ -164,7 +212,7 @@ class HudStat extends StatelessWidget {
       ]);
 }
 
-/// Rank badge: a glowing letter in a square frame.
+/// Rank badge: chamfered octagonal holographic System emblem with outer glow ring.
 class RankBadge extends StatelessWidget {
   final String rank;
   final double size;
@@ -172,23 +220,64 @@ class RankBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final col = AssimilisBrand.rankColor(rank);
-    return Container(
+    return SizedBox(
       width: size,
       height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: AssimilisBrand.raised,
-        border: Border.all(color: col, width: 1.5),
-        boxShadow: [BoxShadow(color: col.withValues(alpha: 0.35), blurRadius: 16)],
+      child: CustomPaint(
+        painter: _OctagonEmblem(col),
+        child: Center(
+          child: Text(rank,
+              style: AssimilisBrand.display(rank.length > 2 ? size * 0.22 : size * 0.42, color: col)
+                  .copyWith(shadows: [Shadow(color: col, blurRadius: 14)])),
+        ),
       ),
-      child: Text(rank,
-          style: AssimilisBrand.display(rank.length > 2 ? size * 0.22 : size * 0.42, color: col)
-              .copyWith(shadows: [Shadow(color: col, blurRadius: 12)])),
     );
   }
 }
 
-/// Thin glowing progress bar.
+class _OctagonEmblem extends CustomPainter {
+  final Color color;
+  _OctagonEmblem(this.color);
+
+  Path _oct(Rect r, double cut) => Path()
+    ..moveTo(r.left + cut, r.top)
+    ..lineTo(r.right - cut, r.top)
+    ..lineTo(r.right, r.top + cut)
+    ..lineTo(r.right, r.bottom - cut)
+    ..lineTo(r.right - cut, r.bottom)
+    ..lineTo(r.left + cut, r.bottom)
+    ..lineTo(r.left, r.bottom - cut)
+    ..lineTo(r.left, r.top + cut)
+    ..close();
+
+  @override
+  void paint(Canvas c, Size s) {
+    final outer = _oct(Rect.fromLTWH(1.5, 1.5, s.width - 3, s.height - 3), s.shortestSide * 0.2);
+    final inner = _oct(Rect.fromLTWH(5.5, 5.5, s.width - 11, s.height - 11), s.shortestSide * 0.16);
+    c.drawPath(
+      outer,
+      Paint()
+        ..color = color.withValues(alpha: 0.26)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.outer, 10),
+    );
+    c.drawPath(
+      outer,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [color.withValues(alpha: 0.22), const Color(0xFF0A1120)],
+        ).createShader(Offset.zero & s),
+    );
+    c.drawPath(outer, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 1.6);
+    c.drawPath(inner, Paint()..color = color.withValues(alpha: 0.35)..style = PaintingStyle.stroke..strokeWidth = 0.9);
+  }
+
+  @override
+  bool shouldRepaint(covariant _OctagonEmblem o) => o.color != color;
+}
+
+/// Animated glowing energy progress bar with bright leading edge.
 class HudBar extends StatelessWidget {
   final double value;
   final Color color;
@@ -197,14 +286,29 @@ class HudBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         height: height,
-        decoration: BoxDecoration(color: AssimilisBrand.raised, border: Border.all(color: AssimilisBrand.line, width: 0.5)),
+        clipBehavior: Clip.hardEdge,
+        decoration: BoxDecoration(
+          color: const Color(0xFF101829),
+          border: Border.all(color: color.withValues(alpha: 0.22), width: 0.6),
+          borderRadius: BorderRadius.circular(2),
+        ),
         alignment: Alignment.centerLeft,
-        child: FractionallySizedBox(
-          widthFactor: value.clamp(0, 1).toDouble(),
-          child: Container(decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [color.withValues(alpha: 0.7), color]),
-            boxShadow: [BoxShadow(color: color.withValues(alpha: 0.6), blurRadius: 8)],
-          )),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween<double>(end: value.clamp(0.0, 1.0)),
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOutCubic,
+          builder: (_, v, __) => FractionallySizedBox(
+            widthFactor: v,
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [color.withValues(alpha: 0.55), color, Colors.white.withValues(alpha: 0.9)],
+                  stops: const [0.0, 0.88, 1.0],
+                ),
+                boxShadow: [BoxShadow(color: color.withValues(alpha: 0.65), blurRadius: 8)],
+              ),
+            ),
+          ),
         ),
       );
 }

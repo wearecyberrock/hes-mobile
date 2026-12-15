@@ -78,6 +78,9 @@ class BrainAction {
     'ocr_screen', // {}  captures & OCRs the live screen offline
     'subagent', // {role, task, scope?: profile|memory|skills|scripts|overlays|all}  focused ICM subagent on unified Core model
     'connect_app', // {toolkit}  starts in-app Composio OAuth connection for Gmail, Drive, GitHub, Slack, Notion, etc.
+    'start_raid', // {title?, mode: hr_zone|steps_unlock|cadence_sprint, minBpm?, maxBpm?, targetSeconds?, targetSteps?, unlockAppName?, unlockPackage?, unlockMinutes?}
+    'watch_haptic', // {pattern: gentle|escalate|urgent|victory, title?, body?}  sends silent wrist haptic to paired Galaxy Watch / Wear OS
+    'wake_word', // {on: true|false}  enables or stops offline "Hey HES" wake-word listener
   };
 }
 
@@ -376,9 +379,49 @@ class InstantParser {
       return r('Understood, $n.', [BrainAction('profile', {'name': n})]);
     }
 
+    // Biometric Boss Raids & Step-to-Unlock Gates: "walk 200 steps to unlock instagram", "start zone 2 boss raid"
+    final stepGate = RegExp(r'^(?:hes,? )?(?:walk|do) (\d{2,5}) (?:live )?steps? (?:to unlock|for) ([a-z0-9 _-]{2,30}?)(?: for (\d{1,3}) ?(?:m|min|mins|minutes))?[.!]*$').firstMatch(l);
+    if (stepGate != null) {
+      final steps = int.tryParse(stepGate.group(1)!) ?? 200;
+      final app = _title(stepGate.group(2)!.trim());
+      final mins = int.tryParse(stepGate.group(3) ?? '') ?? 15;
+      return r('Step-Unlock Gate armed: walk $steps live steps to earn $mins min on $app.', [
+        BrainAction('start_raid', {
+          'title': '$steps-STEP ${app.toUpperCase()} UNLOCK GATE',
+          'mode': 'steps_unlock',
+          'stat': 'DSC',
+          'targetSteps': steps,
+          'unlockAppName': app,
+          'unlockMinutes': mins,
+        }),
+      ]);
+    }
+    if (RegExp(r'^(?:hes,? )?(?:start|launch|begin) (?:a )?(?:zone ?2|heart ?rate|biometric|vit) (?:boss )?raid[.!]*$').hasMatch(l)) {
+      return r('Zone-2 VIT Boss Raid started: hold 130–150 BPM for 20 minutes.', [
+        const BrainAction('start_raid', {
+          'title': 'IRON HEART · ZONE-2 VIT BOSS',
+          'mode': 'hr_zone',
+          'stat': 'VIT',
+          'minBpm': 130,
+          'maxBpm': 150,
+          'targetSeconds': 1200,
+        }),
+      ]);
+    }
+    final ww = RegExp(r'^(?:turn |switch )?(on|off) (?:hey hes|wake ?word)$|^(?:hey hes|wake ?word) (on|off)$').firstMatch(l);
+    if (ww != null) {
+      final on = (ww.group(1) ?? ww.group(2)) == 'on';
+      return r(on ? 'Enabling offline "Hey HES" wake-word listener.' : 'Stopping wake-word listener.', [BrainAction('wake_word', {'on': on})]);
+    }
+    if (RegExp(r'^(?:buzz|ping|vibrate|nudge) (?:my )?watch$|^watch haptic(?:s)?(?: test)?$').hasMatch(l)) {
+      return r('Sending a silent haptic pulse to your watch.', [
+        const BrainAction('watch_haptic', {'pattern': 'escalate', 'title': '[ HES WRIST PING ]', 'body': 'Watch haptic bridge online.'}),
+      ]);
+    }
+
     // Phone control
     final open = RegExp(r'^(?:open|launch|start) (.+)$').firstMatch(l);
-    if (open != null && !RegExp(r'dungeon|timer|focus').hasMatch(l)) {
+    if (open != null && !RegExp(r'dungeon|timer|focus|raid|boss|wake').hasMatch(l)) {
       final app = cleanApp(open.group(1)!);
       return r('Opening ${_title(app)}.', [BrainAction('open_app', {'app': app})]);
     }

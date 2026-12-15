@@ -42,6 +42,9 @@ class LiveTelemetry {
     await HesNative.stopLiveTelemetry();
   }
 
+  /// Optional 1 Hz listener for real-time consumers (Biometric Boss Raids & Step-to-Unlock Gates).
+  void Function(int steps, double heartRate, String activity)? onTick;
+
   Future<void> pollOnce() async {
     final m = await HesNative.readLiveTelemetry();
     if (m == null) return;
@@ -53,5 +56,6 @@ class LiveTelemetry {
     charging.value = m['charging'] == true;
     final w = (m['wearables'] as List?)?.map((e) => '$e').toList() ?? const <String>[];
     wearables.assignAll(w);
+    onTick?.call(steps.value, heartRate.value, activity.value);
   }
 }
