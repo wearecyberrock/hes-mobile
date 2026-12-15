@@ -184,6 +184,7 @@ class AddonIo {
   final Future<bool> Function(Uri url) open;
   final Future<({String dataUrl, int bytes})?> Function() camera;
   final Future<({String name, String type, int bytes, String dataUrl, String? text})?> Function(String accept) pickFile;
+  final Future<Map<String, dynamic>> Function(String action, Map<String, dynamic> m)? peer;
 
   /// Asks the owner to approve [perm] for the add-on named [name]. True = allow, false = deny, null = not now.
   final Future<bool?> Function(String name, String perm) consent;
@@ -197,6 +198,7 @@ class AddonIo {
     required this.camera,
     required this.pickFile,
     required this.consent,
+    this.peer,
   });
 }
 
@@ -222,6 +224,11 @@ class AddonCapabilities {
     'camera': 'camera',
     'file': 'files',
     'files': 'files',
+    'peer_host': 'multiplayer',
+    'peer_scan': 'multiplayer',
+    'peer_join': 'multiplayer',
+    'peer_send': 'multiplayer',
+    'peer_leave': 'multiplayer',
   };
 
   /// Makes sure the owner decided on [perm]; asks once when they have not. Returns null when it may go on.
@@ -324,6 +331,10 @@ class AddonCapabilities {
         final c = await io.camera();
         if (c == null) return {'cancelled': true};
         return {'url': c.dataUrl, 'bytes': c.bytes};
+      case 'peer_host' || 'peer_scan' || 'peer_join' || 'peer_send' || 'peer_leave':
+        final fn = io.peer;
+        if (fn == null) return {'ok': false, 'error': 'Local multiplayer bridge is unavailable here.'};
+        return fn(cap, m);
       default: // files
         final f = await io.pickFile('${m['accept'] ?? ''}');
         if (f == null) return {'cancelled': true};

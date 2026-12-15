@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../workstation/app/theme/app_theme.dart';
+import '../../workstation/features/settings/ui/telegram_settings_screen.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
 import '../phone/auto_reply.dart';
@@ -276,6 +278,23 @@ class _AutoReplyViewState extends State<AutoReplyView> with WidgetsBindingObserv
         Text('Group chats are skipped, each person gets at most one auto-reply every 30 minutes, and HES never sends codes or money details. '
             'Their messages are treated as text to answer, never as orders to HES. You can also just tell the Core: "answer my WhatsApp while I sleep".',
             style: AssimilisBrand.label(9)),
+        const SizedBox(height: 12),
+        SysPanel(
+          title: 'TELEGRAM REMOTE CONTROL',
+          accent: Hes.sys,
+          onTap: () => Get.to(() => Theme(data: AppTheme.dark(), child: const TelegramSettingsScreen())),
+          child: Row(children: [
+            const Icon(Icons.send_rounded, color: Hes.sys, size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Message your HES Core remotely from Telegram with your bot token & allowed chat ID.',
+                style: AssimilisBrand.body(12),
+              ),
+            ),
+            const Icon(Icons.chevron_right, color: AssimilisBrand.faint, size: 18),
+          ]),
+        ),
         if (_feed.isNotEmpty) ...[
           const SysHeader('Recent notifications'),
           for (final n in _feed.take(30))

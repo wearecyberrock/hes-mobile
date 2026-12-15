@@ -7,8 +7,14 @@ import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../assimilis/a2a/devices_view.dart';
 import '../../assimilis/links/hermes_link.dart';
-import '../../hub/hub_view.dart';
+import '../../views/cluster_view.dart';
+import '../../views/model_view.dart';
+import '../../views/server_view.dart';
+import '../../workstation/app/theme/app_theme.dart';
+import '../../workstation/features/gallery/ui/gallery_screen.dart';
+import '../../workstation/features/settings/ui/mcp_settings_screen.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../hes_controller.dart';
@@ -100,13 +106,13 @@ class SystemTab extends StatelessWidget {
       return ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 100), children: [
         const SysHeader('Command organs', color: Hes.sys),
         Row(children: [
-          Expanded(child: bento(Icons.memory, 'Memory & Soul', '$factsCount facts · ${sb.filledCount}/${sb.totalFields}', Hes.gold, () => const MemoryVaultView())),
+          Expanded(child: bento(Icons.memory, 'Memory & Soul', '$factsCount fact${factsCount == 1 ? '' : 's'} · ${sb.filledCount}/${sb.totalFields}', Hes.gold, () => const MemoryVaultView())),
           const SizedBox(width: 8),
-          Expanded(child: bento(Icons.layers_outlined, 'Popups & Code', '$overlaysCount overlays · paste', Hes.sys, () => const OverlayStudioView())),
+          Expanded(child: bento(Icons.layers_outlined, 'Popups & Code', '$overlaysCount overlay${overlaysCount == 1 ? '' : 's'} · paste', Hes.sys, () => const OverlayStudioView())),
         ]),
         const SizedBox(height: 8),
         Row(children: [
-          Expanded(child: bento(Icons.auto_mode, 'Follow-Me Scripts', '$scriptsCount saved macros', Hes.green, () => const ScriptStudioView())),
+          Expanded(child: bento(Icons.auto_mode, 'Follow-Me Scripts', '$scriptsCount saved macro${scriptsCount == 1 ? '' : 's'}', Hes.green, () => const ScriptStudioView())),
           const SizedBox(width: 8),
           Expanded(child: bento(Icons.watch, 'Watch & Raids', activeRaids > 0 ? '$activeRaids LIVE RAID' : 'HR Boss · Haptics', activeRaids > 0 ? Hes.red : Hes.gold, () => const BossRaidView())),
         ]),
@@ -114,15 +120,15 @@ class SystemTab extends StatelessWidget {
         Row(children: [
           Expanded(child: bento(Icons.terminal, 'Built-in Linux', 'Ubuntu · xterm · Pack', Hes.purple, () => const LinuxView())),
           const SizedBox(width: 8),
-          Expanded(child: bento(Icons.monitor_heart_outlined, 'Health & Orb', hes.wakeWordOn.value ? 'HEY HES ON · HUD' : 'Orb · Wake · MCP', Hes.sysSoft, () => const SystemHealthView())),
+          Expanded(child: bento(Icons.monitor_heart_outlined, 'Health & Orb', hes.wakeWordOn.value ? 'HEY HES ON · HUD' : 'Orb · Wake · Debug', Hes.sysSoft, () => const SystemHealthView())),
         ]),
 
         const SysHeader('AI, brains & connections', color: Hes.purple),
         tile(Icons.psychology_outlined, 'Brain & Voice', 'Unified model router · Assimilis, ChatGPT, CLIs, Local GGUF & Lending, Fish voice', () => const BrainView(), color: Hes.sys),
         tile(Icons.hub_outlined, 'Connected apps', 'Embedded Composio 1-tap OAuth · Gmail, Drive, GitHub, Slack, Notion (250+)', () => const ConnectorsView(), color: Hes.green),
-        tile(Icons.extension_outlined, 'Addons', '${hes.state.addons.length} built · 3D Hologram, Cyber Racer, Pocket IDE, apps${hes.building.isEmpty ? '' : ' · building ${hes.building.length}'}', () => const AddonsView(), f: HesFeature.addons, color: Hes.sys),
+        tile(Icons.memory_outlined, 'Compute, MCP & Media', 'MCP Servers · Local Models · AI Gallery · A2A Mesh · RAM Cluster · LAN Server', () => const ComputeHubView(), color: Hes.purple),
+        tile(Icons.extension_outlined, 'Addons', '${hes.state.addons.length} built · forged on demand (3D games, tools, tutors)${hes.building.isEmpty ? '' : ' · building ${hes.building.length}'}', () => const AddonsView(), f: HesFeature.addons, color: Hes.sys),
         tile(Icons.upgrade, 'Upgrades', pendingUpgrades == 0 ? 'Claude Code / Codex propose better add-ons and skills; you approve' : '$pendingUpgrades waiting for you · inspect & approve', () => const UpgradesView(), f: HesFeature.addons, color: pendingUpgrades == 0 ? Hes.sysSoft : Hes.gold),
-        tile(Icons.groups_outlined, 'Shadow Army', 'PrivateLM · PocketStrike · PrivateAgent', () => const HubView(), color: Hes.purple),
         tile(Icons.cloud_sync_outlined, 'Sync to Assimilis', 'Dated ICM snapshots to your Assimilis workspace', () => const SyncView()),
 
         const SysHeader('RPG & discipline', color: Hes.gold),
@@ -886,3 +892,86 @@ class _UpdatesViewState extends State<UpdatesView> with WidgetsBindingObserver {
     );
   }
 }
+
+/// Shared infrastructure promoted directly into HES (retiring the 3 separate Shadow Army chat UIs).
+class ComputeHubView extends StatelessWidget {
+  const ComputeHubView({super.key});
+
+  Widget _item(IconData icon, String title, String sub, Color color, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: SysPanel(
+          accent: color,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          onTap: onTap,
+          child: Row(children: [
+            Icon(icon, color: color, size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title.toUpperCase(), style: AssimilisBrand.label(11, color: AssimilisBrand.text, w: FontWeight.w700)),
+                Text(sub, style: AssimilisBrand.label(9, color: AssimilisBrand.muted)),
+              ]),
+            ),
+            const Icon(Icons.chevron_right, color: AssimilisBrand.faint, size: 18),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return HesPage(
+      title: 'Compute, MCP & Media',
+      subtitle: 'UNIFIED CORE INFRASTRUCTURE · ZERO SEPARATE CHAT APPS',
+      body: ListView(padding: const EdgeInsets.all(14), children: [
+        Text(
+          'All local AI models, external MCP servers, image generation, A2A discovery, and phone automation now run directly inside HES Core.',
+          style: AssimilisBrand.label(10, color: AssimilisBrand.faint),
+        ),
+        const SizedBox(height: 10),
+        _item(
+          Icons.extension_rounded,
+          'MCP Servers & Marketplace',
+          'Connect external Streamable HTTP & SSE MCP servers so Core can invoke their tools',
+          Hes.sys,
+          () => Get.to(() => Theme(data: AppTheme.dark(), child: const McpSettingsScreen())),
+        ),
+        _item(
+          Icons.photo_library_outlined,
+          'AI Image Gallery',
+          'Browse, save, and share images generated by Core, Stable Diffusion, or offline forge',
+          Hes.gold,
+          () => Get.to(() => Theme(data: AppTheme.dark(), child: const GalleryScreen())),
+        ),
+        _item(
+          Icons.download_for_offline_outlined,
+          'Local Models & Library',
+          'Manage downloaded GGUF language models and on-device Stable Diffusion weights',
+          Hes.green,
+          () => Get.to(() => Theme(data: AssimilisBrand.theme(), child: const ModelView())),
+        ),
+        _item(
+          Icons.radar_rounded,
+          'A2A Nearby & Mesh',
+          'Discover nearby Assimilis / HES devices over LAN mDNS with multicast lock',
+          Hes.purple,
+          () => Get.to(() => Theme(data: AssimilisBrand.theme(), child: const DevicesView())),
+        ),
+        _item(
+          Icons.hub_rounded,
+          'RAM Cluster Pooling',
+          'Pool RAM across nearby devices to run larger offline models together',
+          Hes.sysSoft,
+          () => Get.to(() => Theme(data: AssimilisBrand.theme(), child: const ClusterView())),
+        ),
+        _item(
+          Icons.dns_outlined,
+          'LAN OpenAI API Server',
+          'Expose this phone\'s loaded local model on your Wi-Fi / Tailscale network',
+          Hes.green,
+          () => Get.to(() => Theme(data: AssimilisBrand.theme(), child: const ServerView())),
+        ),
+      ]),
+    );
+  }
+}
+

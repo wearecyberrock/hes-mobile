@@ -39,7 +39,13 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> {
             Icons.arrow_back_rounded,
             color: theme.colorScheme.onSurface,
           ),
-          onPressed: () => context.pop(),
+          onPressed: () {
+            if (Navigator.of(context).canPop()) {
+              Navigator.of(context).pop();
+            } else {
+              context.pop();
+            }
+          },
         ),
         title: Row(
           children: [

@@ -235,14 +235,19 @@ class OverlayEngine {
   HesOverlayRule? byName(String name) => all.where((o) => o.name.toLowerCase() == name.trim().toLowerCase()).firstOrNull;
 
   /// Saves or updates an overlay rule, keeping up to 6 prior versions in `history` for instant rollback.
-  HesOverlayRule upsert(HesOverlayRule rule, {bool preserveGrants = true}) {
+  /// Pass [recordHistory] false for simple enable/disable toggles so they do not bloat the code UNDO stack.
+  HesOverlayRule upsert(HesOverlayRule rule, {bool preserveGrants = true, bool recordHistory = true}) {
     final list = all;
     final idx = list.indexWhere((o) => o.id == rule.id || o.name.toLowerCase() == rule.name.toLowerCase());
     if (idx >= 0) {
       final prev = list[idx];
-      final snap = prev.toJson()..remove('history');
       rule.id = prev.id;
-      rule.history = [snap, ...prev.history].take(6).toList();
+      if (recordHistory) {
+        final snap = prev.toJson()..remove('history');
+        rule.history = [snap, ...prev.history].take(6).toList();
+      } else {
+        rule.history = prev.history;
+      }
       if (preserveGrants) {
         rule.grants = prev.grants.where((g) => rule.perms.contains(g)).toList();
       }

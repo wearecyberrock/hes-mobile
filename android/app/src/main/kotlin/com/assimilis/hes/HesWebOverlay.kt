@@ -247,12 +247,19 @@ object HesWebOverlay {
                     WindowManager.LayoutParams.TYPE_PHONE
                 }
                 val isBanner = (mode == "banner" || mode == "silent_nudge") && !fullscreen
+                val isCard = !fullscreen && !isBanner
                 val flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                    (if (isBanner) (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) else 0)
+                    (if (isBanner) (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) else WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
                 val w = if (fullscreen) WindowManager.LayoutParams.MATCH_PARENT else (dm.widthPixels * 0.92).toInt()
-                val effRatio = if (isBanner) heightRatio.coerceIn(0.15, 0.36) else heightRatio.coerceIn(0.22, 0.95)
-                val h = if (fullscreen) WindowManager.LayoutParams.MATCH_PARENT else (dm.heightPixels * effRatio).toInt()
+                val maxBannerPx = (160 * dm.density).toInt()
+                val effRatio = if (isBanner) heightRatio.coerceIn(0.10, 0.22) else heightRatio.coerceIn(0.24, 0.72)
+                val h = when {
+                    fullscreen -> WindowManager.LayoutParams.MATCH_PARENT
+                    isBanner -> WindowManager.LayoutParams.WRAP_CONTENT
+                    isCard -> (dm.heightPixels * effRatio.coerceAtMost(0.42)).toInt()
+                    else -> (dm.heightPixels * effRatio).toInt()
+                }
                 val params = WindowManager.LayoutParams(w, h, type, flags, PixelFormat.TRANSLUCENT).apply {
                     gravity = if (isBanner) (Gravity.TOP or Gravity.CENTER_HORIZONTAL) else Gravity.CENTER
                     if (isBanner) y = (42 * dm.density).toInt()
@@ -265,19 +272,19 @@ object HesWebOverlay {
                         setStroke(3, Color.parseColor("#00E5FF"))
                         cornerRadius = if (fullscreen) 0f else 24f
                     }
-                    setPadding(16, 14, 16, 14)
+                    setPadding(16, 10, 16, 10)
                 }
 
                 // Header bar with title and emergency close
                 val header = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(8, 2, 8, 8)
+                    setPadding(8, 2, 8, 6)
                 }
                 val titleView = TextView(ctx).apply {
                     text = if (durationSeconds > 0) "[ ${title.uppercase()} · ${durationSeconds}s ]" else "[ ${title.uppercase()} ]"
                     setTextColor(Color.parseColor("#00E5FF"))
-                    textSize = 13f
+                    textSize = 12f
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 header.addView(titleView)
@@ -285,8 +292,8 @@ object HesWebOverlay {
                     val closeBtn = TextView(ctx).apply {
                         text = " ✕ "
                         setTextColor(Color.parseColor("#FF5370"))
-                        textSize = 16f
-                        setPadding(16, 4, 16, 4)
+                        textSize = 15f
+                        setPadding(14, 2, 14, 2)
                         setOnClickListener {
                             notifyDart("overlayEvent", mapOf("id" to id, "event" to "dismiss"))
                             dismissInternal(ctx)
@@ -328,13 +335,24 @@ object HesWebOverlay {
                         fun act(actionJson: String?) {
                             notifyDart("overlayEvent", mapOf("id" to id, "event" to "action", "payload" to (actionJson ?: "{}")))
                         }
+
+                        @JavascriptInterface
+                        fun logError(msg: String?) {
+                            if (!msg.isNullOrBlank()) {
+                                notifyDart("overlayEvent", mapOf("id" to id, "event" to "error", "payload" to msg.take(400)))
+                            }
+                        }
                     }, "HESOverlay")
                 }
 
                 val safeHtml = wrapHtml(html)
                 web.loadDataWithBaseURL(null, safeHtml, "text/html", "utf-8", null)
                 val frame = FrameLayout(ctx).apply {
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+                    layoutParams = if (isBanner) {
+                        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxBannerPx.coerceAtMost((110 * dm.density).toInt()))
+                    } else {
+                        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+                    }
                     addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 }
                 container.addView(frame)
@@ -374,11 +392,13 @@ object HesWebOverlay {
 
     private fun wrapHtml(raw: String): String {
         val t = raw.trim()
+        val errHook = "<script>window.addEventListener('error',function(e){try{HESOverlay.logError(String(e.message))}catch(_){}});</script>"
         if (t.lowercase().contains("<html")) return t
         return """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;">
-<style>body{margin:0;padding:12px;background:#070A12;color:#E6F4F1;font-family:system-ui,sans-serif;}
-button{background:#00E5FF;color:#070A12;border:none;padding:10px 16px;border-radius:6px;font-weight:700;cursor:pointer;}</style>
+$errHook
+<style>html,body{margin:0;padding:8px 10px;background:transparent;color:#E6F4F1;font-family:system-ui,sans-serif;}
+button{background:#00E5FF;color:#070A12;border:none;padding:9px 15px;border-radius:6px;font-weight:700;cursor:pointer;}</style>
 </head><body>$t</body></html>"""
     }
 }

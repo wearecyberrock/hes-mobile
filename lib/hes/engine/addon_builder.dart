@@ -67,10 +67,23 @@ PERMISSIONS (only what the app needs; the owner approves each one the first time
   camera      hesCamera(cb)             the owner takes a photo: cb({url:"data:image/jpeg;base64,...", bytes} or
                                         {cancelled:true}).
   files       hesPickFile(cb, ".gpx,.csv")  the owner picks a file: cb({name, type, bytes, url (data:), text?}).
+  multiplayer hesPeer.host(gameName, cb) / hesPeer.scan(cb) / hesPeer.join(codeOrIp, cb) / hesPeer.send(obj) / hesPeer.leave()
+              hesPeer.onJoin(cb) / hesPeer.onData(cb) / hesPeer.onLeave(cb) — offline Wi-Fi LAN + Bluetooth P2P rooms (<=4 KB JSON, up to 30 Hz).
   hesPermissions(cb)                    cb({location:"granted"|"denied"|"ask", ...}) for the ones this app has.
-  Store what the owner adds (saved places, workouts, notes) with hesSave.
+  Store what the owner adds (saved places, workouts, notes) with hesSave (up to 1 MB).
   Drawings (exercise steps, diagrams, how-tos): draw them yourself as inline SVG (stick figures with joints as
   circles and limbs as lines, one SVG per step, arrows for the motion) and animate between steps.
+
+OFFLINE 3D MAX-GRAPHICS RUNTIME (auto-injected locally when you reference THREE or HESGFX — ZERO CDN needed!)
+  window.THREE                   Full Three.js WebGL2 engine (PBR MeshStandardMaterial, ACESFilmicToneMapping, PCFSoftShadowMap, lights, fog, geometries, particles).
+  window.HESGFX                  Helper toolkit:
+    HESGFX.createScene({container, background, fogDensity, shadows, fov}) -> {scene, camera, renderer, sun, hemi, rim, start(fn(dt,t)), stop()}
+    HESGFX.textures              asphalt(), carbonFiber(), brushedMetal(), neonGrid(color), terrainNoise(), waterNormal(), wood(), marble()
+    HESGFX.prefabs               sportsCar(), cyberTank(), drone(), fpsWeapon(), cityBlock(), terrainChunk(), hologramRing(), particleEmitter(), muzzleFlash(), explosion()
+    HESGFX.audio                 tone(), laser(), boom(), hit(), pickup()
+    HESGFX.controls.joystick(parent, {left|right, bottom, size}) -> {x, y, active}
+    HESGFX.physics               aabb(), sphere(), lerp(), clamp()
+  For ANY 3D game, racing sim, FPS, hologram, or world viewer: use THREE + HESGFX directly! Never load CDN scripts.
 
 THE LIVE BRIDGE (required in every addon: HES watches it live, comments by voice and can act in it)
   hesState(obj)                  call on start and after EVERY change with a small snapshot of what is going on now
@@ -86,9 +99,8 @@ THE LIVE BRIDGE (required in every addon: HES watches it live, comments by voice
                                  wipe the player's saved things (places, notes, history): deleting stays the player's own
                                  tap, behind a confirm on screen; answer such actions with "deleting is your tap".
 
-QUALITY BAR: polished like a store app. Clear title bar, a short how-to, smooth animations (CSS transitions or
-requestAnimationFrame), sound with the WebAudio API where it helps (beeps you synthesise), a pause/restart, and
-a satisfying win screen. Keep the code well organised; size is fine up to ~200 KB.
+QUALITY BAR: polished like a store app. Clear title bar, a short how-to, smooth 60 FPS animations (WebGL2 THREE/HESGFX
+or requestAnimationFrame), WebAudio synth sound, pause/restart, and a satisfying win screen. Size is fine up to ~480 KB.
 ''';
 
   /// The change that wires an older add-on into the live bridge (sent automatically when the player asks HES to watch

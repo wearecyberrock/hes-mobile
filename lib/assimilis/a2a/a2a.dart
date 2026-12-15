@@ -9,6 +9,7 @@ import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import 'package:nsd/nsd.dart' as nsd;
 
+import '../../hes/native/hes_native.dart';
 import '../../hub/brand.dart';
 import '../../services/device_info_service.dart';
 import '../../services/inference_service.dart';
@@ -99,6 +100,7 @@ class A2a {
       if (_reg != null) await nsd.unregister(_reg!);
       if (_disc != null) await nsd.stopDiscovery(_disc!);
     } catch (_) {}
+    await HesNative.releaseMulticastLock();
     await _server?.close(force: true);
     _server = null;
     _reg = null;
@@ -264,6 +266,7 @@ class A2a {
   // ---------------- Finding devices
   Future<void> scan() async {
     try {
+      await HesNative.acquireMulticastLock();
       if (_disc != null) await nsd.stopDiscovery(_disc!);
       _disc = await nsd.startDiscovery(serviceType, ipLookupType: nsd.IpLookupType.v4);
       _disc!.addServiceListener((svc, status) async {

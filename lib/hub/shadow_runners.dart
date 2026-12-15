@@ -9,6 +9,7 @@ import '../workstation/features/agent/domain/agent_event.dart';
 import '../workstation/features/agent/domain/agent_tool.dart';
 import '../workstation/features/providers/data/core_brain_provider.dart';
 import '../workstation/shared/widgets/confirm_action_sheet.dart' show ConfirmResult;
+import '../hes/tools/mcp_bridge.dart';
 import 'shadow_brain.dart';
 
 /// Runs delegated work on PocketStrike and PrivateLM without opening their screens.
@@ -17,14 +18,15 @@ class ShadowRunners {
   const ShadowRunners._();
 
   static const _pocketStrikeSystem =
-      'You are PocketStrike, an AI workstation agent on the owner\'s Android phone. Another agent handed you this task. '
-      'Use your tools when they help, then give a short, complete answer with the result.';
+      'You are HES Core\'s integrated workstation tool engine on the owner\'s Android phone. '
+      'Use your built-in tools and connected MCP tools when they help, then give a short, complete answer with the result.';
 
-  /// PocketStrike's own ReAct loop and safe built-in tools, thinking with the core brain. Nobody is there to approve a
-  /// risky tool in a hand-off, so those are refused and the agent is told so.
+  /// ReAct loop over built-in workstation tools + connected MCP tools on the unified HES Core brain.
+  /// Safe/read tools execute automatically; destructive tools remain blocked unless explicitly confirmed.
   static Future<String> pocketStrike(String task, {String from = 'core'}) async {
     final tools = [
-      ...BuiltInTools.all().where((t) => t.risk == ToolRisk.safe),
+      ...BuiltInTools.all().where((t) => t.risk != ToolRisk.destructive),
+      ...HesMcpBridge.connectedTools().where((t) => t.risk != ToolRisk.destructive),
       delegateTool(ShadowBrain.pocketStrike.id),
     ];
     final history = [

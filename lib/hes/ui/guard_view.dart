@@ -62,7 +62,7 @@ class _GuardViewState extends State<GuardView> with WidgetsBindingObserver {
       body: Obx(() {
         hes.rev.value;
         final rules = hes.state.guardRules;
-        return ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 90), children: [
+        return ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 110), children: [
           if (!_acc)
             _Warn('Phone Control is off. The shield cannot warn or close apps until you turn on "HES Phone Control" in Accessibility.', 'TURN ON', () async {
               await HesNative.openAccessibilitySettings();
@@ -212,16 +212,17 @@ class _RuleCard extends StatelessWidget {
             Text('PACT', style: AssimilisBrand.label(10, color: r.pact ? Hes.gold : AssimilisBrand.muted)),
             const Spacer(),
             if (r.enabled)
-              Flexible(child: TextButton.icon(
+              TextButton.icon(
+                style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: const Size(0, 36)),
                 onPressed: pass
                     ? null
                     : () {
                         final err = hes.buyPass(r);
                         Hes.toast(err ?? '15-minute pass for ${r.label}.');
                       },
-                icon: const Icon(Icons.confirmation_number_outlined, size: 16),
-                label: Text(pass ? 'PASS ON' : 'PASS ${r.unlockCost}', overflow: TextOverflow.ellipsis),
-              )),
+                icon: const Icon(Icons.confirmation_number_outlined, size: 15),
+                label: Text(pass ? 'PASS ON' : 'PASS ${r.unlockCost}', softWrap: false),
+              ),
             IconButton(
               icon: const Icon(Icons.delete_outline, size: 18, color: AssimilisBrand.faint),
               onPressed: () {

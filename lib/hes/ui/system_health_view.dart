@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../brain/brain_router.dart';
 import '../brain/token_meter.dart';
@@ -10,6 +11,7 @@ import '../hes_controller.dart';
 import '../native/hes_native.dart';
 import '../tools/builtin_linux.dart';
 import '../tools/phone_toolkit.dart';
+import '../tools/self_debugger.dart';
 import '../voice/hes_voice.dart';
 import 'hes_ui.dart';
 
@@ -30,6 +32,7 @@ class _SystemHealthViewState extends State<SystemHealthView> {
   bool _exact = false;
   bool _orb = false;
   bool _linuxReady = false;
+  int _activeShells = 0;
   bool _loading = true;
 
   HesController get hes => HesController.to;
@@ -50,6 +53,7 @@ class _SystemHealthViewState extends State<SystemHealthView> {
       HesNative.coreOrbOn(),
       BuiltinLinux.baseReady(),
     ]);
+    final shells = await BuiltinLinux.activeShellCount();
     if (!mounted) return;
     setState(() {
       _a11y = res[0];
@@ -59,6 +63,7 @@ class _SystemHealthViewState extends State<SystemHealthView> {
       _exact = res[4];
       _orb = res[5];
       _linuxReady = res[6];
+      _activeShells = shells;
       _loading = false;
     });
   }
@@ -183,6 +188,58 @@ class _SystemHealthViewState extends State<SystemHealthView> {
                   }
                   if (mounted) setState(() {});
                 },
+              ),
+              const SizedBox(height: 10),
+              SysPanel(
+                title: 'SELF-DEBUG CONSOLE (${SelfDebugger.instance.entries.length} ERRORS)',
+                accent: SelfDebugger.instance.entries.isEmpty ? Hes.sysSoft : Hes.red,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text(
+                    SelfDebugger.instance.entries.isEmpty
+                        ? 'No runtime errors captured. Secrets (sk-ant-*, Bearer, hes_*) are always scrubbed.'
+                        : SelfDebugger.instance.entries
+                            .take(5)
+                            .map((e) => '• (${e['source']}) ${e['message']}')
+                            .join('\n'),
+                    style: AssimilisBrand.body(11),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 6, children: [
+                    FilledButton.tonal(
+                      onPressed: () async {
+                        final diag = await SelfDebugger.instance.diagnose();
+                        await Clipboard.setData(ClipboardData(text: diag));
+                        Hes.toast('Scrubbed diagnostic log copied.');
+                      },
+                      child: const Text('COPY SCRUBBED LOG'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () async {
+                        final diag = await SelfDebugger.instance.diagnose();
+                        Hes.toast('Sent scrubbed diagnostics to Core.');
+                        await hes.send('Diagnose these scrubbed HES logs and suggest or apply a fix:\n$diag');
+                      },
+                      child: const Text('ASK CORE TO FIX'),
+                    ),
+                    if (_activeShells > 0)
+                      OutlinedButton(
+                        onPressed: () async {
+                          final n = await BuiltinLinux.shellStopAll();
+                          Hes.toast('Stopped $n Linux shell(s).');
+                          await _refresh();
+                        },
+                        child: Text('KILL SHELLS ($_activeShells)'),
+                      ),
+                    if (SelfDebugger.instance.entries.isNotEmpty)
+                      TextButton(
+                        onPressed: () {
+                          SelfDebugger.instance.clear();
+                          setState(() {});
+                        },
+                        child: const Text('CLEAR'),
+                      ),
+                  ]),
+                ]),
               ),
             ]),
     );

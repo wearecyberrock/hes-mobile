@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../phone_agent/services/app_launcher_service.dart';
 import '../../phone_agent/services/navigator.dart';
 import '../../phone_agent/services/screen_automation_service.dart';
+import 'self_debugger.dart';
 
 /// What the toolkit can do on the phone. [HesPhoneOps] is the real one; tests pass a fake.
 abstract class PhoneOps {
@@ -63,7 +64,8 @@ class PhoneToolkit {
   Future<List<Map<String, Object?>>> Function(String query, int limit)? memoryQuery;
   Future<String> Function(Map<String, dynamic> spec)? showOverlay;
 
-  bool get running => _server != null;
+  bool _externalRunning = false;
+  bool get running => _server != null || _externalRunning;
   bool get lan => _server != null && _server!.address.address == InternetAddress.anyIPv4.address;
 
   static Future<bool> wantedOn() async => (await SharedPreferences.getInstance()).getBool(_kOn) ?? false;
@@ -87,6 +89,23 @@ class PhoneToolkit {
     await token();
   }
 
+  /// Probes whether an already-running HES toolkit server is healthy on 127.0.0.1:[port].
+  Future<bool> probeHealthy() async {
+    final c = HttpClient()..connectionTimeout = const Duration(seconds: 2);
+    try {
+      final req = await c.getUrl(Uri.parse('http://127.0.0.1:$port/v1/ping'));
+      final res = await req.close().timeout(const Duration(seconds: 2));
+      if (res.statusCode != 200) return false;
+      final body = await utf8.decoder.bind(res).join();
+      final j = jsonDecode(body);
+      return j is Map && j['ok'] == true && j['app'] == 'hes';
+    } catch (_) {
+      return false;
+    } finally {
+      c.close(force: true);
+    }
+  }
+
   /// Start (or restart) the server. Remembers the choice for the next launch.
   Future<String> start({bool? overLan}) async {
     final p = await SharedPreferences.getInstance();
@@ -97,6 +116,13 @@ class PhoneToolkit {
     await token();
     try {
       _server = await HttpServer.bind(wantLan ? InternetAddress.anyIPv4 : InternetAddress.loopbackIPv4, port);
+      _externalRunning = false;
+    } on SocketException catch (e) {
+      if (await probeHealthy()) {
+        _externalRunning = true;
+        return 'Phone toolkit already active on 127.0.0.1:$port.';
+      }
+      return 'The phone toolkit could not start on port $port: $e';
     } catch (e) {
       return 'The phone toolkit could not start on port $port: $e';
     }
@@ -108,6 +134,7 @@ class PhoneToolkit {
     if (remember) await (await SharedPreferences.getInstance()).setBool(_kOn, false);
     await _server?.close(force: true);
     _server = null;
+    _externalRunning = false;
   }
 
   /// Opens a 2-minute window in which Termux on this phone can fetch the token once (setup.sh calls /pair).
@@ -235,6 +262,10 @@ class PhoneToolkit {
       final f = showOverlay;
       if (f == null) return (503, <String, Object?>{'ok': false, 'error': 'Overlay engine is still starting'});
       return (200, <String, Object?>{'ok': true, 'result': await f(a)});
+    }
+    if (tool == 'diagnose') {
+      final report = await SelfDebugger.instance.diagnose(includeLogcat: a['logcat'] != false);
+      return (200, <String, Object?>{'ok': true, 'text': report, 'errors': SelfDebugger.instance.entries.take(20).toList()});
     }
     if (!actions.contains(tool)) return (404, <String, Object?>{'ok': false, 'error': 'unknown tool $tool'});
     final what = switch (tool) {

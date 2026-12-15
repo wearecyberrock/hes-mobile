@@ -183,6 +183,7 @@ class _ConnectorsViewState extends State<ConnectorsView> with WidgetsBindingObse
           obscureText: true,
           decoration: InputDecoration(labelText: _hasKey ? 'Composio Project API key (saved; paste to replace)' : 'Composio Project API key (ak_…)'),
         ),
+        const SizedBox(height: 12),
         TextField(controller: _user, decoration: const InputDecoration(labelText: 'Composio user id (optional — defaults to "default")')),
         const SizedBox(height: 10),
         Row(children: [

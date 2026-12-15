@@ -19,6 +19,7 @@ class AddonPerms {
     'youtube': 'YouTube search results, and opening a video in YouTube',
     'camera': 'a photo from the camera (you press the shutter each time)',
     'files': 'a file you pick (you choose it each time)',
+    'multiplayer': 'local Bluetooth & Wi-Fi peer-to-peer multiplayer rooms (offline, no internet)',
   };
 
   /// Short names for the settings screen.
@@ -29,6 +30,7 @@ class AddonPerms {
     'youtube': 'YouTube',
     'camera': 'Camera',
     'files': 'Files',
+    'multiplayer': 'Local Multiplayer',
   };
 
   /// Per add-on: at most this many uses a minute and a day.
@@ -39,6 +41,7 @@ class AddonPerms {
     'youtube': (perMinute: 4, perDay: 40),
     'camera': (perMinute: 4, perDay: 40),
     'files': (perMinute: 4, perDay: 40),
+    'multiplayer': (perMinute: 1800, perDay: 200000),
   };
 
   /// The bridge functions that need each capability (an add-on that calls one needs it, declared or not).
@@ -49,11 +52,31 @@ class AddonPerms {
     'youtube': ['hesYoutube(', 'hesOpenYoutube('],
     'camera': ['hesCamera('],
     'files': ['hesPickFile('],
+    'multiplayer': ['hesPeer.'],
   };
 
   static String? norm(Object? p) {
     final t = '${p ?? ''}'.trim().toLowerCase().replaceAll(RegExp(r'[\s-]+'), '_');
-    const alias = {'gps': 'location', 'maps': 'map_tiles', 'map': 'map_tiles', 'tiles': 'map_tiles', 'osm': 'map_tiles', 'images': 'web_images', 'image': 'web_images', 'photos_web': 'web_images', 'videos': 'youtube', 'video': 'youtube', 'photo': 'camera', 'file': 'files'};
+    const alias = {
+      'gps': 'location',
+      'maps': 'map_tiles',
+      'map': 'map_tiles',
+      'tiles': 'map_tiles',
+      'osm': 'map_tiles',
+      'images': 'web_images',
+      'image': 'web_images',
+      'photos_web': 'web_images',
+      'videos': 'youtube',
+      'video': 'youtube',
+      'photo': 'camera',
+      'file': 'files',
+      'p2p': 'multiplayer',
+      'lan': 'multiplayer',
+      'bluetooth': 'multiplayer',
+      'wifi_direct': 'multiplayer',
+      'peer': 'multiplayer',
+      'coop': 'multiplayer',
+    };
     final k = alias[t] ?? t;
     return all.containsKey(k) ? k : null;
   }

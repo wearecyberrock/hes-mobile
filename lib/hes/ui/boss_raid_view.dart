@@ -189,7 +189,11 @@ class _BossRaidViewState extends State<BossRaidView> {
                   Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                     TextButton(
                       onPressed: () {
-                        BiometricRaidEngine(hes.state.ext).cancel(r.id);
+                        final raidEng = BiometricRaidEngine(hes.state.ext);
+                        raidEng.cancel(r.id);
+                        if (raidEng.activeRaids.isEmpty) {
+                          hes.liveRaidStatus.value = '';
+                        }
                         hes.changed();
                       },
                       child: const Text('ABORT RAID', style: TextStyle(color: Hes.red)),
@@ -250,7 +254,9 @@ class _BossRaidViewState extends State<BossRaidView> {
                 OutlinedButton(
                   onPressed: () async {
                     await hes.syncWatchTile();
-                    Hes.toast('Live System Tile pushed to watch.');
+                    Hes.toast(watches.isEmpty
+                        ? 'No paired watch detected — connect in Wear OS / Galaxy Wearable.'
+                        : 'Live System Tile pushed to watch.');
                   },
                   child: const Text('SYNC TILE'),
                 ),
@@ -276,12 +282,14 @@ class _BossRaidViewState extends State<BossRaidView> {
                 for (final pat in const [('gentle', 'GENTLE'), ('escalate', 'ESCALATE'), ('urgent', 'URGENT'), ('victory', 'BOSS VICTORY')])
                   OutlinedButton(
                     onPressed: () async {
-                      await HesNative.watchHaptic(
+                      final sent = await HesNative.watchHaptic(
                         pattern: pat.$1,
                         title: '[ HES · ${pat.$2} ]',
                         body: 'Silent wrist haptic pulse from HES Core.',
                       );
-                      Hes.toast('Sent ${pat.$2} wrist haptic.');
+                      Hes.toast(sent
+                          ? 'Sent ${pat.$2} wrist haptic.'
+                          : 'No paired watch detected — connect in Wear OS / Galaxy Wearable.');
                     },
                     child: Text(pat.$2),
                   ),

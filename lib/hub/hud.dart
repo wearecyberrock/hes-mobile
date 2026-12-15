@@ -120,6 +120,7 @@ class HudHeader extends StatelessWidget {
             ),
           ),
           Flexible(
+            flex: 8,
             fit: FlexFit.loose,
             child: Text(
               text.toUpperCase(),
@@ -131,7 +132,9 @@ class HudHeader extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Expanded(
+            flex: 1,
             child: Container(
+              constraints: const BoxConstraints(minWidth: 16),
               height: 1,
               decoration: BoxDecoration(
                 gradient: LinearGradient(colors: [color.withValues(alpha: 0.4), Colors.transparent]),

@@ -164,7 +164,7 @@ object HesSensors {
         return steps
     }
 
-    private fun storedSteps(c: Context): Long? {
+    fun storedSteps(c: Context): Long? {
         val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return if (p.getString("day", "") == day()) p.getLong("steps", 0) else null
     }

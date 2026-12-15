@@ -28,8 +28,8 @@ class JarvisVoice {
   ];
 
   // Created on first use, so screens that never speak do not start audio engines.
-  late final _player = AudioPlayer();
-  late final _tts = FlutterTts();
+  AudioPlayer? _player;
+  FlutterTts? _tts;
   bool _used = false;
   final _cache = <String, Uint8List>{};
   bool _ttsReady = false;
@@ -38,11 +38,13 @@ class JarvisVoice {
   /// Emits true while speaking (drives the arc-reactor animation).
   final speakingStream = StreamController<bool>.broadcast();
 
-  Future<void> _initTts(String locale, int rate, int pitch) async {
-    await _tts.setLanguage(locale);
+  Future<FlutterTts> _ensureTts(String locale, int rate, int pitch) async {
+    final tts = _tts ??= FlutterTts();
+    if (_ttsReady) return tts;
+    await tts.setLanguage(locale);
     // Prefer a male en-GB voice if the phone has one.
     try {
-      final voices = (await _tts.getVoices as List?) ?? const [];
+      final voices = (await tts.getVoices as List?) ?? const [];
       final match = voices.cast<Map>().firstWhere(
             (v) =>
                 '${v['locale']}'.toLowerCase().startsWith(locale.toLowerCase()) &&
@@ -50,13 +52,14 @@ class JarvisVoice {
             orElse: () => const {},
           );
       if (match.isNotEmpty) {
-        await _tts.setVoice({'name': '${match['name']}', 'locale': '${match['locale']}'});
+        await tts.setVoice({'name': '${match['name']}', 'locale': '${match['locale']}'});
       }
     } catch (_) {}
-    await _tts.setSpeechRate(0.5 * (1 + rate / 100));
-    await _tts.setPitch((1 + pitch / 40).clamp(0.5, 2.0));
-    await _tts.awaitSpeakCompletion(true);
+    await tts.setSpeechRate(0.5 * (1 + rate / 100));
+    await tts.setPitch((1 + pitch / 40).clamp(0.5, 2.0));
+    await tts.awaitSpeakCompletion(true);
     _ttsReady = true;
+    return tts;
   }
 
   String randomBeat() => beats[Random().nextInt(beats.length)];
@@ -64,8 +67,8 @@ class JarvisVoice {
   Future<void> stop() async {
     if (_used) {
       try {
-        await _player.stop();
-        await _tts.stop();
+        await _player?.stop();
+        await _tts?.stop();
       } catch (_) {}
     }
     _speaking?.complete();
@@ -109,22 +112,25 @@ class JarvisVoice {
           // Offline or Edge changed its handshake: fall through to the phone voice.
         }
       }
-      if (!_ttsReady) await _initTts(p.locale, p.rate, p.pitch);
-      await _tts.speak(clean);
+      final tts = await _ensureTts(p.locale, p.rate, p.pitch);
+      await tts.speak(clean);
+    } catch (_) {
+      _ttsReady = false;
     } finally {
       speakingStream.add(false);
     }
   }
 
   Future<void> _play(Uint8List bytes) async {
+    final player = _player ??= AudioPlayer();
     _speaking = Completer<void>();
     final c = _speaking!;
     late StreamSubscription sub;
-    sub = _player.onPlayerComplete.listen((_) {
+    sub = player.onPlayerComplete.listen((_) {
       if (!c.isCompleted) c.complete();
       sub.cancel();
     });
-    await _player.play(BytesSource(bytes, mimeType: 'audio/mpeg'));
+    await player.play(BytesSource(bytes, mimeType: 'audio/mpeg'));
     await c.future;
   }
 

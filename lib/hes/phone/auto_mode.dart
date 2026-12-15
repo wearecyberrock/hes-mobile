@@ -114,7 +114,9 @@ class AutoMode {
     return fresh;
   }
 
-  Iterable<Map<String, dynamic>> _autoDone(String kind) => log.where((r) => r['kind'] == kind && r['auto'] == true);
+  /// Only succeeded auto actions count toward rate limits and pacing gaps — a pre-flight error never burns cooldown.
+  Iterable<Map<String, dynamic>> _autoDone(String kind) =>
+      log.where((r) => r['kind'] == kind && r['auto'] == true && r['ok'] != false);
 
   int countSince(String kind, int sinceMs) => _autoDone(kind).where((r) => ((r['at'] as num?) ?? 0) >= sinceMs).length;
 

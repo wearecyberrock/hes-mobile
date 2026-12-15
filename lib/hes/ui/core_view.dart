@@ -17,7 +17,8 @@ class CoreView extends StatefulWidget {
   final RxBool? listening;
   final bool interactive;
   final String? caption;
-  const CoreView({super.key, this.height = 260, this.listening, this.interactive = true, this.caption});
+  final bool active;
+  const CoreView({super.key, this.height = 260, this.listening, this.interactive = true, this.caption, this.active = true});
 
   /// Screenshot tests have no web view: stills of the Core to show instead, by caption.
   @visibleForTesting
@@ -27,7 +28,7 @@ class CoreView extends StatefulWidget {
   State<CoreView> createState() => _CoreViewState();
 }
 
-class _CoreViewState extends State<CoreView> {
+class _CoreViewState extends State<CoreView> with WidgetsBindingObserver {
 
   WebViewController? _web;
   bool _ready = false;
@@ -35,12 +36,17 @@ class _CoreViewState extends State<CoreView> {
   Timer? _beat;
   String _state = 'idle';
   int _graphRev = -1;
+  AppLifecycleState _appState = AppLifecycleState.resumed;
+  bool? _paused;
 
   HesController get hes => HesController.to;
+
+  bool get _shouldRun => widget.active && _appState == AppLifecycleState.resumed;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS) return;
     final WebViewController c;
     try {
@@ -56,6 +62,8 @@ class _CoreViewState extends State<CoreView> {
           final j = jsonDecode(m.message) as Map;
           if (j['ready'] == true) {
             _ready = true;
+            _paused = null;
+            _syncPause();
             _push(force: true);
           }
         } catch (_) {}
@@ -69,12 +77,36 @@ class _CoreViewState extends State<CoreView> {
     if (widget.listening != null) _subs.add(ever(widget.listening!, (_) => _push()));
   }
 
+  @override
+  void didUpdateWidget(covariant CoreView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) {
+      _syncPause();
+      if (_shouldRun) _push();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appState = state;
+    _syncPause();
+  }
+
+  void _syncPause() {
+    if (!_ready) return;
+    final wantPaused = !_shouldRun;
+    if (_paused == wantPaused) return;
+    _paused = wantPaused;
+    if (wantPaused) _beat?.cancel();
+    _js('hesPause($wantPaused)');
+  }
+
   void _js(String code) {
     if (_ready) _web?.runJavaScript(code).catchError((_) {});
   }
 
   void _push({bool force = false}) {
-    if (!_ready) return;
+    if (!_ready || !_shouldRun) return;
     if (force || _graphRev != hes.rev.value) {
       _graphRev = hes.rev.value;
       _js('hesGraph(${jsonEncode(coreGraph(hes.state, assimilis: true))})');
@@ -92,7 +124,7 @@ class _CoreViewState extends State<CoreView> {
       _js("hesState('$st')");
     }
     _beat?.cancel();
-    if (speaking) {
+    if (speaking && _shouldRun) {
       var i = 0;
       _beat = Timer.periodic(const Duration(milliseconds: 260), (_) => _js('hesBeat(${0.45 + (i++ % 3) * 0.2})'));
     }
@@ -103,6 +135,7 @@ class _CoreViewState extends State<CoreView> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     for (final s in _subs) {
       s.dispose();
     }
@@ -127,7 +160,7 @@ class _CoreViewState extends State<CoreView> {
         if (widget.caption != null)
           Positioned(
             left: 10,
-            top: 6,
+            top: 4,
             child: Obx(() {
               final st = (widget.listening?.value ?? false)
                   ? 'LISTENING'
@@ -136,7 +169,14 @@ class _CoreViewState extends State<CoreView> {
                       : HesVoice.instance.speaking.value
                           ? 'SPEAKING'
                           : 'ONLINE';
-              return Text('[ ${widget.caption} // $st ]', style: AssimilisBrand.label(9, color: Hes.sysSoft.withValues(alpha: 0.8)));
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xAA07090F),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+                child: Text('[ ${widget.caption} // $st ]', style: AssimilisBrand.label(8.5, color: Hes.sysSoft.withValues(alpha: 0.9))),
+              );
             }),
           ),
       ]),

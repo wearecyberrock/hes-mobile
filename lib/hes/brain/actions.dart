@@ -74,13 +74,16 @@ class BrainAction {
     'show_overlay', // {name? | id?, title?, html?, fullscreen?}
     'save_script', // {name, description?, variables?, schedule?, steps:[...]}
     'run_script', // {name? | id?, vars?:{...}}
-    'set_phone_setting', // {setting: silent|ringer|dnd|volume, value}
+    'set_phone_setting', // {setting: silent|ringer|dnd|volume|brightness|flashlight|wifi|bluetooth|media|airplane, value}
     'ocr_screen', // {}  captures & OCRs the live screen offline
     'subagent', // {role, task, scope?: profile|memory|skills|scripts|overlays|all}  focused ICM subagent on unified Core model
     'connect_app', // {toolkit}  starts in-app Composio OAuth connection for Gmail, Drive, GitHub, Slack, Notion, etc.
     'start_raid', // {title?, mode: hr_zone|steps_unlock|cadence_sprint, minBpm?, maxBpm?, targetSeconds?, targetSteps?, unlockAppName?, unlockPackage?, unlockMinutes?}
     'watch_haptic', // {pattern: gentle|escalate|urgent|victory, title?, body?}  sends silent wrist haptic to paired Galaxy Watch / Wear OS
     'wake_word', // {on: true|false}  enables or stops offline "Hey HES" wake-word listener
+    'mcp_tool', // {name, args?:{...}}  invokes a tool on a connected external MCP server
+    'generate_image', // {prompt, style?, aspect?, size?}  generates an image via cloud API -> on-device SD -> offline graphic forge
+    'diagnose_self', // {query?}  collects redacted on-phone self-diagnostics (error vault, logcat, shell count, health)
   };
 }
 
@@ -417,6 +420,14 @@ class InstantParser {
       return r('Sending a silent haptic pulse to your watch.', [
         const BrainAction('watch_haptic', {'pattern': 'escalate', 'title': '[ HES WRIST PING ]', 'body': 'Watch haptic bridge online.'}),
       ]);
+    }
+    final torch = RegExp(r'^(?:hes,? )?(?:turn |switch )?(on|off) (?:the |my )?(?:flashlight|torch)$|^(?:hes,? )?(?:flashlight|torch) (on|off)$').firstMatch(l);
+    if (torch != null) {
+      final v = (torch.group(1) ?? torch.group(2)) == 'on' ? 'on' : 'off';
+      return r('Flashlight $v.', [BrainAction('set_phone_setting', {'setting': 'flashlight', 'value': v})]);
+    }
+    if (RegExp(r'^(?:hes,? )?(?:run )?(?:self[- ]?diagnos(?:tics|e)|self[- ]?debug|check (?:hes )?errors|show error vault)[.!?]*$').hasMatch(l)) {
+      return r('Running on-phone self-diagnostics.', [const BrainAction('diagnose_self', {})]);
     }
 
     // Repeating auto-disappearing floating popup everywhere:

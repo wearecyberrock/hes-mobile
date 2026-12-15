@@ -21,7 +21,9 @@ import '../phone_agent/services/navigator.dart';
 import '../phone_agent/services/screen_automation_service.dart';
 import '../phone_agent/services/screen_eyes.dart';
 import '../phone_agent/services/shizuku_service.dart';
+import '../phone_agent/services/system_control_service.dart';
 import '../phone_agent/services/task_executor.dart';
+import '../workstation/features/agent/domain/agent_tool.dart';
 import '../hub/shadow_brain.dart';
 import '../hub/shadow_runners.dart';
 import 'brain/actions.dart';
@@ -58,6 +60,9 @@ import 'tools/addon_fetch.dart';
 import 'tools/addon_io.dart';
 import 'tools/builder_run.dart';
 import 'tools/document_reader.dart';
+import 'tools/image_generator.dart';
+import 'tools/mcp_bridge.dart';
+import 'tools/self_debugger.dart';
 import 'tools/shadow_upgrade.dart';
 import 'tools/connectors.dart';
 import '../phone_agent/services/notification_service.dart';
@@ -163,6 +168,9 @@ class HesController extends GetxService with WidgetsBindingObserver {
     _chatFile = File('${_file!.parent.path}/hes_chats.json');
     sessions = await ChatSessions.load(_chatFile!);
     _showSession();
+    SelfDebugger.instance
+      ..installGlobalHooks()
+      ..attach(state.ext, onChanged: changed);
     ever(chat, (_) => _chatChanged());
     unawaited(TokenMeter.instance.load());
     // Phone tasks (the screen agent) think with whatever brain HES has: no separate API key needed.
@@ -416,6 +424,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     if (on) {
       _task?.cancel();
       await AutoMode.revoke();
+      await HesNative.revokeAgentBypass();
     }
     changed();
     await pushSecurity();
@@ -449,6 +458,10 @@ class HesController extends GetxService with WidgetsBindingObserver {
       }
     }
     if (check.auto) await AutoMode.grant(kind, taps: AutoMode.taps[kind] ?? 3, packages: packages);
+    final bypassPkgs = packages.isNotEmpty ? packages : (kind == 'tools' ? const ['*'] : const <String>[]);
+    for (final bp in bypassPkgs) {
+      await HesNative.grantAgentBypass(bp, durationMs: 120000);
+    }
     String res;
     var ok = true;
     try {
@@ -457,6 +470,9 @@ class HesController extends GetxService with WidgetsBindingObserver {
       ok = false;
       res = _plainError(err);
     } finally {
+      for (final bp in bypassPkgs) {
+        await HesNative.revokeAgentBypass(bp);
+      }
       if (check.auto) await AutoMode.revoke();
     }
     ok = ok && !_failed.hasMatch(res);
@@ -1200,8 +1216,43 @@ class HesController extends GetxService with WidgetsBindingObserver {
         };
         return runScript(a.str('name', a.str('id', a.str('script'))), vars: vars);
       case 'set_phone_setting':
-        final err = await HesNative.setPhoneSetting(a.str('setting'), a.str('value'));
-        return err ?? 'Phone setting updated: ${a.str('setting')} → ${a.str('value')}.';
+        final setting = a.str('setting').trim().toLowerCase();
+        final val = a.str('value').trim();
+        final err = await HesNative.setPhoneSetting(setting, val);
+        if (err == 'NEED_WRITE_SETTINGS' && (setting == 'brightness' || setting == 'screen_brightness')) {
+          final pct = int.tryParse(val.replaceAll('%', '')) ?? 60;
+          return await SystemControlService().setBrightness(pct.clamp(5, 100));
+        }
+        return err ?? 'Phone setting updated: $setting → $val.';
+      case 'mcp_tool':
+        final name = a.str('name', a.str('tool')).trim();
+        if (name.isEmpty) return HesMcpBridge.describeTools();
+        final args = a.args['args'] is Map ? (a.args['args'] as Map).cast<String, dynamic>() : <String, dynamic>{};
+        final found = HesMcpBridge.findTool(name);
+        if (found == null) return 'No connected MCP tool "$name". ${HesMcpBridge.describeTools()}';
+        if (found.risk == ToolRisk.safe) {
+          final res = await HesMcpBridge.callTool(name, args);
+          return res.output;
+        }
+        return guarded('tools', app: 'mcp', target: found.name, text: jsonEncode(args), run: (_) async {
+          final res = await HesMcpBridge.callTool(name, args);
+          return res.output;
+        });
+      case 'generate_image':
+        final prompt = a.str('prompt', a.str('text', a.str('description'))).trim();
+        final style = a.str('style', 'manhwa').trim();
+        final gen = await ImageGenerator.generate(
+          prompt,
+          style: style,
+          onStatus: (s) => syncStatus.value = s,
+        );
+        syncStatus.value = '';
+        if (!gen.ok || gen.path.isEmpty) return gen.note;
+        _lastGeneratedImagePath = gen.path;
+        chat.add(ChatLine(false, '${gen.note} ($prompt)', imagePath: gen.path, source: gen.source));
+        return null;
+      case 'diagnose_self':
+        return await SelfDebugger.instance.diagnose(includeLogcat: a.args['logcat'] != false);
       case 'ocr_screen':
         final ocr = await DocumentReader.readScreen();
         if (ocr.text.isEmpty) return ocr.error.isEmpty ? 'No readable text found on screen.' : ocr.error;
@@ -1722,7 +1773,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
         return 'I could not download it: ${_plainError(err)}.';
       }
     }
-    path ??= imagePath;
+    path ??= imagePath ?? _lastGeneratedImagePath;
     if (path == null || !File(path).existsSync()) return 'Attach the photo or video to your message (or give me a link), then ask again.';
     if (!await HesNative.accessibilityOn()) return 'Turn on HES Phone Control (System → Permissions) so I can finish the post.';
     final file = path;
@@ -1789,7 +1840,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
         return 'I could not download it: ${_plainError(err)}.';
       }
     }
-    path ??= imagePath;
+    path ??= imagePath ?? _lastGeneratedImagePath;
     if (path == null || !File(path).existsSync()) return 'Attach the photo to your message (or give me a link), then ask again.';
     final file = path;
     final what = HesMessenger.mimeOf(file).startsWith('image') ? 'photo' : HesMessenger.mimeOf(file).startsWith('video') ? 'video' : 'file';
@@ -3034,5 +3085,61 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
     } catch (_) {}
     final labels = {for (final a in await apps()) a.packageName: a.name};
     return Addons(e).bridgeData(addon, phone: days, labels: labels);
+  }
+
+  String? _lastGeneratedImagePath;
+  final orbLiveWatch = false.obs;
+
+  /// Handles Gemini-style floating Core Orb Live Screen-Vision requests without forcing an app switch.
+  Future<void> handleOrbVisionAsk(Map<String, dynamic> args) async {
+    final prompt = '${args['prompt'] ?? 'What is on my screen right now?'}'.trim();
+    final ocr = '${args['ocr'] ?? ''}'.trim();
+    final path = '${args['path'] ?? ''}'.trim();
+    final pkg = '${args['pkg'] ?? ''}'.trim();
+
+    if (pkg.isNotEmpty && ScreenMemory.blocked(pkg)) {
+      await HesNative.orbShowReply('[PRIVACY VAULT: SCREEN PROTECTED]', status: 'PROTECTED');
+      return;
+    }
+
+    await HesNative.orbShowReply('Analyzing active screen with HES Core…', status: 'THINKING');
+    try {
+      final contextPrompt = StringBuffer()
+        ..writeln(prompt)
+        ..writeln(pkg.isEmpty ? '' : '[Active app: $pkg]')
+        ..writeln(ocr.isEmpty ? '' : '[On-screen OCR text:\n${ocr.length > 1500 ? ocr.substring(0, 1500) : ocr}]');
+
+      final res = await HesBrain.instance.think(
+        contextPrompt.toString().trim(),
+        e,
+        history: chat.map((c) => {'role': c.fromPlayer ? 'user' : 'assistant', 'content': c.text}).toList(),
+        imagePath: path.isNotEmpty && File(path).existsSync() ? path : null,
+        fast: true,
+      );
+      final reply = res.reply.trim().isEmpty ? 'Done analyzing screen.' : res.reply.trim();
+      chat.add(ChatLine(true, '[Live Vision] $prompt', imagePath: path.isEmpty ? null : path));
+      chat.add(ChatLine(false, reply, source: res.source));
+      await HesNative.orbShowReply(reply, status: 'ANSWERED');
+      if (state.settings.voiceOn) {
+        unawaited(HesVoice.instance.say(reply));
+      }
+    } catch (err) {
+      SelfDebugger.instance.record('orb_vision', err);
+      await HesNative.orbShowReply('Vision check failed: ${_plainError(err)}', status: 'ERROR');
+    }
+  }
+
+  /// Toggles continuous hands-free Live Watch mode triggered from the floating Core Orb.
+  Future<void> handleOrbLiveWatch(Map<String, dynamic> args) async {
+    final on = args['on'] == true;
+    orbLiveWatch.value = on;
+    if (on) {
+      if (!wakeWordOn.value) {
+        unawaited(setWakeWord(true));
+      }
+      if (state.settings.voiceOn) {
+        unawaited(HesVoice.instance.say('Live screen watch active.'));
+      }
+    }
   }
 }

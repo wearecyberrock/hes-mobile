@@ -50,6 +50,33 @@ class HesGuard(private val service: AccessibilityService) {
             return "%04d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
         }
 
+        private val agentBypass = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+        /** Grants a short-lived bypass for [packageName] while HES executes an active user-initiated post or phone task. */
+        fun grantAgentBypass(packageName: String, durationMs: Long = 120_000L) {
+            if (packageName.isBlank()) return
+            agentBypass[packageName] = System.currentTimeMillis() + durationMs.coerceIn(5_000L, 300_000L)
+        }
+
+        fun revokeAgentBypass(packageName: String? = null) {
+            if (packageName.isNullOrBlank()) agentBypass.clear() else agentBypass.remove(packageName)
+        }
+
+        fun isAgentBypassed(pkg: String): Boolean {
+            val now = System.currentTimeMillis()
+            val wild = agentBypass["*"]
+            if (wild != null) {
+                if (now <= wild) return true
+                agentBypass.remove("*")
+            }
+            val until = agentBypass[pkg] ?: return false
+            if (now > until) {
+                agentBypass.remove(pkg)
+                return false
+            }
+            return true
+        }
+
         fun drainReports(c: Context): String {
             val p = prefs(c)
             val raw = p.getString(KEY_REPORTS, "[]") ?: "[]"
@@ -220,6 +247,7 @@ class HesGuard(private val service: AccessibilityService) {
     private fun evaluate(pkg: String) {
         val cfg = config()
         if (essential(pkg)) return
+        if (isAgentBypassed(pkg)) return
         val rule = ruleFor(cfg, pkg) ?: return
         val passUntil = cfg.optJSONObject("passesUntil")?.optLong(pkg, 0) ?: 0
         val now = Calendar.getInstance()

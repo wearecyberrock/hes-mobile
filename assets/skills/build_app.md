@@ -16,8 +16,9 @@ HOW:
 3. "fields" only when there is something worth counting across days (games won, problems solved, minutes studied):
    [{"key":"won","label":"Games won","kind":"count"}]. The app logs them with hesLog.
 4. "perms" only when it needs the outside world, and only those it needs: "location" (GPS), "map_tiles" (OpenStreetMap
-   maps), "web_images" (pictures from the web), "youtube" (video search and opening videos), "camera", "files". HES does
-   the fetching; the player approves each one the first time. Put in the brief what each is for.
+   maps), "web_images" (pictures from the web), "youtube" (video search and opening videos), "camera", "files",
+   "multiplayer" (offline local Wi-Fi LAN + Bluetooth P2P multiplayer via `hesPeer`). HES does the fetching/transport;
+   the player approves each one the first time. Put in the brief what each is for.
 5. Reply in one or two lines: what you are building and that it appears in System → Addons when ready (a minute or two).
 
 SEEDS: a plain "Calculator", "Unit Converter", "Notes", "Browser" (a web browser HES can read and tap in),
@@ -27,9 +28,12 @@ send {"type":"build","name":"3D Hologram","brief":"…","seed":"hologram_3d"}
 (seeds: calculator, unit_converter, notes, browser, hologram_3d, cyber_racer_3d, code_ide).
 Anything the player wants beyond the plain tool goes in the brief; the builder adds it as the next version.
 
-3D / HOLOGRAMS / PROCEDURAL VIDEO / GAMES: the sandbox supports HTML5 Canvas 2D, WebGL2 shaders, Web Workers (blob:),
-Web Audio synth, and Canvas `captureStream(30)` + `MediaRecorder` WebM video export completely offline with zero external CDN scripts.
-When asked for a 3D car game, hologram viewer, animated explainer video, physics sim, or interactive IDE, build it with pure inline JS/Canvas/WebGL2.
+3D MAX-GRAPHICS & LOCAL MULTIPLAYER: HES automatically injects offline Three.js (`window.THREE`) + `window.HESGFX`
+(PBR ACESFilmic lighting, PCFSoft shadows, procedural textures, 3D prefabs, spatial WebAudio synth, mobile joysticks,
+and lightweight physics) whenever an addon uses `THREE` or `HESGFX`, with zero external CDN scripts (up to 512 KB HTML,
+1 MB saved data). When asked for a 3D car game, FPS, tank arena, hologram viewer, animated explainer video, or
+multiplayer game ("over Bluetooth/Wi-Fi with friends"), specify `THREE` + `HESGFX` (and `"perms":["multiplayer"]` with
+`hesPeer` for co-op/VS rooms) in the brief.
 
 CHANGES: "make the chess board blue", "add a timer to it", "it does not work" → {"type":"edit_addon","addon":"Chess",
 "change":"exactly what to change, or the problem the player sees"}. HES keeps every version, so the player can go back.

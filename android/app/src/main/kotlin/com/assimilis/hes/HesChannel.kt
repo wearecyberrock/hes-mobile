@@ -233,6 +233,27 @@ object HesChannel {
                     "linuxShellRead" -> result.success(BuiltinLinux.shellRead(call.argument<Int>("id") ?: 0))
                     "linuxShellWrite" -> { BuiltinLinux.shellWrite(call.argument<Int>("id") ?: 0, call.argument<String>("text") ?: ""); result.success(true) }
                     "linuxShellStop" -> { BuiltinLinux.shellStop(call.argument<Int>("id") ?: 0); result.success(true) }
+                    "linuxShellStopAll" -> result.success(BuiltinLinux.shellStopAll())
+                    "linuxActiveShells" -> result.success(BuiltinLinux.activeShellCount())
+                    // ── Scoped Focus Shield bypass for active HES user-initiated automation ──
+                    "grantAgentBypass" -> {
+                        HesGuard.grantAgentBypass(
+                            call.argument<String>("package") ?: "",
+                            (call.argument<Number>("durationMs") ?: 120_000L).toLong(),
+                        )
+                        result.success(true)
+                    }
+                    "revokeAgentBypass" -> {
+                        HesGuard.revokeAgentBypass(call.argument<String>("package"))
+                        result.success(true)
+                    }
+                    // ── Wi-Fi MulticastLock for A2A mDNS/NSD discovery ──
+                    "acquireMulticastLock" -> result.success(acquireMulticastLock(ctx))
+                    "releaseMulticastLock" -> { releaseMulticastLock(); result.success(true) }
+                    // ── Self-Debug redacted logcat ring buffer ──
+                    "readLogcat" -> background(activity, result) {
+                        readLogcat((call.argument<Int>("lines") ?: 200).coerceIn(20, 600))
+                    }
                     // ── Clipboard image paste & Share-to-HES ──
                     "clipboardImage" -> result.success(clipboardImage(ctx))
                     "takeSharedInput" -> {
@@ -297,6 +318,50 @@ object HesChannel {
                         val on = call.argument<Boolean>("on") == true
                         if (on) result.success(HesCoreOrb.show(ctx))
                         else { HesCoreOrb.hide(ctx); result.success(null) }
+                    }
+                    "orbShowReply" -> {
+                        HesCoreOrb.showReply(
+                            ctx,
+                            call.argument<String>("text") ?: "",
+                            call.argument<String>("status") ?: "READY",
+                        )
+                        result.success(true)
+                    }
+                    // ── Offline Wi-Fi LAN & Bluetooth P2P Multiplayer Bridge (HesPeerBridge.kt) ──
+                    "peerHost" -> {
+                        val game = call.argument<String>("game") ?: "HES Game"
+                        val code = call.argument<String>("code") ?: ""
+                        Thread {
+                            val r = HesPeerBridge.host(ctx, game, code)
+                            activity.runOnUiThread { result.success(r) }
+                        }.start()
+                    }
+                    "peerScan" -> {
+                        Thread {
+                            val r = HesPeerBridge.scan(ctx)
+                            activity.runOnUiThread { result.success(r) }
+                        }.start()
+                    }
+                    "peerJoin" -> {
+                        val target = call.argument<String>("target") ?: ""
+                        val port = call.argument<Int>("port") ?: 0
+                        Thread {
+                            val r = HesPeerBridge.join(ctx, target, port)
+                            activity.runOnUiThread { result.success(r) }
+                        }.start()
+                    }
+                    "peerSend" -> {
+                        val payload = call.argument<String>("json") ?: "{}"
+                        Thread {
+                            val ok = HesPeerBridge.send(payload)
+                            activity.runOnUiThread { result.success(ok) }
+                        }.start()
+                    }
+                    "peerLeave" -> {
+                        Thread {
+                            HesPeerBridge.leave()
+                            activity.runOnUiThread { result.success(true) }
+                        }.start()
                     }
                     // ── Live Real-Time Sensor & Wearable Telemetry (HesLiveTelemetry.kt) ──
                     "startLiveTelemetry" -> result.success(HesLiveTelemetry.start(ctx))
@@ -622,8 +687,98 @@ object HesChannel {
                     am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (max * pct / 100), 0)
                     null
                 }
+                "flashlight", "torch" -> {
+                    val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as? android.hardware.camera2.CameraManager
+                        ?: return "Camera hardware unavailable."
+                    val camId = cm.cameraIdList.firstOrNull { id ->
+                        cm.getCameraCharacteristics(id).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                    } ?: return "No camera flash found on this device."
+                    val on = v in setOf("on", "true", "1", "enable")
+                    cm.setTorchMode(camId, on)
+                    null
+                }
+                "brightness", "screen_brightness" -> {
+                    val pct = v.replace("%", "").toIntOrNull()?.coerceIn(5, 100) ?: return "Give brightness as 5-100."
+                    if (Settings.System.canWrite(ctx)) {
+                        Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                        Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, (pct * 255 / 100).coerceIn(10, 255))
+                        null
+                    } else {
+                        "NEED_WRITE_SETTINGS"
+                    }
+                }
+                "wifi", "wi-fi" -> {
+                    val action = if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
+                    ctx.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    null
+                }
+                "bluetooth", "bt" -> {
+                    ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    null
+                }
+                "airplane", "airplane_mode", "airplane_settings" -> {
+                    ctx.startActivity(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    null
+                }
+                "media", "music" -> {
+                    val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                    val key = when (v) {
+                        "play" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+                        "pause", "stop" -> android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+                        "next", "skip" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+                        "prev", "previous", "back" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                        else -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                    }
+                    am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key))
+                    am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key))
+                    null
+                }
                 else -> "Unknown phone setting: $setting"
             }
         }.getOrElse { it.message ?: "Failed to change $setting" }
+    }
+
+    private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
+
+    private fun acquireMulticastLock(ctx: Context): Boolean {
+        return runCatching {
+            val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager ?: return false
+            val lock = multicastLock ?: wm.createMulticastLock("hes_a2a_mdns").apply {
+                setReferenceCounted(true)
+                multicastLock = this
+            }
+            lock.acquire()
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun releaseMulticastLock() {
+        runCatching {
+            val lock = multicastLock ?: return
+            if (lock.isHeld) lock.release()
+        }
+    }
+
+    /** Reads recent process logcat lines filtered to HES/Flutter/WebView and strips any OAuth/API secrets. */
+    private fun readLogcat(lines: Int): String {
+        return runCatching {
+            val pid = Process.myPid().toString()
+            val p = ProcessBuilder("logcat", "-d", "-v", "time", "-t", lines.toString(), "--pid=$pid")
+                .redirectErrorStream(true)
+                .start()
+            val raw = p.inputStream.bufferedReader(Charsets.UTF_8).readText()
+            p.waitFor(4, java.util.concurrent.TimeUnit.SECONDS)
+            raw.replace(Regex("sk-[A-Za-z0-9_-]{12,}"), "sk-***REDACTED***")
+                .replace(Regex("Bearer\\s+[A-Za-z0-9._\\-]{8,}", RegexOption.IGNORE_CASE), "Bearer ***REDACTED***")
+                .replace(Regex("hes_[A-Za-z0-9_-]{8,}"), "hes_***REDACTED***")
+                .replace(Regex("AIza[A-Za-z0-9_-]{16,}"), "AIza***REDACTED***")
+                .replace(Regex("ak_[A-Za-z0-9_-]{10,}"), "ak_***REDACTED***")
+                .replace(Regex("(CLAUDE_CODE_OAUTH_TOKEN|GEMINI_API_KEY|OPENAI_API_KEY|API_KEY)=[^\\s'\"&]+"), "$1=***REDACTED***")
+                .takeLast(24_000)
+        }.getOrElse { "Logcat unavailable: ${it.message}" }
+    }
+
+    fun emitPeerEvent(json: String) {
+        runCatching { channel?.invokeMethod("peerEvent", mapOf("json" to json)) }
     }
 }

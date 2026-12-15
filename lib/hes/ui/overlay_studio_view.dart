@@ -192,7 +192,7 @@ class _OverlayStudioViewState extends State<OverlayStudioView> with SingleTicker
                     value: r.enabled,
                     onChanged: (v) {
                       r.enabled = v;
-                      eng.upsert(r);
+                      eng.upsert(r, recordHistory: false);
                       hes.changed();
                       hes.syncOverlaysNative();
                     },
@@ -226,10 +226,26 @@ class _OverlayStudioViewState extends State<OverlayStudioView> with SingleTicker
                     ),
                   IconButton(
                     icon: const Icon(Icons.delete_outline, color: Hes.red, size: 18),
-                    onPressed: () {
-                      eng.delete(r.id);
-                      hes.changed();
-                      hes.syncOverlaysNative();
+                    tooltip: 'Delete popup',
+                    onPressed: () async {
+                      final ok = await Get.dialog<bool>(Theme(
+                        data: Hes.theme(),
+                        child: AlertDialog(
+                          backgroundColor: AssimilisBrand.panel,
+                          title: const Text('Delete popup?'),
+                          content: Text('Delete "${r.name}"? This cannot be undone.'),
+                          actions: [
+                            TextButton(onPressed: () => Get.back(result: false), child: const Text('CANCEL')),
+                            FilledButton(onPressed: () => Get.back(result: true), child: const Text('DELETE')),
+                          ],
+                        ),
+                      ));
+                      if (ok == true) {
+                        eng.delete(r.id);
+                        hes.changed();
+                        hes.syncOverlaysNative();
+                        Hes.toast('Deleted "${r.name}".');
+                      }
                     },
                   ),
                 ]),

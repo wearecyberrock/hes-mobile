@@ -129,24 +129,14 @@ class _BrainViewState extends State<BrainView> {
         const _BuilderPanel(),
         const SysHeader('Game Master'),
         const _GameMasterPanel(),
-        const SysHeader('My Assimilis'),
-        SysPanel(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(_assimilisUrl.isEmpty ? 'Not paired.' : 'Paired: $_assimilisUrl', style: AssimilisBrand.body(13)),
-            const SizedBox(height: 4),
-            Text('Your Assimilis answers with the models it is signed in to (Claude, ChatGPT, Antigravity) and receives the HES data folder on schedule. Use its LAN or Tailscale address.',
-                style: AssimilisBrand.label(9)),
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(child: FilledButton(onPressed: _pair, child: Text(_assimilisUrl.isEmpty ? 'PAIR ASSIMILIS' : 'CHANGE'))),
-              const SizedBox(width: 8),
-              if (_assimilisUrl.isNotEmpty) OutlinedButton(onPressed: _testAssimilis, child: const Text('TEST')),
-            ]),
-            if (_test.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_test, style: AssimilisBrand.label(10, color: Hes.sysSoft))),
-          ]),
+        const SysHeader('Assimilis Connection (Link & Shared Brain)'),
+        _UnifiedAssimilisPanel(
+          legacyUrl: _assimilisUrl,
+          testNote: _test,
+          onPairLegacy: _pair,
+          onTestLegacy: _testAssimilis,
+          onChanged: _load,
         ),
-        const SysHeader('Assimilis Link (data and shared brain)'),
-        const _HesApiPanel(),
         const SysHeader('Lend this phone\'s Core'),
         const _LendPanel(),
         const SysHeader('ChatGPT account'),
@@ -361,16 +351,29 @@ class _GameMasterPanelState extends State<_GameMasterPanel> {
   }
 }
 
-/// Pairs this phone with the Assimilis HES API: finished days and sleep go up, Assimilis's reflex popups come down.
-class _HesApiPanel extends StatefulWidget {
-  const _HesApiPanel();
+/// Unified Assimilis Connection card: combines Assimilis Link (pairing code + shared models + telemetry)
+/// with optional direct LAN/Tailscale login so the user never sees contradictory "Not paired" vs "Paired" states.
+class _UnifiedAssimilisPanel extends StatefulWidget {
+  final String legacyUrl;
+  final String testNote;
+  final Future<void> Function() onPairLegacy;
+  final Future<void> Function() onTestLegacy;
+  final Future<void> Function() onChanged;
+  const _UnifiedAssimilisPanel({
+    required this.legacyUrl,
+    required this.testNote,
+    required this.onPairLegacy,
+    required this.onTestLegacy,
+    required this.onChanged,
+  });
   @override
-  State<_HesApiPanel> createState() => _HesApiPanelState();
+  State<_UnifiedAssimilisPanel> createState() => _UnifiedAssimilisPanelState();
 }
 
-class _HesApiPanelState extends State<_HesApiPanel> {
+class _UnifiedAssimilisPanelState extends State<_UnifiedAssimilisPanel> {
   HesPairing? _p;
   bool _busy = false;
+  bool _showLegacy = false;
 
   @override
   void initState() {
@@ -406,6 +409,7 @@ class _HesApiPanelState extends State<_HesApiPanel> {
     try {
       Hes.toast(await HesApi.instance.pair(c.text));
       await _load();
+      await widget.onChanged();
       unawaited(HesController.to.apiSync(force: true));
     } catch (e) {
       Hes.toast('$e'.replaceFirst('FormatException: ', ''));
@@ -418,14 +422,23 @@ class _HesApiPanelState extends State<_HesApiPanel> {
   Widget build(BuildContext context) {
     final hes = HesController.to;
     final p = _p;
+    final hasLegacy = widget.legacyUrl.trim().isNotEmpty;
+    final paired = p != null || hasLegacy;
+    final statusLine = p != null
+        ? 'Connected via Assimilis Link: ${p.serverUrl.isEmpty ? p.fallbackUrl : p.serverUrl} (${p.deviceId})'
+        : hasLegacy
+            ? 'Connected via Direct Address: ${widget.legacyUrl}'
+            : 'Not paired yet.';
     return SysPanel(
+      accent: paired ? Hes.green : Hes.sys,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(p == null ? 'Not paired.' : 'Paired: ${p.serverUrl.isEmpty ? p.fallbackUrl : p.serverUrl} (${p.deviceId})', style: AssimilisBrand.body(13)),
+        Text(statusLine, style: AssimilisBrand.body(13)),
         const SizedBox(height: 4),
-        Text('Sends each finished day (app time, unlocks, blocked sites) and each night\'s phone-down sleep to your Assimilis HES, '
-            'and shows the popups Assimilis sends this phone (signed; unsigned ones are dropped). Password managers and authenticator apps are never sent. '
-            'The brain ("My Assimilis") also thinks on that Assimilis\'s own models through this pairing, Desktop or VPS alike.',
-            style: AssimilisBrand.label(9)),
+        Text(
+          'One connection powers both your shared Assimilis AI models and daily telemetry/popups (Desktop or VPS). '
+          'Password managers and authenticator apps are never sent.',
+          style: AssimilisBrand.label(9),
+        ),
         const SizedBox(height: 8),
         Row(children: [
           Expanded(child: FilledButton(onPressed: _busy ? null : _pair, child: Text(p == null ? 'PAIR WITH CODE' : 'RE-PAIR'))),
@@ -447,13 +460,46 @@ class _HesApiPanelState extends State<_HesApiPanel> {
               tooltip: 'Unpair',
               onPressed: () async {
                 await HesApi.instance.unpair();
-                _load();
+                await _load();
+                await widget.onChanged();
               },
               icon: const Icon(Icons.link_off, size: 18),
             ),
           ],
         ]),
-        Obx(() => hes.apiStatus.value.isEmpty ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(top: 6), child: Text(hes.apiStatus.value, style: AssimilisBrand.label(9, color: Hes.sysSoft)))),
+        Obx(() => hes.apiStatus.value.isEmpty
+            ? const SizedBox.shrink()
+            : Padding(padding: const EdgeInsets.only(top: 6), child: Text(hes.apiStatus.value, style: AssimilisBrand.label(9, color: Hes.sysSoft)))),
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 32), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+            onPressed: () => setState(() => _showLegacy = !_showLegacy),
+            icon: Icon(_showLegacy ? Icons.expand_less : Icons.expand_more, size: 16),
+            label: Text(hasLegacy ? 'DIRECT ADDRESS (${widget.legacyUrl})' : 'ADVANCED: DIRECT LAN / TAILSCALE LOGIN', style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
+          ),
+        ),
+        if (_showLegacy) ...[
+          const SizedBox(height: 4),
+          Row(children: [
+            Expanded(child: OutlinedButton(onPressed: widget.onPairLegacy, child: Text(hasLegacy ? 'CHANGE ADDRESS' : 'SET ADDRESS'))),
+            if (hasLegacy) ...[
+              const SizedBox(width: 8),
+              OutlinedButton(onPressed: widget.onTestLegacy, child: const Text('TEST')),
+              IconButton(
+                tooltip: 'Disconnect direct address',
+                onPressed: () async {
+                  await HermesLink.instance.configure('', '');
+                  await widget.onChanged();
+                },
+                icon: const Icon(Icons.link_off, size: 18),
+              ),
+            ],
+          ]),
+          if (widget.testNote.isNotEmpty)
+            Padding(padding: const EdgeInsets.only(top: 6), child: Text(widget.testNote, style: AssimilisBrand.label(9, color: Hes.sysSoft))),
+        ],
       ]),
     );
   }

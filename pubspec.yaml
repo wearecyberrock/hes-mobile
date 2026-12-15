@@ -110,6 +110,7 @@ flutter:
     - assets/icons/
     - assets/brand/
     - assets/core/
+    - assets/addon_runtime/
     - assets/skills/
     - assets/seeds/
     - assets/roles/

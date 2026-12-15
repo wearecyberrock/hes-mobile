@@ -49,15 +49,15 @@ class _HesShellState extends State<HesShell> {
           case 'orbTap' || 'coreOrbTap':
             Get.until((r) => r.isFirst);
             _home.value = false;
-            _tab.value = 0;
+            _tab.value = 2; // Core tab
           case 'sharedInput':
             Get.until((r) => r.isFirst);
             _home.value = false;
-            _tab.value = 0;
+            _tab.value = 2; // Core tab
           case 'coreOrbOcr':
             Get.until((r) => r.isFirst);
             _home.value = false;
-            _tab.value = 0;
+            _tab.value = 2; // Core tab
             await hes.send('read my screen');
         }
       },
@@ -69,6 +69,10 @@ class _HesShellState extends State<HesShell> {
           _home.value = false;
           _tab.value = 2; // Core tab
           await hes.handleWakeWord(args);
+        } else if (method == 'orbVisionAsk') {
+          await hes.handleOrbVisionAsk(args);
+        } else if (method == 'orbLiveWatch') {
+          await hes.handleOrbLiveWatch(args);
         }
       },
     );
@@ -98,7 +102,6 @@ class _HesShellState extends State<HesShell> {
   }
 
   Widget _tabs() {
-    const pages = [StatusTab(), QuestsTab(), CoreTab(), SystemTab()];
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
@@ -132,7 +135,21 @@ class _HesShellState extends State<HesShell> {
                 ),
           body: Stack(children: [
             const Positioned.fill(child: CustomPaint(painter: SysGrid())),
-            Positioned.fill(child: SafeArea(bottom: false, top: _tab.value == 2, child: IndexedStack(index: _tab.value, children: pages))),
+            Positioned.fill(
+              child: SafeArea(
+                bottom: false,
+                top: _tab.value == 2,
+                child: IndexedStack(
+                  index: _tab.value,
+                  children: [
+                    const StatusTab(),
+                    const QuestsTab(),
+                    CoreTab(active: _tab.value == 2),
+                    const SystemTab(),
+                  ],
+                ),
+              ),
+            ),
           ]),
           bottomNavigationBar: HoloNavDock(
             index: _tab.value,

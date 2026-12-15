@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,8 @@ import 'package:flutter/services.dart';
 /// exact alarms, the device calendar, closing apps and the home-screen (launcher) switch.
 class HesNative {
   static const _ch = MethodChannel('com.assimilis.hes/system');
+  static final StreamController<Map<String, dynamic>> _peerCtrl = StreamController<Map<String, dynamic>>.broadcast();
+  static Stream<Map<String, dynamic>> get peerEvents => _peerCtrl.stream;
 
   static Future<T?> _call<T>(String m, [Map<String, dynamic>? a]) async {
     if (defaultTargetPlatform != TargetPlatform.android || kIsWeb) return null;
@@ -20,9 +23,19 @@ class HesNative {
     }
   }
 
-  /// Calls from Android: `homePressed`, `alarmRinging`, `overlayEvent` (with args), `coreOrbTap`, `coreOrbOcr`.
+  /// Calls from Android: `homePressed`, `alarmRinging`, `overlayEvent` (with args), `coreOrbTap`, `coreOrbOcr`, `peerEvent`.
   static void listen(Future<void> Function(String method) onCall, {Future<void> Function(String method, Map<String, dynamic> args)? onEvent}) {
     _ch.setMethodCallHandler((c) async {
+      if (c.method == 'peerEvent' && c.arguments is Map) {
+        final raw = '${(c.arguments as Map)['json'] ?? ''}';
+        if (raw.isNotEmpty) {
+          try {
+            final dec = jsonDecode(raw);
+            if (dec is Map) _peerCtrl.add(dec.cast<String, dynamic>());
+          } catch (_) {}
+        }
+        return null;
+      }
       if (onEvent != null && c.arguments is Map) {
         await onEvent(c.method, (_plain(c.arguments) as Map).cast<String, dynamic>());
       }
@@ -357,4 +370,57 @@ class HesNative {
         'raidPct': raidPct,
         'showCard': showCard,
       });
+
+  // ── Scoped Focus Shield bypass for active HES user-initiated automation ──
+  static Future<void> grantAgentBypass(String packageName, {int durationMs = 120000}) =>
+      _call('grantAgentBypass', {'package': packageName, 'durationMs': durationMs});
+  static Future<void> revokeAgentBypass([String? packageName]) =>
+      _call('revokeAgentBypass', {if (packageName != null) 'package': packageName});
+
+  // ── Wi-Fi MulticastLock for A2A mDNS/NSD discovery ──
+  static Future<bool> acquireMulticastLock() async => await _call<bool>('acquireMulticastLock') ?? false;
+  static Future<void> releaseMulticastLock() => _call('releaseMulticastLock');
+
+  // ── Self-Debug redacted logcat reader ──
+  static Future<String> readLogcat({int lines = 200}) async => await _call<String>('readLogcat', {'lines': lines}) ?? '';
+
+  // ── Floating Orb inline reply display (HesCoreOrb.kt) ──
+  static Future<void> orbShowReply(String text, {String status = 'READY'}) =>
+      _call('orbShowReply', {'text': text, 'status': status});
+
+  // ── Offline Wi-Fi LAN & Bluetooth P2P Multiplayer Bridge (HesPeerBridge.kt) ──
+  static Future<Map<String, dynamic>> peerHost(String game, {String code = ''}) async {
+    final raw = await _call<String>('peerHost', {'game': game, 'code': code});
+    if (raw == null || raw.isEmpty) return {'ok': false, 'error': 'Multiplayer requires Android.'};
+    try {
+      return (jsonDecode(raw) as Map).cast<String, dynamic>();
+    } catch (_) {
+      return {'ok': false, 'error': 'Invalid host response'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> peerScan() async {
+    final raw = await _call<String>('peerScan');
+    if (raw == null || raw.isEmpty) return {'ok': false, 'rooms': const []};
+    try {
+      return (jsonDecode(raw) as Map).cast<String, dynamic>();
+    } catch (_) {
+      return {'ok': false, 'rooms': const []};
+    }
+  }
+
+  static Future<Map<String, dynamic>> peerJoin(String target, {int port = 0}) async {
+    final raw = await _call<String>('peerJoin', {'target': target, 'port': port});
+    if (raw == null || raw.isEmpty) return {'ok': false, 'error': 'Multiplayer requires Android.'};
+    try {
+      return (jsonDecode(raw) as Map).cast<String, dynamic>();
+    } catch (_) {
+      return {'ok': false, 'error': 'Invalid join response'};
+    }
+  }
+
+  static Future<bool> peerSend(Map<String, dynamic> payload) async =>
+      await _call<bool>('peerSend', {'json': jsonEncode(payload)}) ?? false;
+
+  static Future<void> peerLeave() => _call('peerLeave');
 }

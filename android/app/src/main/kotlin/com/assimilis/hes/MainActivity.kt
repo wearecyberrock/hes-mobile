@@ -37,6 +37,11 @@ class MainActivity : FlutterActivity() {
     private var pendingModelsDir: String? = null
     private val monitoredInAppDownloads = ConcurrentHashMap.newKeySet<Long>()
 
+    override fun provideFlutterEngine(context: Context): FlutterEngine =
+        HesApplication.getOrCreateEngine(context)
+
+    override fun shouldDestroyEngineWithHost(): Boolean = false
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AgentChannel.register(flutterEngine, applicationContext)
@@ -729,11 +734,20 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         HesPopupWatch.appVisible = true
+        HesCoreOrb.onAppVisibilityChanged(applicationContext, true)
     }
 
     override fun onPause() {
         HesPopupWatch.appVisible = false
+        HesCoreOrb.onAppVisibilityChanged(applicationContext, false)
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            runCatching { BuiltinLinux.shellStopAll() }
+        }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -745,6 +759,20 @@ class MainActivity : FlutterActivity() {
         }
         if (takeSharedExtras(intent)) {
             HesChannel.channel?.invokeMethod("sharedInput", null)
+        }
+        when (intent.getStringExtra("hes_orb_action")) {
+            "open_core" -> {
+                intent.removeExtra("hes_orb_action")
+                HesChannel.channel?.invokeMethod("coreOrbTap", null)
+            }
+            "ocr_draft" -> {
+                intent.removeExtra("hes_orb_action")
+                HesChannel.channel?.invokeMethod("sharedInput", null)
+            }
+            "core_ocr" -> {
+                intent.removeExtra("hes_orb_action")
+                HesChannel.channel?.invokeMethod("coreOrbOcr", null)
+            }
         }
         if (HesChannel.isHomeIntent(intent)) {
             HesChannel.launchedAsHome = true

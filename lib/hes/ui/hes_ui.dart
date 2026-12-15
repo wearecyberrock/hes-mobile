@@ -81,12 +81,14 @@ class Hes {
 
   static void toast(String msg) {
     if (msg.isEmpty) return;
+    final ctx = Get.context;
+    final bottomInset = ctx == null ? 16.0 : (MediaQuery.of(ctx).viewPadding.bottom + 12.0);
     Get.rawSnackbar(
       messageText: Text(msg, style: AssimilisBrand.body(13)),
       backgroundColor: AssimilisBrand.raised,
       borderColor: sys,
       borderWidth: 1,
-      margin: const EdgeInsets.all(12),
+      margin: EdgeInsets.fromLTRB(12, 12, 12, bottomInset),
       duration: const Duration(seconds: 3),
     );
   }
@@ -111,14 +113,18 @@ class HesPage extends StatelessWidget {
             backgroundColor: Hes.bg,
             centerTitle: true,
             title: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text('[ ${title.toUpperCase()} ]', style: AssimilisBrand.display(15, color: Hes.sysSoft).copyWith(shadows: [const Shadow(color: Hes.sys, blurRadius: 12)])),
-              if (subtitle != null) Text(subtitle!, style: AssimilisBrand.label(10)),
+              Text('[ ${title.toUpperCase()} ]',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AssimilisBrand.display(15, color: Hes.sysSoft).copyWith(shadows: [const Shadow(color: Hes.sys, blurRadius: 12)])),
+              if (subtitle != null)
+                Text(subtitle!, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: AssimilisBrand.label(9.5)),
             ]),
             actions: actions,
           ),
           body: Stack(children: [
             const Positioned.fill(child: CustomPaint(painter: SysGrid())),
-            Positioned.fill(child: body),
+            Positioned.fill(child: SafeArea(top: false, child: body)),
           ]),
         ),
       );

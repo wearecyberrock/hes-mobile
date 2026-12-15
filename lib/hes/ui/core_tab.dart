@@ -28,7 +28,8 @@ import 'hes_ui.dart';
 
 /// CORE: talk to the System. Voice, text, clipboard image paste, camera scan, PDFs, or live screen OCR.
 class CoreTab extends StatefulWidget {
-  const CoreTab({super.key});
+  final bool active;
+  const CoreTab({super.key, this.active = true});
   @override
   State<CoreTab> createState() => _CoreTabState();
 }
@@ -291,11 +292,17 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
         data: Hes.theme(),
         child: SafeArea(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ListTile(leading: const Icon(Icons.content_paste_go, color: Hes.sys), title: const Text('Paste image from clipboard'), subtitle: const Text('Screenshots, copied photos, browser images'), onTap: () => Get.back(result: 'clipboard')),
-            ListTile(leading: const Icon(Icons.photo_camera, color: Hes.sysSoft), title: const Text('Scan with camera'), subtitle: const Text('Meal, outfit, receipt, page…'), onTap: () => Get.back(result: 'camera')),
-            ListTile(leading: const Icon(Icons.photo_library, color: Hes.sysSoft), title: const Text('Pick a photo'), onTap: () => Get.back(result: 'gallery')),
-            ListTile(leading: const Icon(Icons.description_outlined, color: Hes.gold), title: const Text('Attach PDF / document'), subtitle: const Text('PDF, Markdown, TXT, CSV, JSON (offline reader)'), onTap: () => Get.back(result: 'doc')),
-            ListTile(leading: const Icon(Icons.document_scanner_outlined, color: Hes.green), title: const Text('Read current screen (offline OCR)'), subtitle: const Text('Captures & reads on-screen text locally'), onTap: () => Get.back(result: 'ocr_screen')),
+            ListTile(leading: const Icon(Icons.photo_library, color: Hes.sysSoft), title: const Text('Attach Photo / Camera'), subtitle: const Text('Pick from gallery or take a photo (vision + OCR)'), onTap: () => Get.back(result: 'photo_choice')),
+            ListTile(leading: const Icon(Icons.content_paste_go, color: Hes.sys), title: const Text('Paste Image from Clipboard'), subtitle: const Text('Screenshots, copied photos, browser images'), onTap: () => Get.back(result: 'clipboard')),
+            ListTile(leading: const Icon(Icons.description_outlined, color: Hes.gold), title: const Text('Scan Document / PDF'), subtitle: const Text('PDF, Markdown, TXT, CSV, JSON (offline reader)'), onTap: () => Get.back(result: 'doc')),
+            ListTile(leading: const Icon(Icons.document_scanner_outlined, color: Hes.green), title: const Text('Ask About Screen (3s countdown)'), subtitle: const Text('Switch to any app — captures OCR into editable draft'), onTap: () => Get.back(result: 'ocr_screen')),
+            ListTile(leading: const Icon(Icons.auto_awesome, color: Hes.purple), title: const Text('Generate Image'), subtitle: const Text('Cloud API → Local Stable Diffusion → Offline Graphic Forge'), onTap: () => Get.back(result: 'gen_image')),
+            ListTile(
+              leading: Icon(_handsFree.value ? Icons.headset_mic : Icons.headset_mic_outlined, color: _handsFree.value ? Hes.green : Hes.sysSoft),
+              title: Text(_handsFree.value ? 'Stop Hands-Free Walk Loop' : 'Hands-Free Walk Loop'),
+              subtitle: const Text('Continuous voice conversation while walking or driving'),
+              onTap: () => Get.back(result: 'hands_free'),
+            ),
           ]),
         ),
       ),
@@ -303,14 +310,26 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
     );
     if (pick == null) return;
     switch (pick) {
-      case 'clipboard':
-        await _pasteClipboardImage();
-        return;
-      case 'camera':
-      case 'gallery':
-        final x = await ImagePicker().pickImage(source: pick == 'camera' ? ImageSource.camera : ImageSource.gallery, maxWidth: 1440, imageQuality: 85);
+      case 'photo_choice':
+        final src = await Get.bottomSheet<String>(
+          Theme(
+            data: Hes.theme(),
+            child: SafeArea(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                ListTile(leading: const Icon(Icons.photo_camera, color: Hes.sys), title: const Text('Take photo with camera'), onTap: () => Get.back(result: 'camera')),
+                ListTile(leading: const Icon(Icons.photo_library, color: Hes.sysSoft), title: const Text('Choose from gallery'), onTap: () => Get.back(result: 'gallery')),
+              ]),
+            ),
+          ),
+          backgroundColor: AssimilisBrand.panel,
+        );
+        if (src == null) return;
+        final x = await ImagePicker().pickImage(source: src == 'camera' ? ImageSource.camera : ImageSource.gallery, maxWidth: 1440, imageQuality: 85);
         if (x == null) return;
         _stageFile(x.path, label: x.name);
+        return;
+      case 'clipboard':
+        await _pasteClipboardImage();
         return;
       case 'doc':
         final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf', 'txt', 'md', 'csv', 'json', 'log', 'yaml', 'yml']);
@@ -319,12 +338,39 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
         _stageFile(f!.path!, label: f.name);
         return;
       case 'ocr_screen':
+        Hes.toast('Reading screen in 3 seconds… switch to the app you want scanned.');
+        await Future.delayed(const Duration(seconds: 3));
+        if (!mounted) return;
         final ocr = await DocumentReader.readScreen();
         if (ocr.text.isEmpty) {
           Hes.toast(ocr.error.isEmpty ? 'No readable text found on screen.' : ocr.error);
           return;
         }
-        await _send('Here is what is on my screen right now:\n${ocr.text}');
+        final snippet = ocr.text.length > 1400 ? '${ocr.text.substring(0, 1400)}…' : ocr.text;
+        _input.text = 'Help me with this screen:\n$snippet';
+        _input.selection = TextSelection.collapsed(offset: _input.text.length);
+        Hes.toast('Screen text placed in draft — edit or tap Send.');
+        return;
+      case 'gen_image':
+        final p = TextEditingController();
+        final prompt = await Get.dialog<String>(Theme(
+          data: Hes.theme(),
+          child: AlertDialog(
+            title: const Text('Generate Image'),
+            content: TextField(controller: p, autofocus: true, minLines: 2, maxLines: 4, decoration: const InputDecoration(hintText: 'e.g. Cyberpunk glowing cyan Manhwa level-up poster')),
+            actions: [
+              TextButton(onPressed: () => Get.back(), child: const Text('CANCEL')),
+              FilledButton(onPressed: () => Get.back(result: p.text.trim()), child: const Text('GENERATE')),
+            ],
+          ),
+        ));
+        p.dispose();
+        if (prompt != null && prompt.isNotEmpty) {
+          await _send('Generate an image: $prompt');
+        }
+        return;
+      case 'hands_free':
+        await _toggleHandsFree();
         return;
     }
   }
@@ -527,7 +573,15 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
                     ]),
                   ),
                 )),
-          IconButton(onPressed: hes.newChat, icon: const Icon(Icons.add_comment_outlined, color: Hes.sysSoft, size: 20), tooltip: 'New chat'),
+          IconButton(
+            onPressed: () {
+              _input.clear();
+              _clearAttachment();
+              hes.newChat();
+            },
+            icon: const Icon(Icons.add_comment_outlined, color: Hes.sysSoft, size: 20),
+            tooltip: 'New chat',
+          ),
         ]),
       );
 
@@ -560,11 +614,54 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
         );
       });
 
+  Widget _miniStrip() => Container(
+        height: 44,
+        margin: const EdgeInsets.fromLTRB(12, 4, 12, 2),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: AssimilisBrand.panel,
+          border: Border.all(color: Hes.sys.withValues(alpha: 0.45)),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: hes.busy.value ? Hes.gold : Hes.sys,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Obx(() {
+              HesBrain.instance.activeSource.value;
+              HesBrain.instance.activeCli.value;
+              HesBrain.instance.activeAssimilisModel.value;
+              return Text(
+                '[ HES CORE // ${hes.busy.value ? 'PROCESSING' : 'ONLINE'} · ⚡ ${HesBrain.instance.shortModelLabel} ]',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AssimilisBrand.label(9.5, color: Hes.sysSoft),
+              );
+            }),
+          ),
+          if (_handsFree.value)
+            Text('● HANDS-FREE', style: AssimilisBrand.label(8, color: Hes.green)),
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final small = MediaQuery.of(context).viewInsets.bottom > 0; // keyboard up: shrink the Core
+    final kbUp = MediaQuery.of(context).viewInsets.bottom > 80;
     return Column(children: [
-      CoreView(height: small ? 120 : 230, listening: listening, caption: 'HES CORE'),
+      AnimatedSize(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        child: kbUp
+            ? _miniStrip()
+            : CoreView(height: 220, listening: listening, active: widget.active, caption: 'HES CORE'),
+      ),
       _header(),
       Expanded(
         child: Stack(children: [
@@ -664,37 +761,43 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
       SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
-          child: Row(children: [
-            IconButton(onPressed: _scan, icon: const Icon(Icons.add_photo_alternate_outlined, color: Hes.sysSoft), tooltip: 'Attach photo, clipboard, PDF or screen OCR'),
-            IconButton(onPressed: _pasteClipboardImage, icon: const Icon(Icons.content_paste_go, size: 20, color: Hes.sysSoft), tooltip: 'Paste image from clipboard'),
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            IconButton(
+              onPressed: _scan,
+              icon: const Icon(Icons.add_circle_outline, color: Hes.sysSoft, size: 24),
+              tooltip: 'Attach photo, paste, PDF, screen vision, image gen, or walk loop',
+            ),
             Expanded(
               child: TextField(
                 controller: _input,
                 minLines: 1,
-                maxLines: 4,
+                maxLines: 5,
                 textInputAction: TextInputAction.send,
                 onSubmitted: (_) => _send(),
                 contentInsertionConfiguration: ContentInsertionConfiguration(
                   allowedMimeTypes: const ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
                   onContentInserted: _onContentInserted,
                 ),
-                decoration: const InputDecoration(hintText: 'Speak, paste image, or /command…', isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
+                decoration: const InputDecoration(
+                  hintText: 'Message HES Core or /command…',
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                ),
               ),
             ),
             Obx(() => IconButton(
-                  onPressed: _toggleHandsFree,
-                  tooltip: _handsFree.value ? 'Stop Hands-Free Voice Loop' : 'Hands-Free Walk / Commute Voice Loop',
-                  icon: Icon(_handsFree.value ? Icons.headset_mic : Icons.headset_mic_outlined, size: 20, color: _handsFree.value ? Hes.green : Hes.sysSoft),
-                )),
-            Obx(() => IconButton(
                   onPressed: _mic,
-                  tooltip: 'Talk',
-                  icon: Icon(listening.value ? Icons.graphic_eq : Icons.mic_none, color: listening.value ? Hes.red : Hes.sysSoft),
+                  tooltip: _handsFree.value ? 'Hands-Free Walk Loop active (tap to speak)' : 'Talk',
+                  icon: Icon(
+                    listening.value ? Icons.graphic_eq : (_handsFree.value ? Icons.headset_mic : Icons.mic_none),
+                    color: listening.value ? Hes.red : (_handsFree.value ? Hes.green : Hes.sysSoft),
+                  ),
                 )),
             Obx(() => IconButton(
                   onPressed: hes.busy.value ? null : _send,
-                  icon: const Icon(Icons.send, color: Hes.sys),
+                  tooltip: 'Send',
+                  icon: const Icon(Icons.send_rounded, color: Hes.sys),
                 )),
           ]),
         ),

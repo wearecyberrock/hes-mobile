@@ -219,9 +219,9 @@ echo "HESPOWERPACK ready ffmpeg=$(command -v ffmpeg || echo none) gh=$(command -
     return {for (final e in engines.values) e.id: has.contains(e.bin)};
   }
 
-  // ── Logins (kept by HES in secure storage, passed to the CLI per run) ──
+  // ── Logins (kept by HES in secure storage, passed to the CLI per run via 0600 temp env file) ──
 
-  static Future<void> saveClaudeToken(String t) => _secure.write(key: kClaudeToken, value: t.trim());
+  static Future<void> saveClaudeToken(String t) => _secure.write(key: kClaudeToken, value: sanitizeClaudeToken(t));
   static Future<void> saveGeminiKey(String k) => _secure.write(key: kGeminiKey, value: k.trim());
   static Future<bool> hasClaudeToken() async => ((await _secure.read(key: kClaudeToken)) ?? '').isNotEmpty;
   static Future<bool> hasGeminiKey() async => ((await _secure.read(key: kGeminiKey)) ?? '').isNotEmpty;
@@ -230,7 +230,53 @@ echo "HESPOWERPACK ready ffmpeg=$(command -v ffmpeg || echo none) gh=$(command -
     await _secure.delete(key: kGeminiKey);
   }
 
-  static final claudeTokenPattern = RegExp(r'sk-ant-oat01-[A-Za-z0-9_\-]{20,}');
+  /// Strict pattern matching a Claude OAuth setup-token without swallowing trailing prose.
+  static final claudeTokenPattern = RegExp(r'sk-ant-oat01-[A-Za-z0-9_\-]{20,160}');
+
+  static final _proseTail = RegExp(
+    r'(?:Store|Please|Keep|Your|This|Note|Copy|Warning|Token|Use|Set|Export|Run|Press|Enter)[a-zA-Z]{2,}.*$',
+  );
+
+  /// Strips any accidentally concatenated CLI warning text (e.g. "Storethistokensecurely") from a saved token.
+  static String sanitizeClaudeToken(String raw) {
+    var t = raw.trim().replaceAll(RegExp(r'[\r\n]+'), '');
+    final m = claudeTokenPattern.firstMatch(t);
+    if (m != null) t = m.group(0)!;
+    // Strip known prose suffixes glued by earlier terminal whitespace-stripping bugs.
+    t = t.replaceFirst(_proseTail, '');
+    return t.trim();
+  }
+
+  /// Extracts a Claude OAuth token from raw terminal output cleanly across soft-wrapped terminal lines
+  /// WITHOUT concatenating subsequent prose lines like "Store this token securely".
+  static String? extractClaudeToken(String raw) {
+    final cleaned = plain(raw);
+    final lines = cleaned.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i].trim();
+      final start = line.indexOf('sk-ant-oat01-');
+      if (start < 0) continue;
+      final buf = StringBuffer();
+      final head = RegExp(r'^sk-ant-oat01-[A-Za-z0-9_\-]+').firstMatch(line.substring(start));
+      if (head == null) continue;
+      buf.write(head.group(0)!);
+      // Only join immediately following wrapped lines if they consist solely of pure token chars (no spaces/prose).
+      final headEndedAtLineEnd = start + head.group(0)!.length == line.length;
+      if (headEndedAtLineEnd) {
+        for (var j = i + 1; j < lines.length && j <= i + 3; j++) {
+          final next = lines[j].trim();
+          if (next.isEmpty || next.contains(' ') || next.contains(':')) break;
+          if (!RegExp(r'^[A-Za-z0-9_\-]+$').hasMatch(next)) break;
+          if (_proseTail.hasMatch(next)) break;
+          buf.write(next);
+          if (buf.length >= 140) break;
+        }
+      }
+      final tok = sanitizeClaudeToken(buf.toString());
+      if (tok.length >= 35 && claudeTokenPattern.hasMatch(tok)) return tok;
+    }
+    return null;
+  }
 
   /// The command SIGN IN runs in the terminal for [id].
   static String loginCommand(String id) => switch (id) {
@@ -245,9 +291,16 @@ echo "HESPOWERPACK ready ffmpeg=$(command -v ffmpeg || echo none) gh=$(command -
     final env = <String, String>{};
     try {
       final t = await _secure.read(key: kClaudeToken);
-      if (t != null && t.isNotEmpty) env['CLAUDE_CODE_OAUTH_TOKEN'] = t;
+      if (t != null && t.isNotEmpty) {
+        final clean = sanitizeClaudeToken(t);
+        if (clean != t && clean.isNotEmpty) {
+          // One-time migration: repair any previously corrupted token in secure storage.
+          unawaited(_secure.write(key: kClaudeToken, value: clean));
+        }
+        if (clean.isNotEmpty) env['CLAUDE_CODE_OAUTH_TOKEN'] = clean;
+      }
       final g = await _secure.read(key: kGeminiKey);
-      if (g != null && g.isNotEmpty) env['GEMINI_API_KEY'] = g;
+      if (g != null && g.isNotEmpty) env['GEMINI_API_KEY'] = g.trim();
     } catch (_) {} // no secure storage (tests): the CLI's own login still works
     return env;
   }
@@ -462,6 +515,8 @@ echo "HESPOWERPACK ready ffmpeg=$(command -v ffmpeg || echo none) gh=$(command -
 
   static Future<void> shellWrite(int id, String text) => _call('linuxShellWrite', {'id': id, 'text': text});
   static Future<void> shellStop(int id) => _call('linuxShellStop', {'id': id});
+  static Future<int> shellStopAll() async => await _call<int>('linuxShellStopAll') ?? 0;
+  static Future<int> activeShellCount() async => await _call<int>('linuxActiveShells') ?? 0;
 
   /// Terminal output made readable: colour codes and cursor moves removed, carriage-return redraws collapsed.
   static String plain(String raw) {

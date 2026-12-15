@@ -18,7 +18,9 @@ import '../engine/addons.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../hes_controller.dart';
+import '../native/hes_native.dart';
 import '../phone/senses.dart';
+import '../tools/self_debugger.dart';
 import '../voice/hes_voice.dart';
 import '../engine/upgrades.dart';
 import 'addon_browser.dart';
@@ -181,7 +183,8 @@ class AddonsView extends StatelessWidget {
                 onTap: () => Get.to(() => AddonView(id: '${a['id']}')),
                 trailing: const Icon(Icons.chevron_right, size: 18, color: AssimilisBrand.faint),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if ('${a['description'] ?? ''}'.isNotEmpty) Text('${a['description']}', style: AssimilisBrand.label(10)),
+                  if ('${a['description'] ?? ''}'.isNotEmpty)
+                    Text('${a['description']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: AssimilisBrand.label(10)),
                   if (x.goalStatus(a) case final g?)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
@@ -189,9 +192,19 @@ class AddonsView extends StatelessWidget {
                     ),
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                        '${Addons.brokenWith(a) != null ? 'NEEDS A FIX · ' : ''}${a['kind'] == 'app' ? 'app · ' : ''}${((a['entries'] as List?) ?? const []).length} entries · v${a['version'] ?? 1}${x.streak(a) > 0 ? ' · streak ${x.streak(a)}d' : ''}${'${a['html'] ?? ''}'.isNotEmpty ? ' · custom screen' : ''}${((a['fields'] as List?) ?? const []).any((f) => f is Map && f['auto'] != null) ? ' · auto' : ''}${((a['rules'] as List?) ?? const []).isNotEmpty ? ' · ${(a['rules'] as List).length} automations' : ''}',
-                        style: AssimilisBrand.label(9, color: AssimilisBrand.faint)),
+                    child: Builder(builder: (_) {
+                      final entryCount = ((a['entries'] as List?) ?? const []).length;
+                      final ruleCount = ((a['rules'] as List?) ?? const []).length;
+                      return Text(
+                        '${Addons.brokenWith(a) != null ? 'NEEDS A FIX · ' : ''}${a['kind'] == 'app' ? 'app · ' : ''}'
+                        '$entryCount ${entryCount == 1 ? 'entry' : 'entries'} · v${a['version'] ?? 1}'
+                        '${x.streak(a) > 0 ? ' · streak ${x.streak(a)}d' : ''}'
+                        '${'${a['html'] ?? ''}'.isNotEmpty ? ' · custom screen' : ''}'
+                        '${((a['fields'] as List?) ?? const []).any((f) => f is Map && f['auto'] != null) ? ' · auto' : ''}'
+                        '${ruleCount > 0 ? ' · $ruleCount automation${ruleCount == 1 ? '' : 's'}' : ''}',
+                        style: AssimilisBrand.label(9, color: AssimilisBrand.faint),
+                      );
+                    }),
                   ),
                 ]),
               ),
@@ -508,7 +521,9 @@ class _AddonViewState extends State<AddonView> {
       final browser = a['kind'] == 'browser';
       final hasHtml = '${a['html'] ?? ''}'.isNotEmpty;
       final panel = addonPanel(hes.e, a);
-      return HesPage(
+      return PopScope(
+        canPop: true,
+        child: HesPage(
         title: '${a['name']}',
         subtitle: 'ADDON · v${a['version'] ?? 1} · ${'${a['domain'] ?? 'custom'}'.toUpperCase()}',
         actions: [
@@ -713,6 +728,7 @@ class _AddonViewState extends State<AddonView> {
             ]),
           ),
         ]),
+      ),
       );
     });
   }
@@ -762,6 +778,20 @@ class AddonScreen extends StatefulWidget {
       'function hesCamera(cb){__hesAsk({cap:"camera"},cb)}'
       'function hesPickFile(cb,a){__hesAsk({cap:"file",accept:String(a||"")},cb)}'
       'function hesPermissions(cb){__hesAsk({perms:1},cb)}'
+      // Offline Wi-Fi LAN + Bluetooth P2P multiplayer bridge (gated by "multiplayer" permission)
+      'var __hesPeerCb={join:[],data:[],leave:[],room:[]};'
+      'window.hesPeer={'
+      'host:function(game,cb,code){__hesAsk({cap:"peer_host",game:String(game||""),code:String(code||"")},cb)},'
+      'scan:function(cb){__hesAsk({cap:"peer_scan"},cb)},'
+      'join:function(target,cb,port){__hesAsk({cap:"peer_join",target:String(target||""),port:port||0},cb)},'
+      'send:function(obj,cb){__hesAsk({cap:"peer_send",data:obj||{}},cb||function(){})},'
+      'leave:function(cb){__hesAsk({cap:"peer_leave"},cb||function(){})},'
+      'onJoin:function(f){if(typeof f==="function")__hesPeerCb.join.push(f)},'
+      'onData:function(f){if(typeof f==="function")__hesPeerCb.data.push(f)},'
+      'onLeave:function(f){if(typeof f==="function")__hesPeerCb.leave.push(f)},'
+      'onRoom:function(f){if(typeof f==="function")__hesPeerCb.room.push(f)}'
+      '};'
+      'function __hesPeerEvent(ev){try{if(!ev||!ev.event)return;var list=__hesPeerCb[ev.event]||[];for(var i=0;i<list.length;i++)list[i](ev);}catch(_){}}'
       // The live bridge: what the agent sees and how it acts. Taps are reported for every add-on, old ones too.
       'function hesState(s){__hesPost({live:1,state:s||{}})}'
       'function hesEvent(t,d){__hesPost({live:1,event:String(t||"event"),data:d===undefined?null:d})}'
@@ -779,10 +809,30 @@ class AddonScreen extends StatefulWidget {
       ';setTimeout(function(){HESAddon.postMessage(JSON.stringify({height:document.documentElement.scrollHeight}))},60)});'
       '</script>';
 
-  /// The page the web view loads: a strict content policy, the data, the bridge, then the addon's HTML. A whole
-  /// document (what the builder writes) gets the bridge as the first thing in its <head>; a fragment is wrapped.
-  static String page(Map<String, dynamic> data, String html) {
-    final pre = _prelude(safeJson(data));
+  static String? _threeJsCache;
+  static String? _hesGfxCache;
+
+  /// True when an addon declares the 3D runtime or references `THREE` / `HESGFX` in its HTML.
+  static bool needs3dRuntime(Map<String, dynamic>? addon, String html) {
+    final rt = addon?['runtime'];
+    if (rt is List && rt.any((e) => '$e'.toLowerCase() == 'three' || '$e'.toLowerCase() == 'hesgfx')) return true;
+    return html.contains('THREE.') || html.contains('THREE[') || html.contains('HESGFX.') || html.contains('window.THREE');
+  }
+
+  static Future<String> _load3dScripts() async {
+    try {
+      _threeJsCache ??= await rootBundle.loadString('assets/addon_runtime/three.min.js');
+      _hesGfxCache ??= await rootBundle.loadString('assets/addon_runtime/hes-gfx.js');
+      return '<script>${_threeJsCache!}</script><script>${_hesGfxCache!}</script>';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// The page the web view loads: a strict content policy, the data, the bridge, optional local 3D runtime,
+  /// then the addon's HTML.
+  static String page(Map<String, dynamic> data, String html, {String extraHeadScripts = ''}) {
+    final pre = '${_prelude(safeJson(data))}$extraHeadScripts';
     final head = RegExp(r'<head(\s[^>]*)?>', caseSensitive: false).firstMatch(html);
     if (head != null) return html.replaceRange(head.end, head.end, pre);
     final root = RegExp(r'<html(\s[^>]*)?>', caseSensitive: false).firstMatch(html);
@@ -797,6 +847,8 @@ class AddonScreen extends StatefulWidget {
 
 class _AddonScreenState extends State<AddonScreen> {
   WebViewController? _web;
+  StreamSubscription<Map<String, dynamic>>? _peerSub;
+  bool _usedPeer = false;
   double _height = 320;
   String _error = '';
   String _sig = '';
@@ -822,6 +874,10 @@ class _AddonScreenState extends State<AddonScreen> {
         ..setBackgroundColor(const Color(0xFF0B0D12))
         ..setNavigationDelegate(NavigationDelegate(onNavigationRequest: (r) => r.url == 'about:blank' ? NavigationDecision.navigate : NavigationDecision.prevent))
         ..addJavaScriptChannel('HESAddon', onMessageReceived: _message);
+      _peerSub = HesNative.peerEvents.listen((ev) {
+        _usedPeer = true;
+        _web?.runJavaScript('if(typeof __hesPeerEvent==="function")__hesPeerEvent(${AddonScreen.safeJson(ev)})');
+      });
       AddonLive.instance.opened(_id, _name, _act);
       _load();
     } catch (_) {
@@ -834,8 +890,10 @@ class _AddonScreenState extends State<AddonScreen> {
     _reported = false;
     if (mounted && _error.isNotEmpty) setState(() => _error = '');
     final data = await hes.addonBridge(widget.addon);
+    final html = '${widget.addon['html'] ?? ''}';
+    final extra = AddonScreen.needs3dRuntime(widget.addon, html) ? await AddonScreen._load3dScripts() : '';
     if (!mounted) return;
-    await _web?.loadHtmlString(AddonScreen.page(data, '${widget.addon['html']}'));
+    await _web?.loadHtmlString(AddonScreen.page(data, html, extraHeadScripts: extra));
   }
 
   Future<void> _rerender() async {
@@ -862,6 +920,8 @@ class _AddonScreenState extends State<AddonScreen> {
 
   @override
   void dispose() {
+    _peerSub?.cancel();
+    if (_usedPeer) unawaited(HesNative.peerLeave());
     AddonLive.instance.closed(_id);
     for (final c in _acts.values) {
       if (!c.isCompleted) c.complete('The add-on closed.');
@@ -893,10 +953,12 @@ class _AddonScreenState extends State<AddonScreen> {
       if (j['height'] is num) {
         if (!widget.fill) setState(() => _height = (j['height'] as num).toDouble().clamp(160, 900));
       } else if (j['error'] != null) {
-        setState(() => _error = '${j['error']}');
+        final errMsg = '${j['error']}';
+        SelfDebugger.instance.record('addon_js:${widget.addon['name'] ?? _id}', errMsg);
+        setState(() => _error = errMsg);
         if (!_reported) {
           _reported = true;
-          hes.addonError(widget.addon, '${j['error']}');
+          hes.addonError(widget.addon, errMsg);
         }
       } else if (j['log'] is Map) {
         Hes.toast(hes.addonLog(widget.addon, (j['log'] as Map).cast<String, dynamic>(), note: '${j['note'] ?? ''}'));
@@ -1019,12 +1081,34 @@ class _AddonPlayState extends State<AddonPlay> {
           : Stack(children: [
               SafeArea(child: AddonScreen(addon: a, fill: true)),
               Positioned(
-                top: MediaQuery.of(context).padding.top + 2,
-                right: 2,
-                child: IconButton(
-                  onPressed: Get.back,
-                  icon: Icon(Icons.close, color: Colors.white.withValues(alpha: 0.45), size: 20),
-                  tooltip: 'Close',
+                top: MediaQuery.of(context).padding.top + 4,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => Get.back(),
+                    onVerticalDragEnd: (d) {
+                      if ((d.primaryVelocity ?? 0) > 120) Get.back();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xAA0B0D12),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Hes.sys.withValues(alpha: 0.35)),
+                      ),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Container(
+                          width: 28,
+                          height: 3,
+                          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(2)),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(Icons.close, color: Colors.white.withValues(alpha: 0.65), size: 13),
+                      ]),
+                    ),
+                  ),
                 ),
               ),
             ]),

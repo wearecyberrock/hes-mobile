@@ -1,19 +1,71 @@
 package com.assimilis.hes
 
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import androidx.core.app.NotificationCompat
 import java.util.Locale
+
+/**
+ * Microphone foreground service backing [HesWakeWord] so Android 14+ allows background
+ * speech recognition without `logFgsApiBegin: FGS Logger Transaction failed, -129`.
+ */
+class HesWakeWordService : Service() {
+    companion object {
+        private const val CH_ID = "hes_wake_word_fgs"
+        private const val NOTIF_ID = 7950
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(CH_ID) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CH_ID, "HES Wake-Word Listener", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Keeps offline \"Hey HES\" wake-word detection active"
+                    setSound(null, null)
+                }
+            )
+        }
+        val notif = NotificationCompat.Builder(this, CH_ID)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("HES Core Listening")
+            .setContentText("Say \"Hey HES\" or \"Arise\" anytime.")
+            .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        super.onDestroy()
+    }
+}
 
 /**
  * Offline-preferring "Hey HES" wake-word listener using Android's on-device SpeechRecognizer
@@ -36,6 +88,7 @@ object HesWakeWord {
         private set
     @Volatile private var phrases: List<String> = listOf("hey hes", "ok hes", "hey hess", "hey system", "arise")
     @Volatile private var lastTriggerMs = 0L
+    @Volatile private var consecutiveErrors = 0
 
     private val restartTask = Runnable {
         if (enabled && !paused) startListeningInternal()
@@ -55,6 +108,11 @@ object HesWakeWord {
         }
         enabled = true
         paused = false
+        consecutiveErrors = 0
+        runCatching {
+            val svc = Intent(c, HesWakeWordService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(svc) else c.startService(svc)
+        }
         main.post { startListeningInternal() }
         return null
     }
@@ -62,7 +120,9 @@ object HesWakeWord {
     fun stop() {
         enabled = false
         paused = false
+        consecutiveErrors = 0
         main.removeCallbacks(restartTask)
+        appCtx?.let { c -> runCatching { c.stopService(Intent(c, HesWakeWordService::class.java)) } }
         main.post { destroyInternal() }
     }
 
@@ -74,7 +134,7 @@ object HesWakeWord {
             if (pause) {
                 destroyInternal()
             } else if (enabled) {
-                main.postDelayed(restartTask, 450)
+                main.postDelayed(restartTask, 500)
             }
         }
     }
@@ -98,7 +158,7 @@ object HesWakeWord {
                 SpeechRecognizer.createSpeechRecognizer(c)
             }
             sr.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onReadyForSpeech(params: Bundle?) { consecutiveErrors = 0 }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
@@ -108,19 +168,32 @@ object HesWakeWord {
                     if (!enabled || paused) return
                     val delay = when (error) {
                         SpeechRecognizer.ERROR_NO_MATCH,
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 350L
-                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 900L
-                        else -> 1500L
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                            consecutiveErrors = 0
+                            450L
+                        }
+                        SpeechRecognizer.ERROR_AUDIO,
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                            // Graceful backoff on system HOTWORD / AudioRecord (-38) preemption.
+                            consecutiveErrors = (consecutiveErrors + 1).coerceAtMost(5)
+                            (500L * (1L shl consecutiveErrors)).coerceAtMost(8000L)
+                        }
+                        else -> {
+                            consecutiveErrors = (consecutiveErrors + 1).coerceAtMost(4)
+                            (1000L * consecutiveErrors).coerceAtMost(5000L)
+                        }
                     }
                     main.removeCallbacks(restartTask)
                     main.postDelayed(restartTask, delay)
                 }
 
                 override fun onResults(results: Bundle?) {
+                    consecutiveErrors = 0
                     handleTexts(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty(), isFinal = true)
                     if (enabled && !paused) {
                         main.removeCallbacks(restartTask)
-                        main.postDelayed(restartTask, 350L)
+                        main.postDelayed(restartTask, 400L)
                     }
                 }
 
@@ -141,7 +214,8 @@ object HesWakeWord {
             sr.startListening(intent)
         }.onFailure {
             if (enabled && !paused) {
-                main.postDelayed(restartTask, 2500L)
+                consecutiveErrors = (consecutiveErrors + 1).coerceAtMost(5)
+                main.postDelayed(restartTask, (1000L * consecutiveErrors).coerceAtMost(8000L))
             }
         }
     }

@@ -358,6 +358,7 @@ object BuiltinLinux {
         File(r, "etc/apt/apt.conf.d/01-hes").writeText("APT::Sandbox::User \"root\";\nAcquire::Retries \"3\";\n")
         File(r, "tmp").apply { mkdirs(); chmod(this, 0b111_111_111) }
         File(r, "root/.hes").mkdirs()
+        ensureQuietGroups(r)
         // Android hides some of /proc from apps; programs that read them (Node's os.cpus(), uptime, top) get these.
         val fake = File(r, "proc-fake").apply { mkdirs() }
         File(fake, "loadavg").writeText("0.12 0.07 0.02 2/165 765\n")
@@ -370,10 +371,65 @@ object BuiltinLinux {
         File(fake, "vmstat").writeText("nr_free_pages 100000\n")
     }
 
+    /** Eliminates "groups: cannot find name for group ID ..." spam on Android GIDs inside proot. */
+    private fun ensureQuietGroups(r: File) {
+        runCatching {
+            val profDir = File(r, "etc/profile.d").apply { mkdirs() }
+            val quiet = File(profDir, "00-hes-quiet.sh")
+            val content = "groups() { command groups \"\$@\" 2>/dev/null || true; }\n"
+            if (!quiet.exists() || quiet.readText() != content) quiet.writeText(content)
+
+            val groupFile = File(r, "etc/group")
+            val existing = if (groupFile.exists()) groupFile.readText() else ""
+            val seenGids = Regex(":x:(\\d+):").findAll(existing).mapNotNull { it.groupValues[1].toIntOrNull() }.toMutableSet()
+            val toAdd = StringBuilder()
+            val gids = runCatching {
+                File("/proc/self/status").readLines()
+                    .firstOrNull { it.startsWith("Groups:") }
+                    ?.removePrefix("Groups:")
+                    ?.trim()
+                    ?.split(Regex("\\s+"))
+                    ?.mapNotNull { it.toIntOrNull() }
+                    .orEmpty()
+            }.getOrDefault(emptyList())
+            for (g in gids) {
+                if (g > 0 && seenGids.add(g)) {
+                    toAdd.append("aid_$g:x:$g:root\n")
+                }
+            }
+            if (toAdd.isNotEmpty()) {
+                groupFile.appendText((if (existing.endsWith("\n") || existing.isEmpty()) "" else "\n") + toAdd.toString())
+            }
+        }
+    }
+
     private fun readable(path: String) = runCatching { File(path).inputStream().use { it.read() }; true }.getOrDefault(false)
 
-    /** The proot command line that runs `/bin/bash -lc <script>` inside the rootfs. */
-    private fun command(ctx: Context, script: String, env: Map<String, String>): List<String> {
+    private val envNonce = AtomicInteger(1)
+
+    /**
+     * Writes sensitive environment variables to an owner-only (`0600`) ephemeral file inside `rootfs/tmp/`
+     * so secrets (`CLAUDE_CODE_OAUTH_TOKEN`, `GEMINI_API_KEY`, etc.) NEVER appear in `/proc/<pid>/cmdline`
+     * or `top`/`ps` argv. The shell sources and unlinks it immediately on entry.
+     */
+    private fun stageEnvFile(ctx: Context, env: Map<String, String>): Pair<File?, String?> {
+        val valid = env.filterKeys { it.matches(Regex("[A-Za-z_][A-Za-z0-9_]*")) }
+        if (valid.isEmpty()) return null to null
+        val tmpDir = File(rootfs(ctx), "tmp").apply { mkdirs() }
+        val name = ".hes_env_${System.currentTimeMillis()}_${envNonce.getAndIncrement()}.sh"
+        val hostFile = File(tmpDir, name)
+        val sb = StringBuilder()
+        for ((k, v) in valid) {
+            val escaped = v.replace("'", "'\"'\"'")
+            sb.append("export ").append(k).append("='").append(escaped).append("'\n")
+        }
+        hostFile.writeText(sb.toString())
+        chmod(hostFile, 0b110_000_000) // 0600 owner-read/write only
+        return hostFile to "/tmp/$name"
+    }
+
+    /** The proot command line that runs `/bin/bash -lc <script>` inside the rootfs (zero secrets in argv). */
+    private fun command(ctx: Context, script: String, guestEnvPath: String?): List<String> {
         val r = rootfs(ctx).absolutePath
         val cmd = mutableListOf(
             proot(ctx).absolutePath,
@@ -390,14 +446,20 @@ object BuiltinLinux {
             "HOME=/root", "USER=root", "LANG=C.UTF-8", "TERM=xterm-256color", "TMPDIR=/tmp", "SHELL=/bin/bash",
             "PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "HES_LINUX=1")
-        for ((k, v) in env) if (k.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) cmd += "$k=$v"
-        cmd += listOf("/bin/bash", "-lc", script)
+        val wrappedScript = if (guestEnvPath != null) {
+            "if [ -f '$guestEnvPath' ]; then . '$guestEnvPath'; rm -f '$guestEnvPath'; fi\n$script"
+        } else {
+            script
+        }
+        cmd += listOf("/bin/bash", "-lc", wrappedScript)
         return cmd
     }
 
-    private fun builder(ctx: Context, script: String, env: Map<String, String>): ProcessBuilder {
+    private fun builder(ctx: Context, script: String, env: Map<String, String>): Pair<ProcessBuilder, File?> {
+        ensureQuietGroups(rootfs(ctx))
         val tmp = File(base(ctx), "tmp").apply { mkdirs() }
-        val pb = ProcessBuilder(command(ctx, script, env))
+        val (hostEnv, guestEnv) = stageEnvFile(ctx, env)
+        val pb = ProcessBuilder(command(ctx, script, guestEnv))
         val e = pb.environment()
         e.clear()
         e["PROOT_LOADER"] = loader(ctx).absolutePath
@@ -408,13 +470,59 @@ object BuiltinLinux {
         e["ANDROID_ROOT"] = System.getenv("ANDROID_ROOT") ?: "/system"
         e["ANDROID_DATA"] = System.getenv("ANDROID_DATA") ?: "/data"
         pb.directory(ctx.filesDir)
-        return pb
+        return pb to hostEnv
+    }
+
+    private fun pidOf(p: Process): Int {
+        return runCatching {
+            val f = p.javaClass.getDeclaredField("pid")
+            f.isAccessible = true
+            f.getInt(p)
+        }.getOrDefault(-1)
+    }
+
+    private fun killTree(p: Process, pidFile: File? = null) {
+        val pids = LinkedHashSet<Int>()
+        pidFile?.let { f ->
+            runCatching {
+                if (f.exists()) {
+                    f.readText().trim().split(Regex("\\s+")).mapNotNull { it.toIntOrNull() }.forEach { pids.add(it) }
+                }
+            }
+        }
+        val prootPid = pidOf(p)
+        if (prootPid > 0) {
+            pids.add(prootPid)
+            // Find any direct children of proot via /proc/<pid>/stat
+            runCatching {
+                File("/proc").listFiles()?.forEach { entry ->
+                    val child = entry.name.toIntOrNull() ?: return@forEach
+                    val stat = runCatching { File(entry, "stat").readText() }.getOrNull() ?: return@forEach
+                    val afterName = stat.substringAfterLast(") ", "")
+                    val ppid = afterName.split(' ').getOrNull(1)?.toIntOrNull() ?: return@forEach
+                    if (ppid == prootPid) pids.add(child)
+                }
+            }
+        }
+        for (pid in pids) {
+            runCatching { Os.kill(pid, 15) } // SIGTERM
+        }
+        runCatching { p.destroy() }
+        if (!runCatching { p.waitFor(1500, TimeUnit.MILLISECONDS) }.getOrDefault(true)) {
+            for (pid in pids) {
+                runCatching { Os.kill(pid, 9) } // SIGKILL
+            }
+            runCatching { p.destroyForcibly() }
+            runCatching { p.waitFor(1000, TimeUnit.MILLISECONDS) }
+        }
+        runCatching { pidFile?.delete() }
     }
 
     /** Runs [script] with bash in the rootfs, [stdin] fed in; returns stdout, stderr and the exit code. Blocking. */
     fun run(ctx: Context, script: String, stdin: String?, timeoutSec: Int, env: Map<String, String>): Map<String, Any?> {
         if (!ready(ctx)) throw IOException("The built-in Linux is not installed yet")
-        val p = builder(ctx, script, env).start()
+        val (pb, hostEnv) = builder(ctx, script, env)
+        val p = pb.start()
         val out = ByteArrayOutputStream()
         val err = ByteArrayOutputStream()
         val tOut = pump(p.inputStream, out)
@@ -422,10 +530,13 @@ object BuiltinLinux {
         Thread {
             runCatching { p.outputStream.use { o -> if (stdin != null) o.write(stdin.toByteArray(Charsets.UTF_8)) } }
         }.apply { isDaemon = true }.start()
-        val finished = p.waitFor(timeoutSec.toLong(), TimeUnit.SECONDS)
+        val finished = try {
+            p.waitFor(timeoutSec.toLong(), TimeUnit.SECONDS)
+        } finally {
+            runCatching { hostEnv?.delete() }
+        }
         if (!finished) {
-            p.destroy()
-            if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly()
+            killTree(p)
         }
         tOut.join(3000); tErr.join(3000)
         return mapOf(
@@ -451,7 +562,7 @@ object BuiltinLinux {
 
     // ── Terminal sessions: real resizable PTY (Python pty + SIGWINCH, fallback to `script`), polled by xterm ──
 
-    private class Session(val p: Process, val ctlFile: File?) {
+    private class Session(val p: Process, val ctlFile: File?, val pidFile: File?, val envFile: File?) {
         val buf = StringBuilder()
         @Volatile var done = false
     }
@@ -460,14 +571,15 @@ object BuiltinLinux {
 
     /**
      * Python PTY wrapper inside Ubuntu so interactive TUIs (`agy`, `claude`, `vim`, `htop`) get a real
-     * controlling terminal with proper rows/cols and instant live resizing via SIGUSR1 + control file.
+     * controlling terminal with proper rows/cols, instant live resizing, and clean SIGTERM child-group teardown.
      */
     private const val PTY_PY = """
-import os, sys, pty, select, fcntl, termios, struct, signal, subprocess
+import os, sys, pty, select, fcntl, termios, struct, signal
 ctl = sys.argv[1]
 cols = int(sys.argv[2])
 rows = int(sys.argv[3])
 cmd = sys.argv[4]
+pid_file = sys.argv[5] if len(sys.argv) > 5 else ''
 master, slave = pty.openpty()
 def apply_size():
     try:
@@ -489,6 +601,20 @@ if pid == 0:
     if slave > 2: os.close(slave)
     os.execvp('/bin/bash', ['/bin/bash', '-lc', cmd])
 os.close(slave)
+if pid_file:
+    try:
+        with open(pid_file, 'w') as pf:
+            pf.write(f'{os.getpid()} {pid}\n')
+    except Exception:
+        pass
+def cleanup(signum=None, frame=None):
+    try: os.killpg(os.getpgid(pid), signal.SIGTERM)
+    except Exception: pass
+    try: os.kill(pid, signal.SIGKILL)
+    except Exception: pass
+    sys.exit(0)
+signal.signal(signal.SIGTERM, cleanup)
+signal.signal(signal.SIGHUP, cleanup)
 def on_resize(signum, frame):
     apply_size()
     try: os.killpg(os.getpgid(pid), signal.SIGWINCH)
@@ -529,6 +655,10 @@ while True:
         except OSError:
             break
 try:
+    os.killpg(os.getpgid(pid), signal.SIGTERM)
+except Exception:
+    pass
+try:
     _, st = os.waitpid(pid, 0)
     sys.exit(os.waitstatus_to_exitcode(st))
 except Exception:
@@ -547,14 +677,17 @@ except Exception:
         }
         val ctlHost = File(hesDir, "pty-$id.size").apply { writeText("$c $r") }
         val ctlGuest = "/root/.hes/pty-$id.size"
+        val pidHost = File(hesDir, "pty-$id.pid")
+        val pidGuest = "/root/.hes/pty-$id.pid"
         val q = command.replace("'", "'\\''")
         val launch =
             "export COLUMNS=$c LINES=$r COLORTERM=truecolor; " +
                 "if command -v python3 >/dev/null 2>&1; then " +
-                "exec python3 /root/.hes/pty_bridge.py '$ctlGuest' $c $r '$q'; " +
+                "exec python3 /root/.hes/pty_bridge.py '$ctlGuest' $c $r '$q' '$pidGuest'; " +
                 "else stty cols $c rows $r 2>/dev/null; exec script -qfec '$q' /dev/null; fi"
-        val p = builder(ctx, launch, env).redirectErrorStream(true).start()
-        val s = Session(p, ctlHost)
+        val (pb, hostEnv) = builder(ctx, launch, env)
+        val p = pb.redirectErrorStream(true).start()
+        val s = Session(p, ctlHost, pidHost, hostEnv)
         sessions[id] = s
         Thread {
             runCatching {
@@ -571,6 +704,8 @@ except Exception:
             }
             p.waitFor()
             runCatching { ctlHost.delete() }
+            runCatching { pidHost.delete() }
+            runCatching { hostEnv?.delete() }
             s.done = true
         }.apply { isDaemon = true; name = "hes-linux-shell-$id" }.start()
         return id
@@ -593,15 +728,38 @@ except Exception:
 
     fun shellWrite(id: Int, text: String) {
         val s = sessions[id] ?: throw IOException("That session has ended")
-        s.p.outputStream.write(text.toByteArray(Charsets.UTF_8))
-        s.p.outputStream.flush()
+        synchronized(s) {
+            s.p.outputStream.write(text.toByteArray(Charsets.UTF_8))
+            s.p.outputStream.flush()
+        }
     }
+
+    fun activeShellCount(): Int = sessions.values.count { !it.done && it.p.isAlive }
 
     fun shellStop(id: Int) {
         sessions.remove(id)?.let { s ->
+            s.done = true
             runCatching { s.ctlFile?.delete() }
-            s.p.destroy()
-            Thread { if (!s.p.waitFor(2, TimeUnit.SECONDS)) s.p.destroyForcibly() }.start()
+            runCatching { s.envFile?.delete() }
+            runCatching { s.p.outputStream.close() }
+            Thread { killTree(s.p, s.pidFile) }.apply { isDaemon = true; name = "hes-linux-kill-$id" }.start()
         }
+    }
+
+    /** Stops every active Built-in Linux terminal session and reaps its proot/PTY child processes. */
+    fun shellStopAll(): Int {
+        val ids = sessions.keys.toList()
+        var killed = 0
+        for (id in ids) {
+            sessions.remove(id)?.let { s ->
+                killed++
+                s.done = true
+                runCatching { s.ctlFile?.delete() }
+                runCatching { s.envFile?.delete() }
+                runCatching { s.p.outputStream.close() }
+                Thread { killTree(s.p, s.pidFile) }.apply { isDaemon = true }.start()
+            }
+        }
+        return killed
     }
 }

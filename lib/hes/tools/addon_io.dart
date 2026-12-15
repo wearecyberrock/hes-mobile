@@ -95,6 +95,26 @@ class PhoneAddonIo {
     return (name: f.name, type: type, bytes: bytes.length, dataUrl: AddonFetch.dataUrl(type, bytes), text: text);
   }
 
+  static Future<Map<String, dynamic>> peer(String action, Map<String, dynamic> m) async {
+    switch (action) {
+      case 'peer_host':
+        return HesNative.peerHost('${m['game'] ?? 'HES Game'}', code: '${m['code'] ?? ''}');
+      case 'peer_scan':
+        return HesNative.peerScan();
+      case 'peer_join':
+        return HesNative.peerJoin('${m['target'] ?? ''}', port: (m['port'] as num?)?.toInt() ?? 0);
+      case 'peer_send':
+        final data = m['data'] is Map ? (m['data'] as Map).cast<String, dynamic>() : {'data': m['data']};
+        final ok = await HesNative.peerSend(data);
+        return {'ok': ok};
+      case 'peer_leave':
+        await HesNative.peerLeave();
+        return {'ok': true};
+      default:
+        return {'ok': false, 'error': 'Unknown peer action: $action'};
+    }
+  }
+
   static AddonIo build() => AddonIo(
         location: HesNative.currentLocation,
         tile: (z, x, y) async => (await tiles()).tile(z, x, y),
@@ -104,5 +124,6 @@ class PhoneAddonIo {
         camera: camera,
         pickFile: pickFile,
         consent: consent,
+        peer: peer,
       );
 }

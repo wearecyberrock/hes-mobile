@@ -69,6 +69,8 @@ object HesWatchBridge {
     /** Sends a silent escalating haptic pattern to paired Galaxy Watch / Wear OS + BLE Alert Service if connected. */
     fun sendHaptic(ctx: Context, pattern: String, title: String, body: String): Boolean {
         val c = ctx.applicationContext
+        val wearables = HesLiveTelemetry.connectedWearables(c)
+        if (wearables.isEmpty()) return false
         ensureChannels(c)
         val vib = when (pattern.lowercase()) {
             "gentle", "1" -> longArrayOf(0, 110, 80, 110)

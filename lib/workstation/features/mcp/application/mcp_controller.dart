@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/db/daos.dart';
 import '../../../core/storage/secure_keys.dart';
+import '../../../../hes/tools/mcp_bridge.dart';
 import '../data/mcp_connection_manager.dart';
 
 /// Persisted server configs.
@@ -44,6 +45,7 @@ class McpConnectionsNotifier extends Notifier<Map<String, McpConnection>> {
         return const <String, String>{};
       },
     );
+    HesMcpBridge.attach(manager);
     ref.onDispose(manager.disposeAll);
     // Auto-connect enabled servers on startup.
     Future.microtask(connectEnabled);

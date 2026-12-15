@@ -61,6 +61,7 @@ object HesLiveTelemetry : SensorEventListener {
         sensorManager = sm
         if (active) return true
         active = true
+        stepsToday = (HesSensors.storedSteps(c) ?: 0L).toInt()
         liveStepsAdded = 0
 
         listOf(
@@ -102,10 +103,11 @@ object HesLiveTelemetry : SensorEventListener {
         val now = System.currentTimeMillis()
         val act = if (now - lastStepMs > 4000 && abs(accelMag - 9.8) < 1.2) "still" else activityState
         val bpm = if (watchHeartRate > 25) watchHeartRate else heartRate
+        val unifiedSteps = maxOf((HesSensors.storedSteps(c) ?: 0L).toInt(), stepsToday + liveStepsAdded)
 
         return mapOf(
             "active" to active,
-            "steps" to (stepsToday + liveStepsAdded),
+            "steps" to unifiedSteps,
             "heartRate" to bpm,
             "watchHeartRate" to watchHeartRate,
             "activity" to act,
@@ -121,17 +123,10 @@ object HesLiveTelemetry : SensorEventListener {
     override fun onSensorChanged(event: SensorEvent) {
         when (event.sensor.type) {
             Sensor.TYPE_STEP_COUNTER -> {
-                val total = event.values.firstOrNull()?.toInt() ?: return
+                val total = event.values.firstOrNull()?.toLong() ?: return
                 val c = appCtx ?: return
-                val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                val today = dayKey()
-                val savedDay = prefs.getString("day", "")
-                var base = prefs.getInt("base", -1)
-                if (savedDay != today || base < 0 || total < base) {
-                    base = total
-                    prefs.edit().putString("day", today).putInt("base", base).apply()
-                }
-                stepsToday = (total - base).coerceAtLeast(0)
+                // Single source of truth for daily step baseline shared with SENSES, STATUS, and BOSS RAIDS.
+                stepsToday = HesSensors.stepsToday(c, total).toInt()
                 liveStepsAdded = 0
             }
             Sensor.TYPE_STEP_DETECTOR -> {
@@ -167,11 +162,6 @@ object HesLiveTelemetry : SensorEventListener {
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
-    private fun dayKey(): String {
-        val cal = Calendar.getInstance()
-        return "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.MONTH) + 1}-${cal.get(Calendar.DAY_OF_MONTH)}"
-    }
-
     private fun hasBtPermission(ctx: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
         return ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
@@ -179,7 +169,7 @@ object HesLiveTelemetry : SensorEventListener {
 
     /** Lists paired/connected Samsung Watch, Wear OS, or BLE fitness devices when Bluetooth permission is granted. */
     @Suppress("MissingPermission")
-    private fun connectedWearables(ctx: Context): List<String> {
+    fun connectedWearables(ctx: Context): List<String> {
         if (!hasBtPermission(ctx)) return emptyList()
         return runCatching {
             val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return emptyList()

@@ -96,12 +96,39 @@ object HesMedia {
     /**
      * Hands [path] to [pkg] (or the share sheet when empty) as [mime]. For WhatsApp, [jid] (`<digits>@s.whatsapp.net`)
      * opens that chat directly with the file attached; [text] becomes the caption.
+     *
+     * Any file outside `cacheDir/hes_media` (e.g. gallery `/storage/emulated/0/...` or picker `scaled_*.png`) is staged
+     * into `cacheDir/hes_media` first so [FileProvider] always finds a valid configured root.
      */
     fun share(ctx: Context, path: String, mime: String, pkg: String?, jid: String?, text: String?): String? {
-        val f = File(path)
-        if (!f.exists()) return "The file is gone ($path)"
+        val src = File(path)
+        if (!src.exists()) return "The file is gone ($path)"
+        val mediaDir = File(ctx.cacheDir, "hes_media").apply { mkdirs() }
+        // Prune staged files older than 24h so cache stays lean.
+        val cutoff = System.currentTimeMillis() - 24L * 3600_000L
+        runCatching {
+            mediaDir.listFiles()?.forEach { f ->
+                if (f.isFile && f.lastModified() < cutoff && f.canonicalPath != src.canonicalPath) {
+                    runCatching { f.delete() }
+                }
+            }
+        }
+        val staged: File = try {
+            val mediaRoot = mediaDir.canonicalPath
+            val srcCanon = src.canonicalPath
+            if (srcCanon.startsWith("$mediaRoot${File.separator}") || srcCanon == mediaRoot) {
+                src
+            } else {
+                val safeName = src.name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "media" }
+                val dst = File(mediaDir, "${System.currentTimeMillis()}_$safeName")
+                src.copyTo(dst, overwrite = true)
+                dst
+            }
+        } catch (e: Exception) {
+            return "HES could not stage that file for sharing (${e.message})"
+        }
         val uri = try {
-            FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+            FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", staged)
         } catch (e: Exception) {
             return "HES cannot share that file (${e.message})"
         }

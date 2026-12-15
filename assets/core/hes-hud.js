@@ -91,7 +91,7 @@
 
     function draw() {
       var m = theme.main, soft = theme.soft, deep = theme.deep, amb = theme.accent;
-      var cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.46;
+      var cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.44;
       var st = S.state, think = st === 'thinking', listen = st === 'listening', speak = st === 'speaking';
       var glowBoost = 1 + S.flash * 0.8 + S.beat * 0.4;
 
@@ -140,7 +140,7 @@
       ctx.lineWidth = 1; ctx.strokeStyle = c(soft, 0.5); ctx.stroke();
       for (var b = 0; b < 12; b++) {
         var ab = rot1 + b * TAU / 12;
-        text(String((b * 30 + 90) % 360).padStart(3, '0'), cx + Math.cos(ab) * R * 1.07, cy + Math.sin(ab) * R * 1.07, R * 0.035, c(soft, 0.45), '600 # JetBrainsMono, monospace', 0.5);
+        text(String((b * 30 + 90) % 360).padStart(3, '0'), cx + Math.cos(ab) * R * 1.055, cy + Math.sin(ab) * R * 1.055, R * 0.034, c(soft, 0.45), '600 # JetBrainsMono, monospace', 0.5);
       }
 
       // 2. Broken ring with amber markers, counter-rotating.
@@ -247,8 +247,18 @@
       }
     }
 
+    var lastFrame = 0;
     function tick() {
-      var now = performance.now() / 1000, dt = Math.min(0.05, now - last);
+      if (!running || document.hidden) { raf = 0; return; }
+      var nowMs = performance.now();
+      var activeState = S.state !== 'idle' || S.flash > 0.05 || S.beat > 0.05 || S.waves.length > 0;
+      var minInterval = activeState ? 16 : 33; // 60fps active, 30fps smooth idle to save battery
+      if (nowMs - lastFrame < minInterval) {
+        raf = requestAnimationFrame(tick);
+        return;
+      }
+      lastFrame = nowMs;
+      var now = nowMs / 1000, dt = Math.min(0.05, now - last);
       last = now; t += dt;
       var think = S.state === 'thinking';
       S.scan += dt * (think ? 4.5 : 0.8);
@@ -275,8 +285,8 @@
     }
 
     var api = {
-      start: function () { if (!running) { running = true; last = performance.now() / 1000; raf = requestAnimationFrame(tick); } },
-      pause: function () { running = false; cancelAnimationFrame(raf); },
+      start: function () { if (!running) { running = true; last = performance.now() / 1000; lastFrame = 0; raf = requestAnimationFrame(tick); } },
+      pause: function () { running = false; if (raf) { cancelAnimationFrame(raf); raf = 0; } },
       setGraph: setGraph,
       setState: function (s) { S.state = s || 'idle'; },
       setTheme: function (n) { theme = THEMES[n] || theme; },
@@ -287,6 +297,10 @@
       _at: function (sec) { t = sec; S.scan = sec * 0.8; draw(); },
     };
     window.addEventListener('resize', resize);
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) { if (raf) { cancelAnimationFrame(raf); raf = 0; } }
+      else if (running && !raf) { last = performance.now() / 1000; raf = requestAnimationFrame(tick); }
+    });
     resize();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { if (!running) draw(); });
     draw();

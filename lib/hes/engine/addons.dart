@@ -20,8 +20,8 @@ class Addons {
   static const accents = {'blue', 'gold', 'red', 'green', 'purple'};
   static const maxAddons = 60;
   static const maxEntries = 3000;
-  static const maxHtmlBytes = 240 * 1024; // whole apps and games (chess with an AI, card games, tutors)
-  static const maxStoreBytes = 256 * 1024;
+  static const maxHtmlBytes = 512 * 1024; // rich 3D games, sims, tutors & multiplayer apps
+  static const maxStoreBytes = 1024 * 1024;
   static const maxRules = 5;
   static const maxSuggestions = 6;
   static const numericKinds = {'number', 'count', 'duration', 'rating', 'check'};

@@ -59,6 +59,8 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"script": {"type": "string"}, "vars": {"type": "object"}}, "required": ["script"]}},
     {"name": "hes_show_overlay", "description": "Launch a saved or inline HTML/JS floating overlay / interactive popup-game over apps on the phone.",
      "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}, "title": {"type": "string"}, "html": {"type": "string"}, "fullscreen": {"type": "boolean"}}}},
+    {"name": "hes_diagnose", "description": "Collect redacted on-phone HES self-diagnostics (Error Vault, active Linux shells, Phone Toolkit status, and scrubbed process logcat).",
+     "inputSchema": {"type": "object", "properties": {"logcat": {"type": "boolean", "description": "Include redacted process logcat tail (default true)"}}}},
 ]
 
 
@@ -155,8 +157,27 @@ def adb_screen():
     _last = els
     pkg = ""
     try:
-        m = re.search(r"mCurrentFocus=.*\s([\w.]+)/", adb("shell", "dumpsys", "window", "windows", timeout=10))
-        pkg = m.group(1) if m else ""
+        win_dump = adb("shell", "dumpsys", "window", "windows", timeout=10)
+        for rx in (
+            r"mCurrentFocus=.*\s([\w.]+)/",
+            r"mFocusedApp=.*\s([\w.]+)/",
+            r"mHoldScreenWindow=.*\s([\w.]+)/",
+        ):
+            m = re.search(rx, win_dump)
+            if m and m.group(1) != "com.android.systemui":
+                pkg = m.group(1)
+                break
+        if not pkg:
+            act_dump = adb("shell", "dumpsys", "activity", "activities", timeout=10)
+            for rx in (
+                r"topResumedActivity=.*\s([\w.]+)/",
+                r"mResumedActivity:.*\s([\w.]+)/",
+                r"ResumedActivity:.*\s([\w.]+)/",
+            ):
+                m = re.search(rx, act_dump)
+                if m:
+                    pkg = m.group(1)
+                    break
     except Exception:
         pass
     lines = [f"App: {pkg}"] + [f"[{e['index']}] {e['class']} \"{e['label']}\" {{{', '.join(e['flags'])}}} center:({e['x']},{e['y']})" for e in els]
@@ -276,7 +297,7 @@ def call(name, args):
     if name == "phone_route":
         a, h = adb_alive(), hes_alive()
         return {"ok": True, "result": f"Route now: {route()}. adb: {'connected' if a else 'no device'}. HES toolkit at {hes_url()}: {'up' if h else 'down'}."}
-    if name in ("hes_core_state", "hes_core_action", "hes_memory_query", "hes_run_script", "hes_show_overlay"):
+    if name in ("hes_core_state", "hes_core_action", "hes_memory_query", "hes_run_script", "hes_show_overlay", "hes_diagnose"):
         return hes_call(name.removeprefix("hes_"), args, timeout=300)
     if name == "artemis_ocr_screen":
         return hes_call("ocr_screen", args, timeout=60)
