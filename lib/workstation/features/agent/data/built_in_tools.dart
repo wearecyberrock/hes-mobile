@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../../../../hes/tools/unified_tools.dart';
 import '../domain/agent_tool.dart';
 import 'android_automation_tools.dart';
 import 'device_tools.dart';
@@ -19,6 +20,7 @@ class BuiltInTools {
         ...DocumentAgentTools.all(),
         ...StorageAgentTools.tools(allowedRoots: allowedRoots),
         ...ExtraAgentTools.all(),
+        ...HesUnifiedTools.all(),
       ];
 
   static AgentTool currentTime() => AgentTool(

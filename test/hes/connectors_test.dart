@@ -12,6 +12,8 @@ import 'package:hes/hes/hes_controller.dart';
 import 'package:hes/hes/phone/auto_mode.dart';
 import 'package:hes/hes/tools/connectors.dart';
 import 'package:hes/hes/tools/phone_toolkit.dart';
+import 'package:hes/hes/tools/unified_tools.dart';
+import 'package:hes/workstation/features/agent/data/built_in_tools.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -238,6 +240,45 @@ void main() {
       expect((await tk.handle('composio_execute', {'slug': 'GMAIL_FETCH_EMAILS', 'args': {}})).$2['result'], 'ran GMAIL_FETCH_EMAILS');
       HesSelf.composioAccounts = 0;
       HesSelf.composioToolkits = const [];
+    });
+
+    test('compact local GGUF prompt stays small and exposes Composio, SerpApi, MCP, and HES system actions', () {
+      final e = HesEngine(HesEngine.newPlayer(name: 'Shakir'));
+      final compact = HesBrain.systemPrompt(e, compact: true, extra: 'CONNECTED COMPOSIO APPS (LIVE): gmail');
+      expect(compact.length, lessThan(4500));
+      expect(compact, contains('"what":"tools"'));
+      expect(compact, contains('"what":"web"'));
+      expect(compact, contains('"type":"mcp_tool"'));
+      expect(compact, contains('"type":"hes_setting"'));
+      expect(compact, contains('"type":"diagnose_self"'));
+      expect(compact, contains('CONNECTED COMPOSIO APPS (LIVE): gmail'));
+    });
+
+    test('HesUnifiedTools exposes Composio, SerpApi, and HES System tools inside BuiltInTools for all models', () async {
+      final names = BuiltInTools.all().map((t) => t.name).toSet();
+      expect(
+        names,
+        containsAll([
+          'composio_accounts',
+          'composio_search_tools',
+          'composio_execute',
+          'serp_search',
+          'hes_core_state',
+          'hes_core_action',
+          'hes_memory_query',
+          'hes_diagnose',
+        ]),
+      );
+      final tk = PhoneToolkit.instance;
+      tk.coreState = () async => 'LV 5 RANK C';
+      tk.coreAct = (a) async => 'acted:${a['type']}';
+      tk.serpSearch = (q, eng, loc, lim) async => {'ok': true, 'text': 'HIT:$eng:$q'};
+      expect(await HesUnifiedTools.hesCoreState().run({}), 'LV 5 RANK C');
+      expect(await HesUnifiedTools.hesCoreAction().run({'action': {'type': 'log', 'summary': 'test'}}), 'acted:log');
+      expect(await HesUnifiedTools.serpSearch().run({'query': 'dart', 'engine': 'google'}), 'HIT:google:dart');
+      tk.coreState = null;
+      tk.coreAct = null;
+      tk.serpSearch = null;
     });
 
     test('post needs a supported app and a file', () async {

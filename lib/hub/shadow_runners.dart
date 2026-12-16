@@ -18,8 +18,11 @@ class ShadowRunners {
   const ShadowRunners._();
 
   static const _pocketStrikeSystem =
-      'You are HES Core\'s integrated workstation tool engine on the owner\'s Android phone. '
-      'Use your built-in tools and connected MCP tools when they help, then give a short, complete answer with the result.';
+      'You are HES Core\'s integrated workstation & tool engine on the owner\'s Android phone. '
+      'You have direct tools for Composio apps (composio_accounts, composio_search_tools, composio_execute), '
+      'SerpApi live search (serp_search for Google/YouTube/News/Maps), connected MCP servers, '
+      'HES Life OS state/actions/memory/diagnostics (hes_core_state, hes_core_action, hes_memory_query, hes_diagnose), '
+      'and device/file/document tools. Use them whenever they help, then give a concise, complete answer.';
 
   /// ReAct loop over built-in workstation tools + connected MCP tools on the unified HES Core brain.
   /// Safe/read tools execute automatically; destructive tools remain blocked unless explicitly confirmed.

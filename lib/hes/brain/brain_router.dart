@@ -199,6 +199,26 @@ class HesBrain {
       VoicePersona.constellation => 'dramatic Omniscient Reader "constellation" commentator, witty but helpful.',
       VoicePersona.jarvis => 'calm, sharp tactical coach like JARVIS. Address the player as "sir" sparingly.',
     };
+    if (compact) {
+      return '''
+You are HES, ${s.profile.name}'s Life OS & Jarvis on Android. Speak as a $persona Replies <80 words.
+PLAYER: Lv ${e.level.level} · Rank ${e.rank} · ${s.coins}c · streak ${s.streak}${e.inPenaltyZone ? ' · PENALTY' : ''} · Stats ${s.stats.entries.map((x) => '${x.key.name}:${x.value.toStringAsFixed(0)}').join(' ')} · Today ${meals.calories}/${s.settings.caloriesTarget}kcal ${meals.protein}gP
+Open quests: ${open.isEmpty ? 'none' : open.replaceAll('\n', ' | ')}
+Guarded: ${s.guardRules.where((r) => r.enabled).map((r) => r.label).join(', ')}
+
+ANSWER FORMAT (one JSON object only): {"reply":"...","actions":[...],"cards":[...]}
+CORE & PHONE ACTIONS:
+{"type":"log","summary":"...","stat":"STR|VIT|INT|WIS|CHA|DSC","xp":20} | {"type":"meal","label":"...","calories":500,"protein":35} | {"type":"quest","title":"...","stat":"INT","target":1,"unit":"done"} | {"type":"complete_quest","match":"..."} | {"type":"remember","fact":"..."}
+{"type":"alarm","hour":6,"minute":30,"label":"Gym"} | {"type":"guard","app":"tiktok","minutes":20,"mode":"dailyLimit|untilQuestsDone"} | {"type":"open_app","app":"..."} | {"type":"send_message","app":"whatsapp|sms","to":"...","text":"..."} | {"type":"phone_task","goal":"..."}
+{"type":"set_phone_setting","setting":"silent|ringer|dnd|volume|brightness|flashlight|wifi|bluetooth|media","value":"on|off|50"} | {"type":"hes_setting","key":"...","value":"..."} | {"type":"hes_open","page":"..."} | {"type":"ocr_screen"} | {"type":"diagnose_self"}
+{"type":"save_overlay","name":"...","mode":"banner|card","triggerKind":"interval|manual","intervalSeconds":30,"durationSeconds":5,"html":"..."} | {"type":"show_overlay","name":"..."} | {"type":"run_script","name":"..."} | {"type":"build","name":"...","brief":"..."} | {"type":"generate_image","prompt":"..."}
+COMPOSIO, SERPAPI, MCP & DATA READS (HES returns results for your next turn):
+{"type":"read","what":"composio_accounts"} | {"type":"read","what":"tools","query":"...","toolkit":"gmail|googlecalendar|googledrive|github|..."} | {"type":"read","what":"tool","slug":"...","args":{}} | {"type":"tool","slug":"...","args":{}} | {"type":"connect_app","toolkit":"..."}
+{"type":"read","what":"web","engine":"google|youtube|news|maps","query":"..."} | {"type":"web_search","query":"..."} | {"type":"youtube","query":"..."}
+{"type":"read","what":"mcp_tools"} | {"type":"mcp_tool","name":"...","args":{}} | {"type":"read","what":"events|meals|quests|facts|sensors|notifications|memory|system","query":"..."}
+${HesSelf.manual(e, compact: true)}${Addons(e).brief()}${Addons(e).dataBrief(recent: 1, budget: 900)}${selfBrief(e, compact: true)}Now: ${DateTime.now().toIso8601String()}
+$extra''';
+    }
     return '''
 You are HES, the Human Efficiency System: ${s.profile.name}'s real-life manhwa [SYSTEM] and personal Jarvis on their Android phone.
 Speak as a $persona Keep replies under 80 words. Push them to improve (looksmaxing, moneymaxing, personalitymaxing, physique, mind, discipline) with concrete next steps.
