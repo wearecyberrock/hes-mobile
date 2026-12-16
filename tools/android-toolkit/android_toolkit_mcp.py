@@ -61,6 +61,12 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}, "title": {"type": "string"}, "html": {"type": "string"}, "fullscreen": {"type": "boolean"}}}},
     {"name": "hes_diagnose", "description": "Collect redacted on-phone HES self-diagnostics (Error Vault, active Linux shells, Phone Toolkit status, and scrubbed process logcat).",
      "inputSchema": {"type": "object", "properties": {"logcat": {"type": "boolean", "description": "Include redacted process logcat tail (default true)"}}}},
+    {"name": "composio_accounts", "description": "List all connected Composio apps on this phone (e.g. gmail, googlecalendar, googledrive, github, instagram, notion) and their ACTIVE status.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "composio_search_tools", "description": "Search available Composio tools for connected apps by query and/or toolkit slug (e.g. toolkit='gmail', query='send email'). Returns exact tool slugs and required arguments.",
+     "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "toolkit": {"type": "string"}, "limit": {"type": "integer"}}}},
+    {"name": "composio_execute", "description": "Execute a Composio tool by its exact slug (from composio_search_tools) with arguments JSON. Read-only tools run immediately; mutating tools obey HES Auto Mode and SafetyGate.",
+     "inputSchema": {"type": "object", "properties": {"slug": {"type": "string"}, "args": {"type": "object"}}, "required": ["slug"]}},
 ]
 
 
@@ -299,6 +305,8 @@ def call(name, args):
         return {"ok": True, "result": f"Route now: {route()}. adb: {'connected' if a else 'no device'}. HES toolkit at {hes_url()}: {'up' if h else 'down'}."}
     if name in ("hes_core_state", "hes_core_action", "hes_memory_query", "hes_run_script", "hes_show_overlay", "hes_diagnose"):
         return hes_call(name.removeprefix("hes_"), args, timeout=300)
+    if name in ("composio_accounts", "composio_search_tools", "composio_execute"):
+        return hes_call(name, args, timeout=120)
     if name == "artemis_ocr_screen":
         return hes_call("ocr_screen", args, timeout=60)
     if name not in ADB:

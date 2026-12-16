@@ -6,10 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hes/hes/brain/actions.dart';
 import 'package:hes/hes/brain/brain_router.dart';
+import 'package:hes/hes/brain/hes_self.dart';
 import 'package:hes/hes/engine/engine.dart';
 import 'package:hes/hes/hes_controller.dart';
 import 'package:hes/hes/phone/auto_mode.dart';
 import 'package:hes/hes/tools/connectors.dart';
+import 'package:hes/hes/tools/phone_toolkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -190,9 +192,52 @@ void main() {
       expect(await hes.run(const BrainAction('tool', {'slug': 'GMAIL_DELETE_MESSAGE', 'args': {}})), contains('Done'));
     });
 
-    test('read-only tools need no approval', () async {
-      expect(await hes.run(const BrainAction('tool', {'slug': 'GMAIL_FETCH_EMAILS'})), contains('Done'));
+    test('read-only tools need no approval and return their data', () async {
+      Composio.client = MockClient((r) async {
+        executed.add(r.url.pathSegments.last);
+        return http.Response(jsonEncode({'successful': true, 'data': {'messages': [{'subject': 'Invoice #42'}]}}), 200);
+      });
+      final out = await hes.run(const BrainAction('tool', {'slug': 'GMAIL_FETCH_EMAILS'}));
+      expect(out, contains('Done'));
+      expect(out, contains('Invoice #42'));
       expect(native.where((c) => c.method == 'confirm'), isEmpty);
+    });
+
+    test('toolkit alias normalization and search fallback recover when query param returns empty', () async {
+      expect(Composio.normToolkit('google_calendar'), 'googlecalendar');
+      expect(Composio.normToolkit('Google Drive'), 'googledrive');
+      expect(Composio.normToolkit('x'), 'twitter');
+      Composio.client = MockClient((r) async {
+        if (r.url.queryParameters.containsKey('search')) {
+          return http.Response(
+              jsonEncode({
+                'items': [
+                  {'slug': 'GOOGLECALENDAR_LIST_EVENTS', 'name': 'List events', 'description': 'List calendar events', 'input_parameters': {}}
+                ]
+              }),
+              200);
+        }
+        return http.Response(jsonEncode({'items': []}), 200);
+      });
+      final tools = await Composio.instance.search('list events', toolkit: 'google_calendar');
+      expect(tools.single['slug'], 'GOOGLECALENDAR_LIST_EVENTS');
+    });
+
+    test('HesSelf exposes connected Composio toolkits in system prompt and PhoneToolkit routes composio_*', () async {
+      HesSelf.composioAccounts = 2;
+      HesSelf.composioToolkits = const ['github', 'gmail'];
+      final e = HesEngine(HesEngine.newPlayer());
+      expect(HesSelf.manual(e), contains('github, gmail'));
+      final tk = PhoneToolkit.instance;
+      tk.ops = HesPhoneOps((_) async => 'ok');
+      tk.composioAccounts = () async => {'ok': true, 'text': 'Connected: gmail'};
+      tk.composioSearch = (q, t, l) async => {'ok': true, 'text': 'GMAIL_FETCH_EMAILS'};
+      tk.composioExecute = (slug, args) async => {'ok': true, 'result': 'ran $slug'};
+      expect((await tk.handle('composio_accounts', {})).$2['text'], contains('gmail'));
+      expect((await tk.handle('composio_search_tools', {'toolkit': 'gmail', 'query': 'read'})).$2['text'], 'GMAIL_FETCH_EMAILS');
+      expect((await tk.handle('composio_execute', {'slug': 'GMAIL_FETCH_EMAILS', 'args': {}})).$2['result'], 'ran GMAIL_FETCH_EMAILS');
+      HesSelf.composioAccounts = 0;
+      HesSelf.composioToolkits = const [];
     });
 
     test('post needs a supported app and a file', () async {

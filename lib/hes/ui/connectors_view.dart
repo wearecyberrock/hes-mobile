@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../hub/brand.dart';
+import '../brain/hes_self.dart';
 import '../hes_controller.dart';
 import '../tools/connectors.dart';
 import '../tools/post_queue.dart';
@@ -132,11 +133,20 @@ class _ConnectorsViewState extends State<ConnectorsView> with WidgetsBindingObse
     try {
       final list = await Composio.instance.accounts(allowEmpty: true);
       final user = (await Composio.instance.config()).user;
+      final active = list
+          .where((a) => a.status.toUpperCase() == 'ACTIVE')
+          .map((a) => a.toolkit.toLowerCase())
+          .where((s) => s.isNotEmpty && s != '?')
+          .toSet()
+          .toList()
+        ..sort();
+      HesSelf.composioAccounts = active.length;
+      HesSelf.composioToolkits = active;
       if (!mounted) return;
       setState(() {
         _accounts = list;
         if (user != 'default') _user.text = user; // HES may have found the right user id
-        _status = list.isEmpty ? 'Composio key works! Tap any app below to connect right from HES.' : 'Connected: ${list.where((a) => a.status == 'ACTIVE').length} active.';
+        _status = list.isEmpty ? 'Composio key works! Tap any app below to connect right from HES.' : 'Connected: ${active.length} active (${active.join(', ')}).';
       });
     } catch (err) {
       if (mounted) setState(() => _status = '$err'.replaceFirst('Exception: ', ''));

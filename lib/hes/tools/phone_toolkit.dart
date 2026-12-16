@@ -63,6 +63,9 @@ class PhoneToolkit {
   Future<String> Function(String idOrName, Map<String, String> vars)? runScript;
   Future<List<Map<String, Object?>>> Function(String query, int limit)? memoryQuery;
   Future<String> Function(Map<String, dynamic> spec)? showOverlay;
+  Future<Map<String, Object?>> Function()? composioAccounts;
+  Future<Map<String, Object?>> Function(String query, String toolkit, int limit)? composioSearch;
+  Future<Map<String, Object?>> Function(String slug, Map<String, dynamic> args)? composioExecute;
 
   bool _externalRunning = false;
   bool get running => _server != null || _externalRunning;
@@ -266,6 +269,31 @@ class PhoneToolkit {
     if (tool == 'diagnose') {
       final report = await SelfDebugger.instance.diagnose(includeLogcat: a['logcat'] != false);
       return (200, <String, Object?>{'ok': true, 'text': report, 'errors': SelfDebugger.instance.entries.take(20).toList()});
+    }
+    if (tool == 'composio_accounts') {
+      final f = composioAccounts;
+      if (f == null) return (503, <String, Object?>{'ok': false, 'error': 'Composio is not wired yet'});
+      return (200, await f());
+    }
+    if (tool == 'composio_search_tools') {
+      final f = composioSearch;
+      if (f == null) return (503, <String, Object?>{'ok': false, 'error': 'Composio is not wired yet'});
+      final q = '${a['query'] ?? a['q'] ?? ''}'.trim();
+      final tk = '${a['toolkit'] ?? a['toolkit_slug'] ?? ''}'.trim();
+      final limit = (a['limit'] as num?)?.toInt() ?? 12;
+      return (200, await f(q, tk, limit));
+    }
+    if (tool == 'composio_execute') {
+      final f = composioExecute;
+      if (f == null) return (503, <String, Object?>{'ok': false, 'error': 'Composio is not wired yet'});
+      final slug = '${a['slug'] ?? a['tool'] ?? ''}'.trim().toUpperCase();
+      if (slug.isEmpty) return (400, <String, Object?>{'ok': false, 'error': 'Provide a Composio tool slug (call composio_search_tools first).'});
+      final args = a['args'] is Map
+          ? (a['args'] as Map).cast<String, dynamic>()
+          : a['arguments'] is Map
+              ? (a['arguments'] as Map).cast<String, dynamic>()
+              : <String, dynamic>{};
+      return (200, await f(slug, args));
     }
     if (!actions.contains(tool)) return (404, <String, Object?>{'ok': false, 'error': 'unknown tool $tool'});
     final what = switch (tool) {

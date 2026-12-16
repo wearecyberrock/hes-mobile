@@ -339,6 +339,15 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   static Future<String> readAsync(HesEngine e, BrainAction a) async {
     final what = a.str('what');
     if (what == 'mcp_tools' || what == 'mcp') return HesMcpBridge.describeTools();
+    if (what == 'composio_accounts' || what == 'connected_apps') {
+      try {
+        final accts = await Composio.instance.accounts(allowEmpty: true);
+        if (accts.isEmpty) return 'CONNECTED COMPOSIO APPS: none yet. Use {"type":"connect_app","toolkit":"gmail|github|..."} to connect one.';
+        return 'CONNECTED COMPOSIO APPS:\n${accts.map((x) => '- ${x.toolkit} (${x.status})').join('\n')}';
+      } catch (err) {
+        return 'CONNECTED COMPOSIO APPS: unavailable (${'$err'.replaceFirst('Exception: ', '')})';
+      }
+    }
     if (what == 'tools' || what == 'tool') return _toolRead(a);
     if (const {'web', 'search', 'google', 'news', 'maps', 'youtube_search', 'videos'}.contains(what)) return webRead(a);
     if (liveRead != null && const {'sensors', 'notifications', 'security', 'location'}.contains(what)) {
@@ -375,8 +384,15 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
     try {
       if (a.str('what') == 'tools') {
         final q = a.str('query', a.str('q'));
-        final list = await Composio.instance.search(q, toolkit: a.str('toolkit'));
-        return 'TOOLS for "$q" (slug [kind] what it does, ARGS; * = required). Call one with {"type":"tool","slug":...,"args":{...}}, or read-only ones with {"type":"read","what":"tool",...}:\n${Composio.describe(list)}';
+        final tk = a.str('toolkit');
+        var list = await Composio.instance.search(q, toolkit: tk);
+        if (list.isEmpty && q.isEmpty && tk.isEmpty) {
+          final active = await Composio.instance.activeToolkits();
+          for (final slug in active.take(3)) {
+            list = [...list, ...(await Composio.instance.search('', toolkit: slug, limit: 8))];
+          }
+        }
+        return 'TOOLS for "$q"${tk.isEmpty ? '' : ' ($tk)'} (slug [kind] what it does, ARGS; * = required). Call one with {"type":"tool","slug":...,"args":{...}}, or read-only ones with {"type":"read","what":"tool",...}:\n${Composio.describe(list)}';
       }
       final slug = a.str('slug').trim().toUpperCase();
       if (slug.isEmpty) return 'TOOL: say which slug.';
@@ -523,9 +539,26 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
           visionPath = null; // PDFs and text files go as extracted text, never as JPEG bytes
         }
       }
+      // Ensure the brain knows which Composio apps are currently active on this phone.
+      if (HesSelf.composioToolkits.isEmpty && await Composio.instance.ready) {
+        try {
+          final active = await Composio.instance.activeToolkits().timeout(const Duration(seconds: 4));
+          if (active.isNotEmpty) {
+            HesSelf.composioToolkits = active;
+            HesSelf.composioAccounts = active.length;
+          }
+        } catch (_) {}
+      }
       // Inject Hermes/ICM 3-tier memory (Soul & Body dossier + pinned facts + BM25 query-relevant memories).
       final memBrief = IcmMemory(e.s).promptContext(effectiveInput);
-      final combinedExtra = [if (extra.trim().isNotEmpty) extra.trim(), if (memBrief.isNotEmpty) memBrief].join('\n\n');
+      final composioBrief = HesSelf.composioToolkits.isEmpty
+          ? ''
+          : 'CONNECTED COMPOSIO APPS (LIVE): ${HesSelf.composioToolkits.join(', ')}. You CAN use these apps directly: search tools via {"type":"read","what":"tools","query":"...","toolkit":"<app>"} (or MCP composio_search_tools), run reads via {"type":"read","what":"tool","slug":"...","args":{...}}, and run writes via {"type":"tool","slug":"...","args":{...}} (or MCP composio_execute).';
+      final combinedExtra = [
+        if (extra.trim().isNotEmpty) extra.trim(),
+        if (composioBrief.isNotEmpty) composioBrief,
+        if (memBrief.isNotEmpty) memBrief,
+      ].join('\n\n');
       final skills = [...await BrainSkill.load(), ...BrainSkill.fromAddons(e.s.addons), ...BrainSkill.custom(e.s.ext)];
       final forced = skill == null ? null : skills.where((k) => k.name.toLowerCase() == skill.toLowerCase()).firstOrNull;
       final playbooks = forced != null ? [forced] : BrainSkill.pick(skills, effectiveInput, photo: imagePath != null);

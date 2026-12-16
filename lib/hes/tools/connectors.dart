@@ -100,14 +100,77 @@ class Composio {
     return j;
   }
 
+  /// Normalizes common app names/aliases to Composio toolkit slugs.
+  static String normToolkit(String raw) {
+    final s = raw.trim().toLowerCase().replaceAll(RegExp(r'[\s-]+'), '_');
+    const aliases = {
+      'google_calendar': 'googlecalendar',
+      'calendar': 'googlecalendar',
+      'gcal': 'googlecalendar',
+      'google_drive': 'googledrive',
+      'drive': 'googledrive',
+      'gdrive': 'googledrive',
+      'google_docs': 'googledocs',
+      'docs': 'googledocs',
+      'gdocs': 'googledocs',
+      'google_sheets': 'googlesheets',
+      'sheets': 'googlesheets',
+      'gsheets': 'googlesheets',
+      'mail': 'gmail',
+      'email': 'gmail',
+      'x': 'twitter',
+      'ig': 'instagram',
+      'insta': 'instagram',
+      'yt': 'youtube',
+    };
+    return aliases[s] ?? s.replaceAll('_', '');
+  }
+
   /// Tools that fit [query] (and [toolkit], e.g. "gmail"), as maps with slug, name, description, input_parameters.
+  /// Falls back to Composio's `search` param or unfiltered toolkit listing so connected apps never hit a dead end.
   Future<List<Map<String, dynamic>>> search(String query, {String toolkit = '', int limit = 8}) async {
-    final j = await _get('/tools', {
-      if (query.trim().isNotEmpty) 'query': query.trim(),
-      if (toolkit.trim().isNotEmpty) 'toolkit_slug': toolkit.trim().toLowerCase(),
-      'limit': '${limit.clamp(1, 20)}',
-    });
-    return ((j['items'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+    final q = query.trim();
+    final tk = toolkit.trim().isEmpty ? '' : normToolkit(toolkit);
+    final lim = '${limit.clamp(1, 20)}';
+    List<Map<String, dynamic>> parse(Map<String, dynamic> j) =>
+        ((j['items'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+    var items = parse(await _get('/tools', {
+      if (q.isNotEmpty) 'query': q,
+      if (tk.isNotEmpty) 'toolkit_slug': tk,
+      'limit': lim,
+    }));
+    if (items.isEmpty && q.isNotEmpty) {
+      try {
+        items = parse(await _get('/tools', {
+          'search': q,
+          if (tk.isNotEmpty) 'toolkit_slug': tk,
+          'limit': lim,
+        }));
+      } catch (_) {}
+    }
+    if (items.isEmpty && tk.isNotEmpty && q.isNotEmpty) {
+      try {
+        items = parse(await _get('/tools', {'toolkit_slug': tk, 'limit': '${limit.clamp(12, 20)}'}));
+      } catch (_) {}
+    }
+    return items;
+  }
+
+  /// Active connected toolkit slugs (e.g. ["gmail", "github"]), best-effort.
+  Future<List<String>> activeToolkits() async {
+    if (!await ready) return const [];
+    try {
+      final list = await accounts(allowEmpty: true);
+      return list
+          .where((a) => a.status.toUpperCase() == 'ACTIVE')
+          .map((a) => a.toolkit.toLowerCase())
+          .where((s) => s.isNotEmpty && s != '?')
+          .toSet()
+          .toList()
+        ..sort();
+    } catch (_) {
+      return const [];
+    }
   }
 
   /// The tools as the brain reads them: slug, what it does, kind, and its arguments (required ones marked *).

@@ -195,8 +195,53 @@ class HesController extends GetxService with WidgetsBindingObserver {
             for (final h in IcmMemory(state).recall(q, limit: limit)) {'kind': h.kind, 'text': h.text, 'score': h.score, 'at': h.at},
           ])
       ..runScript = ((idOrName, vars) => runScript(idOrName, vars: vars))
-      ..showOverlay = _showOverlaySpec;
+      ..showOverlay = _showOverlaySpec
+      ..composioAccounts = (() async {
+        try {
+          if (!await Composio.instance.ready) {
+            return <String, Object?>{'ok': false, 'error': 'No Composio API key saved (System → Connected apps).'};
+          }
+          final accts = await Composio.instance.accounts(allowEmpty: true);
+          final active = accts.where((x) => x.status.toUpperCase() == 'ACTIVE').map((x) => x.toolkit.toLowerCase()).toSet().toList()..sort();
+          HesSelf.composioAccounts = active.length;
+          HesSelf.composioToolkits = active;
+          return <String, Object?>{
+            'ok': true,
+            'accounts': [for (final x in accts) {'toolkit': x.toolkit, 'status': x.status, 'id': x.id}],
+            'text': accts.isEmpty
+                ? 'Composio key is valid, but 0 apps are connected yet. Connect apps in System → Connected apps.'
+                : 'Connected Composio apps (${active.length} active):\n${accts.map((x) => '- ${x.toolkit} (${x.status})').join('\n')}',
+          };
+        } catch (err) {
+          return <String, Object?>{'ok': false, 'error': _plainError(err)};
+        }
+      })
+      ..composioSearch = ((q, tk, limit) async {
+        try {
+          var tools = await Composio.instance.search(q, toolkit: tk, limit: limit);
+          if (tools.isEmpty && q.isEmpty && tk.isEmpty) {
+            final active = await Composio.instance.activeToolkits();
+            for (final slug in active.take(3)) {
+              tools = [...tools, ...(await Composio.instance.search('', toolkit: slug, limit: 8))];
+            }
+          }
+          return <String, Object?>{'ok': true, 'count': tools.length, 'text': Composio.describe(tools)};
+        } catch (err) {
+          return <String, Object?>{'ok': false, 'error': _plainError(err)};
+        }
+      })
+      ..composioExecute = ((slug, args) async {
+        try {
+          final res = await _tool(BrainAction('tool', {'slug': slug, 'args': args}));
+          final ok = !res.startsWith('The tool failed') && !res.startsWith('Not done') && !res.startsWith('Connect your apps');
+          return <String, Object?>{'ok': ok, 'result': res, 'text': res};
+        } catch (err) {
+          return <String, Object?>{'ok': false, 'error': _plainError(err)};
+        }
+      });
     unawaited(PhoneToolkit.wantedOn().then((on) => on ? PhoneToolkit.instance.start() : null));
+    // Keep Built-in Linux's android_toolkit_mcp.py synced with this APK build on startup.
+    unawaited(BuiltinLinux.baseReady().then((ok) => ok ? BuiltinLinux.linkToolkit() : null));
     // HES's own Linux sets itself up on first start (Ubuntu, Node.js, Claude Code, Antigravity): the owner only signs in.
     unawaited(SelfView.load());
     unawaited(HesSelf.refresh());
@@ -859,6 +904,9 @@ class HesController extends GetxService with WidgetsBindingObserver {
     final a = BrainAction.fromJson(j);
     if (!BrainAction.types.contains(a.type)) {
       throw Exception('Unknown HES action "${a.type}". Known: ${BrainAction.types.join(', ')}');
+    }
+    if (a.type == 'read') {
+      return await HesBrain.readAsync(e, a);
     }
     final res = await run(a);
     changed();
@@ -1727,7 +1775,12 @@ class HesController extends GetxService with WidgetsBindingObserver {
       final r = await Composio.instance.execute(slug, args);
       if (r['successful'] == false) return 'The tool failed ($pretty): ${r['error'] ?? 'no reason given'}';
       e.event('system', 'Tool: $pretty');
-      return 'Done: $pretty.';
+      if (kind == 'read') {
+        final data = Composio.resultText(r, budget: 3500);
+        return 'Done: $pretty.\n$data';
+      }
+      final data = Composio.resultText(r, budget: 600);
+      return data == '{}' || data.trim().isEmpty ? 'Done: $pretty.' : 'Done: $pretty.\n$data';
     }
 
     if (kind == 'read') {
