@@ -5,7 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hes/hes/brain/actions.dart';
 import 'package:hes/hes/brain/brain_router.dart';
+import 'package:hes/hes/brain/hes_self.dart';
 import 'package:hes/hes/engine/engine.dart';
+import 'package:hes/hes/tools/phone_toolkit.dart';
+import 'package:hes/hes/tools/search_tools.dart';
 import 'package:hes/hes/tools/serp.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -89,5 +92,19 @@ void main() {
     secure.remove('hes_serpapi_key');
     final t = await HesBrain.webRead(BrainAction('read', {'what': 'web', 'engine': 'maps', 'query': 'gym'}));
     expect(t, contains('needs a SerpApi key'));
+  });
+
+  test('SearchTools.youtube uses SerpApi when configured, HesSelf advertises SerpApi, and PhoneToolkit routes serp_search', () async {
+    final yt = await SearchTools.youtube('agents');
+    expect(yt.single.id, '1');
+    expect(yt.single.channel, 'Agentsar');
+    HesSelf.serpReady = true;
+    final e = HesEngine(HesEngine.newPlayer(name: 'Shakir'));
+    expect(HesSelf.manual(e), contains('SERPAPI LIVE'));
+    final tk = PhoneToolkit.instance;
+    tk.ops = HesPhoneOps((_) async => 'ok');
+    tk.serpSearch = (q, eng, loc, lim) async => {'ok': true, 'text': 'SERP($eng): $q'};
+    expect((await tk.handle('serp_search', {'query': 'flutter', 'engine': 'news'})).$2['text'], 'SERP(news): flutter');
+    HesSelf.serpReady = false;
   });
 }

@@ -81,6 +81,7 @@ import 'sync/hes_api.dart';
 import 'sync/hes_update.dart';
 import 'sync/snapshot.dart';
 import 'tools/search_tools.dart';
+import 'tools/serp.dart';
 import 'voice/hes_voice.dart';
 
 class ChatLine {
@@ -235,6 +236,30 @@ class HesController extends GetxService with WidgetsBindingObserver {
           final res = await _tool(BrainAction('tool', {'slug': slug, 'args': args}));
           final ok = !res.startsWith('The tool failed') && !res.startsWith('Not done') && !res.startsWith('Connect your apps');
           return <String, Object?>{'ok': ok, 'result': res, 'text': res};
+        } catch (err) {
+          return <String, Object?>{'ok': false, 'error': _plainError(err)};
+        }
+      })
+      ..serpSearch = ((q, engine, location, limit) async {
+        try {
+          final eng = Serp.normEngine(engine);
+          if (await Serp.instance.ready) {
+            HesSelf.serpReady = true;
+            final hits = await Serp.instance.search(q, engine: eng, location: location, limit: limit.clamp(1, 10));
+            return <String, Object?>{
+              'ok': true,
+              'engine': eng,
+              'count': hits.length,
+              'hits': [for (final h in hits) h.toJson()],
+              'text': Serp.asText(eng, q, hits),
+            };
+          }
+          if (eng != 'google') {
+            return <String, Object?>{'ok': false, 'error': 'SerpApi key required for $eng search (System → Connected apps).'};
+          }
+          final duck = await SearchTools.duck(q, limit: limit.clamp(1, 10));
+          final hits = duck.map((h) => SerpHit(h.title, h.url, h.snippet)).toList();
+          return <String, Object?>{'ok': true, 'engine': 'duckduckgo', 'count': hits.length, 'text': Serp.asText('web', q, hits)};
         } catch (err) {
           return <String, Object?>{'ok': false, 'error': _plainError(err)};
         }

@@ -27,6 +27,21 @@ class SearchTools {
   static const _ua = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36';
 
   static Future<List<VideoHit>> youtube(String query, {int limit = 6}) async {
+    try {
+      if (await Serp.instance.ready) {
+        final hits = await Serp.instance.search(query, engine: 'youtube', limit: limit);
+        final out = <VideoHit>[];
+        for (final h in hits) {
+          final m = RegExp(r'(?:v=|youtu\.be/)([A-Za-z0-9_-]+)').firstMatch(h.url);
+          if (m != null) {
+            out.add(VideoHit(m.group(1)!, h.title, '${h.extra['channel'] ?? ''}', '${h.extra['length'] ?? ''}'));
+          }
+        }
+        if (out.isNotEmpty) return out;
+      }
+    } catch (_) {
+      // out of searches, offline, or test without secure storage: fall back to free scraper
+    }
     final r = await http.get(Uri.https('www.youtube.com', '/results', {'search_query': query, 'hl': 'en'}),
         headers: {'User-Agent': _ua, 'Accept-Language': 'en'}).timeout(const Duration(seconds: 15));
     if (r.statusCode >= 400) throw Exception('YouTube answered ${r.statusCode}');

@@ -67,6 +67,8 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "toolkit": {"type": "string"}, "limit": {"type": "integer"}}}},
     {"name": "composio_execute", "description": "Execute a Composio tool by its exact slug (from composio_search_tools) with arguments JSON. Read-only tools run immediately; mutating tools obey HES Auto Mode and SafetyGate.",
      "inputSchema": {"type": "object", "properties": {"slug": {"type": "string"}, "args": {"type": "object"}}, "required": ["slug"]}},
+    {"name": "serp_search", "description": "Live web, YouTube, Google News, and Google Maps search via HES's configured SerpApi key (cached 24h, news 3h; falls back to DuckDuckGo for plain Google search if no key).",
+     "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "engine": {"type": "string", "enum": ["google", "youtube", "news", "maps"]}, "location": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["query"]}},
 ]
 
 
@@ -305,7 +307,7 @@ def call(name, args):
         return {"ok": True, "result": f"Route now: {route()}. adb: {'connected' if a else 'no device'}. HES toolkit at {hes_url()}: {'up' if h else 'down'}."}
     if name in ("hes_core_state", "hes_core_action", "hes_memory_query", "hes_run_script", "hes_show_overlay", "hes_diagnose"):
         return hes_call(name.removeprefix("hes_"), args, timeout=300)
-    if name in ("composio_accounts", "composio_search_tools", "composio_execute"):
+    if name in ("composio_accounts", "composio_search_tools", "composio_execute", "serp_search"):
         return hes_call(name, args, timeout=120)
     if name == "artemis_ocr_screen":
         return hes_call("ocr_screen", args, timeout=60)

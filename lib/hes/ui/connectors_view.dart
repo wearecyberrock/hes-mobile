@@ -53,6 +53,7 @@ class _ConnectorsViewState extends State<ConnectorsView> with WidgetsBindingObse
       }
     }
     final has = await Serp.instance.ready;
+    HesSelf.serpReady = has;
     final u = await Serp.instance.usage();
     if (!mounted) return;
     setState(() {

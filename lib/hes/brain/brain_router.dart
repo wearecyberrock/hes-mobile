@@ -539,24 +539,33 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
           visionPath = null; // PDFs and text files go as extracted text, never as JPEG bytes
         }
       }
-      // Ensure the brain knows which Composio apps are currently active on this phone.
-      if (HesSelf.composioToolkits.isEmpty && await Composio.instance.ready) {
-        try {
+      // Ensure the brain knows which Composio apps and SerpApi search are currently active on this phone.
+      try {
+        if (HesSelf.composioToolkits.isEmpty && await Composio.instance.ready) {
           final active = await Composio.instance.activeToolkits().timeout(const Duration(seconds: 4));
           if (active.isNotEmpty) {
             HesSelf.composioToolkits = active;
             HesSelf.composioAccounts = active.length;
           }
-        } catch (_) {}
-      }
+        }
+      } catch (_) {}
+      try {
+        if (!HesSelf.serpReady && await Serp.instance.ready) {
+          HesSelf.serpReady = true;
+        }
+      } catch (_) {}
       // Inject Hermes/ICM 3-tier memory (Soul & Body dossier + pinned facts + BM25 query-relevant memories).
       final memBrief = IcmMemory(e.s).promptContext(effectiveInput);
       final composioBrief = HesSelf.composioToolkits.isEmpty
           ? ''
           : 'CONNECTED COMPOSIO APPS (LIVE): ${HesSelf.composioToolkits.join(', ')}. You CAN use these apps directly: search tools via {"type":"read","what":"tools","query":"...","toolkit":"<app>"} (or MCP composio_search_tools), run reads via {"type":"read","what":"tool","slug":"...","args":{...}}, and run writes via {"type":"tool","slug":"...","args":{...}} (or MCP composio_execute).';
+      final serpBrief = !HesSelf.serpReady
+          ? ''
+          : 'SERPAPI SEARCH (LIVE): Google, YouTube, Google News & Google Maps search is active. Use {"type":"read","what":"web","engine":"google|youtube|news|maps","query":"...","location":"..."} (or MCP serp_search) for live search results.';
       final combinedExtra = [
         if (extra.trim().isNotEmpty) extra.trim(),
         if (composioBrief.isNotEmpty) composioBrief,
+        if (serpBrief.isNotEmpty) serpBrief,
         if (memBrief.isNotEmpty) memBrief,
       ].join('\n\n');
       final skills = [...await BrainSkill.load(), ...BrainSkill.fromAddons(e.s.addons), ...BrainSkill.custom(e.s.ext)];

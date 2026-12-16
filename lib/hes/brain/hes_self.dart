@@ -8,6 +8,7 @@ import '../signals/live_telemetry.dart';
 import '../tools/builtin_linux.dart';
 import '../tools/connectors.dart';
 import '../tools/phone_toolkit.dart';
+import '../tools/serp.dart';
 import 'brain_router.dart';
 
 /// HES knowing itself: what it is made of, every organ and capability it holds, how it is set up right now, and the
@@ -28,6 +29,7 @@ class HesSelf {
   static bool toolkitOn = false;
   static int composioAccounts = 0;
   static List<String> composioToolkits = const [];
+  static bool serpReady = false;
   static Map<String, bool> linuxClis = const {};
 
   static Future<void> refresh() async {
@@ -67,6 +69,11 @@ class HesSelf {
       } else {
         composioAccounts = 0;
         composioToolkits = const [];
+      }
+      try {
+        serpReady = await Serp.instance.ready;
+      } catch (_) {
+        serpReady = false;
       }
     } catch (_) {}
   }
@@ -192,7 +199,7 @@ class HesSelf {
         '${linuxClis.isEmpty ? '' : ' (${linuxClis.entries.map((x) => '${x.key}:${x.value ? 'ok' : 'no'}').join(',')})'} · '
         'builder ${st.builder} · voice ${st.voiceOn ? 'on' : 'off'} (${st.persona.name}) · '
         'Game Master ${st.gameMaster ? 'on' : 'off'} · add-ons ${s.addons.length} · overlays $overlays · scripts $scripts · '
-        'ICM facts ${icm.facts.length} · Composio ${composioToolkits.isEmpty ? '$composioAccounts apps' : '${composioToolkits.length} active apps (${composioToolkits.join(', ')})'} · Core Orb ${coreOrb ? 'on' : 'off'} · '
+        'ICM facts ${icm.facts.length} · Composio ${composioToolkits.isEmpty ? '$composioAccounts apps' : '${composioToolkits.length} active apps (${composioToolkits.join(', ')})'} · SerpApi ${serpReady ? 'on (google/youtube/news/maps)' : 'off'} · Core Orb ${coreOrb ? 'on' : 'off'} · '
         'Artemis MCP ${toolkitOn ? 'on' : 'off'}'
         '${live.steps.value > 0 ? ' · live steps ${live.steps.value}' : ''}'
         '${live.heartRate.value > 25 ? ' · HR ${live.heartRate.value.round()}bpm' : ''}'
@@ -210,7 +217,7 @@ HES SELF (you are HES — Human Evolution System v8 — an autonomous, offline-f
 6. VISION, OFFLINE OCR & DOCUMENT READER: Real multimodal image attachment (clipboard paste, keyboard rich paste, Share-to-HES, camera, gallery) + offline on-device ML Kit OCR (`ocr_screen` / `ocrImage`) + offline Syncfusion PDF & text reader (`document_read` skill).
 7. BUILT-IN LINUX, REAL XTERM TERMINAL & SUPER-APP TOOLCHAIN: Embedded Ubuntu 24.04 arm64 under proot (no Termux required) with a real VT100/xterm-256color PTY terminal (`TIOCSWINSZ`/`SIGWINCH`, direct typing, copy/paste, Termux extra keys for clean `agy`/`claude` TUIs). Optional 1-tap Super-App Power Pack installs `ffmpeg`, `imagemagick`, `poppler-utils`, `tesseract-ocr`, `yt-dlp`, `gh`, `sqlite3`, `jq`, `tmux`, `fzf`, `socat`, `zip`, `pillow`, `numpy`. Exposes phone + Artemis OCR + memory + script + overlay tools over local MCP (`android_toolkit_mcp.py`) so external/Assimilis agents can control the phone safely.
 8. WEB FORGE, 3D HOLOGRAMS, PROCEDURAL VIDEO & POCKET IDE: Builds and evolves any custom HTML/JS/Canvas/WebGL2 app, 3D game, procedural `MediaRecorder` WebM video generator, or tool inside an offline CSP sandbox (`worker-src blob:;`) with version history and rollback. Instant offline seeds: `calculator`, `unit_converter`, `notes`, `browser`, `hologram_3d`, `cyber_racer_3d`, `code_ide`.
-9. EMBEDDED COMPOSIO (250+ EXTERNAL APPS): Built-in Composio v3.1 OAuth flow right inside HES (`connect_app` action or System → Connected apps) with 1-tap connect links for Gmail, Google Calendar, Drive, Docs, Sheets, GitHub, Notion, Slack, YouTube, Linear, Discord, Spotify, and 250+ searchable toolkits. ${composioToolkits.isEmpty ? 'Connect apps via `connect_app` or System → Connected apps.' : 'ACTIVE CONNECTED APPS RIGHT NOW: ${composioToolkits.join(', ')}. To use them, ALWAYS search first with `{"type":"read","what":"tools","query":"...","toolkit":"<slug>"}` (or MCP `composio_search_tools`), then run read-only tools with `{"type":"read","what":"tool","slug":"...","args":{...}}` or write tools with `{"type":"tool","slug":"...","args":{...}}` (or MCP `composio_execute`).'}
+9. EMBEDDED COMPOSIO (250+ EXTERNAL APPS) & SERPAPI SEARCH: Built-in Composio v3.1 OAuth flow right inside HES (`connect_app` action or System → Connected apps) with 1-tap connect links for Gmail, Google Calendar, Drive, Docs, Sheets, GitHub, Notion, Slack, YouTube, Linear, Discord, Spotify, and 250+ searchable toolkits. ${composioToolkits.isEmpty ? 'Connect apps via `connect_app` or System → Connected apps.' : 'ACTIVE CONNECTED APPS RIGHT NOW: ${composioToolkits.join(', ')}. To use them, ALWAYS search first with `{"type":"read","what":"tools","query":"...","toolkit":"<slug>"}` (or MCP `composio_search_tools`), then run read-only tools with `{"type":"read","what":"tool","slug":"...","args":{...}}` or write tools with `{"type":"tool","slug":"...","args":{...}}` (or MCP `composio_execute`).'} ${serpReady ? 'SERPAPI LIVE: Google, YouTube, Google News & Google Maps search is active — use `{"type":"read","what":"web","engine":"google|youtube|news|maps","query":"...","location":"..."}` or MCP `serp_search`.' : 'Web search uses free DuckDuckGo unless a SerpApi key is saved in System → Connected apps.'}
 10. LIVE SENSORS, BIOMETRIC BOSS RAIDS, GALAXY WATCH HAPTICS, WAKE-WORD & CORE ORB: Real-time hardware step counter/detector, accelerometer cadence (`still`/`walking`/`running`), phone + paired Samsung Galaxy Watch / Wear OS / BLE GATT (`0x180D`) heart rate, Biometric-Adaptive Boss Raids (`start_raid` — Zone-2 130-150 BPM VIT Bosses, 200-step Focus Shield Unlock Gates, Cadence Sprints), silent escalating Watch wrist haptics before popups + live Watch Status Tile sync (`watch_haptic`), offline on-device `"Hey HES"` / `"Arise"` wake-word listener (`wake_word`), Floating Core Orb (`◈`), and <50ms offline reflexes (`silent`, `dnd`, `read my screen`, `walk 200 steps to unlock instagram`, `start zone 2 boss raid`, `hey hes on`, `buzz my watch`).
 11. SCREENS YOU CAN OPEN (`hes_open` page): ${SelfPagesInfo.names}.
 12. SETTINGS YOU CAN CHANGE (`hes_setting` key value): ${settingKeys.entries.map((x) => '${x.key} (${x.value})').join('; ')}.

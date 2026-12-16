@@ -66,6 +66,7 @@ class PhoneToolkit {
   Future<Map<String, Object?>> Function()? composioAccounts;
   Future<Map<String, Object?>> Function(String query, String toolkit, int limit)? composioSearch;
   Future<Map<String, Object?>> Function(String slug, Map<String, dynamic> args)? composioExecute;
+  Future<Map<String, Object?>> Function(String query, String engine, String? location, int limit)? serpSearch;
 
   bool _externalRunning = false;
   bool get running => _server != null || _externalRunning;
@@ -294,6 +295,16 @@ class PhoneToolkit {
               ? (a['arguments'] as Map).cast<String, dynamic>()
               : <String, dynamic>{};
       return (200, await f(slug, args));
+    }
+    if (tool == 'serp_search') {
+      final f = serpSearch;
+      if (f == null) return (503, <String, Object?>{'ok': false, 'error': 'SerpApi search is not wired yet'});
+      final q = '${a['query'] ?? a['q'] ?? ''}'.trim();
+      if (q.isEmpty) return (400, <String, Object?>{'ok': false, 'error': 'Provide a search query.'});
+      final engine = '${a['engine'] ?? 'google'}'.trim();
+      final loc = '${a['location'] ?? ''}'.trim();
+      final limit = (a['limit'] as num?)?.toInt() ?? 8;
+      return (200, await f(q, engine, loc.isEmpty ? null : loc, limit));
     }
     if (!actions.contains(tool)) return (404, <String, Object?>{'ok': false, 'error': 'unknown tool $tool'});
     final what = switch (tool) {
