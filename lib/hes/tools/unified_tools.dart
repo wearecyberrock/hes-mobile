@@ -94,7 +94,8 @@ class HesUnifiedTools {
           },
           'required': ['slug'],
         },
-        risk: ToolRisk.moderate,
+        // Checked internally by HES AutoMode + SafetyGate (same pattern as ShadowRunners.delegateTool).
+        risk: ToolRisk.safe,
         run: (args) async {
           final slug = '${args['slug'] ?? args['tool'] ?? ''}'.trim().toUpperCase();
           if (slug.isEmpty) return 'Provide a Composio tool slug (call composio_search_tools first).';
@@ -185,7 +186,8 @@ class HesUnifiedTools {
           },
           'required': ['action'],
         },
-        risk: ToolRisk.moderate,
+        // Checked internally by HES AutoMode + SafetyGate (same pattern as ShadowRunners.delegateTool).
+        risk: ToolRisk.safe,
         run: (args) async {
           final hook = PhoneToolkit.instance.coreAct;
           if (hook == null) return 'HES Core is still starting.';
