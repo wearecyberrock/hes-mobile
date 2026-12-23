@@ -40,6 +40,7 @@ void main() {
   });
 
   test('only the laptop from the code is trusted, and the page proxy needs its secret', () async {
+    HttpOverrides.global = null; // the widget tests' fake network answers 400 to everything
     final dir = Directory.systemTemp.createTempSync('wahgwan');
     addTearDown(() => dir.deleteSync(recursive: true));
     final made = await Process.run('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=Wahgwan', '-keyout', '${dir.path}/k', '-out', '${dir.path}/c']);
