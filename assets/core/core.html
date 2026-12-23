@@ -34,7 +34,7 @@
     function send(m) { try { HES.postMessage(JSON.stringify(m)); } catch (_) {} }
     var core = null, box = document.getElementById('core');
     function place() { // the core fills the space inside the stat rings
-      var w = window.innerWidth, h = window.innerHeight, d = Math.min(w, h) * 0.44 * 2 * 0.56;
+      var w = window.innerWidth, h = window.innerHeight, d = Math.min(w, h) * 0.41 * 2 * 0.56;
       box.style.width = box.style.height = d / 0.825 + 'px';
       box.style.left = (w - d / 0.825) / 2 + 'px'; box.style.top = (h - d / 0.825) / 2 + 'px';
     }

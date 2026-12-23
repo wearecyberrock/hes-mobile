@@ -51,7 +51,7 @@
 
     // Circuit traces running out from the rings to the edges.
     function buildTraces() {
-      var r = rng(7), R = Math.min(W, H) * 0.46, cx = W / 2, cy = H / 2;
+      var r = rng(7), R = Math.min(W, H) * 0.43, cx = W / 2, cy = H / 2;
       traces = [];
       for (var i = 0; i < 26; i++) {
         var a = r() * TAU, d = R * (1.04 + r() * 0.05);
@@ -92,7 +92,7 @@
 
     function draw() {
       var m = theme.main, soft = theme.soft, deep = theme.deep, amb = theme.accent;
-      var cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.44;
+      var cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.41;
       var st = S.state, think = st === 'thinking', listen = st === 'listening', speak = st === 'speaking';
       var glowBoost = 1 + S.flash * 0.8 + S.beat * 0.4;
 
