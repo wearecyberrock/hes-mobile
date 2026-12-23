@@ -176,6 +176,12 @@ class _WahgwanTabState extends State<WahgwanTab> with WidgetsBindingObserver {
             icon: const Icon(Icons.open_in_full, size: 16),
             label: const Text('OPEN ALL OF WAHGWAN'),
           ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => Get.to(() => const WahgwanPage(title: 'Learn', page: 'learn/')),
+            icon: const Icon(Icons.school_outlined, size: 18),
+            label: const Text('LEARN: BOOKS, QUESTIONS, PAST PAPERS'),
+          ),
           if (cards.isNotEmpty) SysHeader('Waiting for your yes (${cards.length})', color: Hes.gold),
           for (final a in cards)
             _Card(key: ValueKey(a['id']), a: a, space: spaces.length > 1 ? '${names[a['space']] ?? ''}' : '', busy: _busy || link.away.value, onAnswer: (yes, words) => _answer(a, yes, words)),
@@ -457,9 +463,10 @@ class _ChatPageState extends State<ChatPage> {
       );
 }
 
-/// Every part of Wahgwan, as on the laptop: posts, clients, invoices, plan, books, finding clients.
+/// A whole page of the laptop's HES: all of Wahgwan, or Learn.
 class WahgwanPage extends StatefulWidget {
-  const WahgwanPage({super.key});
+  final String title, page;
+  const WahgwanPage({super.key, this.title = 'Wahgwan', this.page = 'wg/'});
   @override
   State<WahgwanPage> createState() => _WahgwanPageState();
 }
@@ -486,7 +493,7 @@ class _WahgwanPageState extends State<WahgwanPage> {
         if (u != null && const {'https', 'http', 'mailto', 'tel'}.contains(u.scheme)) unawaited(launchUrl(u, mode: LaunchMode.externalApplication));
         return NavigationDecision.prevent;
       }))
-      ..loadRequest(Uri.parse(pages.start));
+      ..loadRequest(Uri.parse(pages.at(widget.page)));
     final p = c.platform;
     if (p is AndroidWebViewController) {
       await p.setOnShowFileSelector((_) async {
@@ -512,7 +519,7 @@ class _WahgwanPageState extends State<WahgwanPage> {
 
   @override
   Widget build(BuildContext context) => HesPage(
-        title: 'Wahgwan',
+        title: widget.title,
         actions: [IconButton(tooltip: 'Reload', onPressed: () => _web?.reload(), icon: const Icon(Icons.refresh, size: 20))],
         body: _web == null ? const Center(child: CircularProgressIndicator()) : WebViewWidget(controller: _web!),
       );

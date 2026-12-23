@@ -244,7 +244,8 @@ class LaptopPages {
   }
 
   String get origin => 'http://127.0.0.1:${_server.port}';
-  String get start => '$origin/$_secret/wg/';
+  String get start => at('wg/');
+  String at(String page) => '$origin/$_secret/$page';
   Future<void> close() => _server.close(force: true);
 
   Future<void> _pass(HttpRequest q) async {
