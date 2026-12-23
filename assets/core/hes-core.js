@@ -201,8 +201,10 @@
     return splitArcs((stores || []).map((s) => ({ id: s.store || s.id || '', label: s.label || s.store || '', count: Number(s.count) || 0 })),
       -Math.PI / 2, 1.5 * Math.PI, 0.04, 0.05);
   }
-  // Where the core sits in a w×h stage: the outer shell about 80% of the height, as wide as a phone allows.
-  function frame(w, h) { return { cx: w / 2, cy: h * 0.46, R: Math.min(w * 0.42, h * 0.375) }; }
+  // Where the core sits in a w×h stage: true visual centre (50%, 50%), outer shell ~75-80% of height.
+  function frame(w, h) { return { cx: w / 2, cy: h * 0.50, R: Math.min(w * 0.42, h * 0.375) }; }
+  const DOCK_ZOOM = 0.28;
+  const DOCK_ZOOM_MIN = 0.20;
   function clampZoom(z) { return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)); }
   function ease(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
 
@@ -211,9 +213,9 @@
     violet: ['--as-core-violet', '--as-core-magenta', '--as-core-hot', ['#9051e1', '#e61478', '#fff3fb']],
     amber: ['--as-core-amber', '--as-core-amber-glow', '--as-core-amber-hot', ['#e8892a', '#ffb347', '#fff4e0']],
     cyan: ['--as-core-cyan', '--as-core-cyan-glow', '--as-core-cyan-hot', ['#1aa7c9', '#5ee7ff', '#effcff']],
-    // Graphite: grey lines, one restrained blue for what is live (brand/assimilis-graphite.css).
+    // Graphite: neutral graphite lines, one restrained purple accent for what is live (brand/assimilis-graphite.css).
     // It is also flat (the fifth entry): no additive light, no bloom and no white-hot centre, so nothing glows.
-    graphite: ['--as-core-graphite', '--as-core-graphite-glow', '--as-core-graphite-hot', ['#8d9199', '#7aa7ee', '#f6f6f7'], true]
+    graphite: ['--as-core-graphite', '--as-core-graphite-glow', '--as-core-graphite-hot', ['#8d9199', '#a78bfa', '#f6f6f7'], true]
   };
   function hexRgb(hex) {
     const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
@@ -287,6 +289,7 @@
       graph: { nodes: [], points: [], stores: [], orbits: [], spokes: [], links: [], subs: {} }, byId: new Map(),
       orbitBy: new Map(RINGS.map((g) => [g.id, g])), storePts: new Map(), counts: {}, arcs: [], subArcs: [], storeArcs: [],
       cam: { yaw: 0.35, pitch: -0.28, zoom: 1, panX: 0, panY: 0 }, fly: null,
+      fused: !!opts.fused, dock: { mode: 'center', nx: 0.5, ny: 0.5 }, lastOrbKey: '',
       state: 'idle', level: 0, beats: [], ripples: [], reading: [], lit: null, beams: [], pulses: [], hover: null,
       anchors: [], theme: themeColors(opts.theme || 'violet', readVar), t0: now(), lastFrame: 0, raf: 0, timer: 0,
       running: false, hidden: false, w: 0, h: 0, dpr: 1, floor: null, floorKey: '', sprites: new Map(), bloom: null,
@@ -325,6 +328,55 @@
         S.floor = null;
       }
       return w > 0 && h > 0;
+    }
+    function isDocked() {
+      return S.dock.mode !== 'center' || S.cam.zoom < 0.55;
+    }
+    function dockTarget(dockSpec, w, h) {
+      const f = frame(w || S.w || 1280, h || S.h || 720);
+      const spec = dockSpec || S.dock || { mode: 'center' };
+      const mode = typeof spec === 'string' ? spec : (spec.mode || 'center');
+      if (mode === 'center') {
+        return { mode: 'center', nx: 0.5, ny: 0.5, panX: 0, panY: 0, zoom: 1 };
+      }
+      const zoom = Math.max(DOCK_ZOOM_MIN, Math.min(0.45, Number(spec.zoom) || DOCK_ZOOM));
+      const padX = Math.max(68, Math.min(96, f.R * zoom * 0.92 + 34));
+      const padTop = Math.max(108, padX + 52);
+      const padBot = Math.max(76, padX + 14);
+      const W = w || S.w || 1280, H = h || S.h || 720;
+      let tx = f.cx, ty = f.cy;
+      if (mode === 'br') { tx = W - padX; ty = H - padBot; }
+      else if (mode === 'tr') { tx = W - padX; ty = padTop; }
+      else if (mode === 'bl') { tx = padX; ty = H - padBot; }
+      else if (mode === 'tl') { tx = padX; ty = padTop; }
+      else {
+        const nx = Math.max(0.05, Math.min(0.95, Number(spec.nx) || 0.88));
+        const ny = Math.max(0.11, Math.min(0.92, Number(spec.ny) || 0.84));
+        tx = Math.max(padX, Math.min(W - padX, nx * W));
+        ty = Math.max(padTop, Math.min(H - padBot, ny * H));
+      }
+      return {
+        mode: ['br', 'tr', 'bl', 'tl'].includes(mode) ? mode : 'custom',
+        nx: W > 0 ? tx / W : 0.88,
+        ny: H > 0 ? ty / H : 0.84,
+        panX: tx - f.cx,
+        panY: ty - f.cy,
+        zoom
+      };
+    }
+    function getOrbBounds() {
+      const v = view();
+      const docked = isDocked();
+      const r = docked ? Math.max(42, Math.min(82, v.R * 0.62)) : Math.max(54, v.R * 0.34);
+      return { cx: v.cx, cy: v.cy, r, zoom: S.cam.zoom, docked, mode: S.dock.mode, fused: S.fused };
+    }
+    function notifyOrbBounds(force) {
+      if (!opts.onOrbBounds) return;
+      const b = getOrbBounds();
+      const key = `${Math.round(b.cx)},${Math.round(b.cy)},${Math.round(b.r)},${b.docked ? 1 : 0},${b.mode}`;
+      if (!force && key === S.lastOrbKey) return;
+      S.lastOrbKey = key;
+      try { opts.onOrbBounds(b); } catch (_) {}
     }
     function view() {
       const f = frame(S.w, S.h);
@@ -437,31 +489,78 @@
       const t = still ? 0 : tw;                                   // the clock for motion: stopped with reduced motion
       const v = view(), C = S.theme;
       const k = ringScale();
+      const docked = isDocked();
       S.trig = trig();
       ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
-      ctx.fillStyle = rgba(C.bg, 1);
-      ctx.fillRect(0, 0, S.w, S.h);
-      ctx.drawImage(floor(), 0, 0, S.w, S.h);
-      traces(ctx, v, C);
+      if (S.fused) {
+        ctx.clearRect(0, 0, S.w, S.h);
+        if (!docked) {
+          // Centered fused Core: translucent radial stage so Canvas breathes subtly behind the 3D Core.
+          const rad = ctx.createRadialGradient(v.cx, v.cy, v.R * 0.15, v.cx, v.cy, Math.max(S.w, S.h) * 0.72);
+          rad.addColorStop(0, rgba(C.bg, 0.90));
+          rad.addColorStop(0.65, rgba(C.bg, 0.78));
+          rad.addColorStop(1, rgba(C.bg, 0.56));
+          ctx.fillStyle = rad;
+          ctx.fillRect(0, 0, S.w, S.h);
+          ctx.drawImage(floor(), 0, 0, S.w, S.h);
+          traces(ctx, v, C);
+        } else {
+          // Corner-docked mobile orb: subtle floating dark glass plate directly behind the orb only.
+          const plateR = Math.max(44, v.R * 0.62);
+          const pg = ctx.createRadialGradient(v.cx, v.cy, plateR * 0.25, v.cx, v.cy, plateR);
+          pg.addColorStop(0, rgba(C.bg, 0.88));
+          pg.addColorStop(0.74, rgba(C.bg, 0.66));
+          pg.addColorStop(1, rgba(C.bg, 0));
+          ctx.fillStyle = pg;
+          ctx.beginPath();
+          ctx.arc(v.cx, v.cy, plateR, 0, TAU);
+          ctx.fill();
+          ctx.strokeStyle = rgba(C.line, 0.32);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(v.cx, v.cy, plateR * 0.84, 0, TAU);
+          ctx.stroke();
+        }
+      } else {
+        ctx.fillStyle = rgba(C.bg, 1);
+        ctx.fillRect(0, 0, S.w, S.h);
+        ctx.drawImage(floor(), 0, 0, S.w, S.h);
+        traces(ctx, v, C);
+      }
 
-      const bl = C.flat ? null : bloomBegin();
+      const bl = (C.flat || (S.fused && docked)) ? null : bloomBegin();
       ctx.globalCompositeOperation = C.flat ? 'source-over' : 'lighter';
       const spin = t * 0.01;
-      shells(ctx, bl, v, C, spin);
-      const P = memories(ctx, bl, v, C, t, k);
       const N = S.graph.nodes;
       const where = new Map();
-      const tmp = S.tmp;
-      for (const n of N) {
-        const q = nodePos(n, t, k);
-        proj(q[0], q[1], q[2], v, S.trig, tmp, 0);
-        where.set(n.id, [tmp[0], tmp[1], tmp[2], tmp[3]]);
+      let P = S.proj;
+      if (S.fused && docked) {
+        // Lightweight corner mode: skip 4,000 memory spokes & outer labels; keep inner aura, ripples, voice bars, and 3D swarm.
+        ctx.lineWidth = Math.max(1.4, v.R * 0.016);
+        ctx.setLineDash([3, 3]);
+        S.storeArcs.forEach((a, i) => {
+          ctx.strokeStyle = rgba(C.mem[i % 3], 0.58);
+          ctx.beginPath();
+          ctx.arc(v.cx, v.cy, v.R * 0.42, a.from - spin * 1.1, a.to - spin * 1.1);
+          ctx.stroke();
+        });
+        ctx.setLineDash([]);
+        S.where = where;
+      } else {
+        shells(ctx, bl, v, C, spin);
+        P = memories(ctx, bl, v, C, t, k);
+        const tmp = S.tmp;
+        for (const n of N) {
+          const q = nodePos(n, t, k);
+          proj(q[0], q[1], q[2], v, S.trig, tmp, 0);
+          where.set(n.id, [tmp[0], tmp[1], tmp[2], tmp[3]]);
+        }
+        S.where = where;
+        orbits(ctx, bl, v, C, k);
+        links(ctx, bl, v, C, where);
       }
-      S.where = where;
-      orbits(ctx, bl, v, C, k);
-      links(ctx, bl, v, C, where);
 
       // Listening: ripples moving in toward the centre.
       if (S.state === 'listening') {
@@ -508,21 +607,24 @@
       // Each node: a point of light, bigger and brighter on the near side; lit ones in the eye's magenta.
       const lit = S.lit && S.lit.until > wall ? S.lit.ids : null;
       if (S.lit && S.lit.until <= wall) S.lit = null;
-      for (const n of N) {
-        const p = where.get(n.id), g = RING_BY.get(n.ring);
-        const near = Math.max(0, Math.min(1, 0.55 - p[3] * 0.7));
-        let col = C.rings[g.i], sz = (6 + 8 * near) * p[2];
-        if (n.state === 'down') col = C.danger;
-        else if (n.state === 'warning') col = C.warn;
-        if (n.state === 'active' || n.busy) sz *= 1.35;
-        if (n.done) sz *= 0.6;
-        const isLit = lit && lit.has(n.id);
-        if (isLit) { col = C.magenta; sz = Math.max(sz, 14) * (1 + 0.12 * Math.sin(t * 4)); }
-        if (n.id === S.hover || (S.fly && S.fly.id === n.id)) sz *= 1.6;
-        const a = isLit ? 1 : 0.5 + 0.5 * near;
-        ctx.globalAlpha = a;
-        ctx.drawImage(sprite(col, isLit || near > 0.7), p[0] - sz / 2, p[1] - sz / 2, sz, sz);
-        if (bl) { bl.globalAlpha = a * 0.8; bl.drawImage(sprite(col), p[0] - sz * 1.5, p[1] - sz * 1.5, sz * 3, sz * 3); }
+      if (!(S.fused && docked)) {
+        for (const n of N) {
+          const p = where.get(n.id), g = RING_BY.get(n.ring);
+          if (!p || !g) continue;
+          const near = Math.max(0, Math.min(1, 0.55 - p[3] * 0.7));
+          let col = C.rings[g.i], sz = (6 + 8 * near) * p[2];
+          if (n.state === 'down') col = C.danger;
+          else if (n.state === 'warning') col = C.warn;
+          if (n.state === 'active' || n.busy) sz *= 1.35;
+          if (n.done) sz *= 0.6;
+          const isLit = lit && lit.has(n.id);
+          if (isLit) { col = C.magenta; sz = Math.max(sz, 14) * (1 + 0.12 * Math.sin(t * 4)); }
+          if (n.id === S.hover || (S.fly && S.fly.id === n.id)) sz *= 1.6;
+          const a = isLit ? 1 : 0.5 + 0.5 * near;
+          ctx.globalAlpha = a;
+          ctx.drawImage(sprite(col, isLit || near > 0.7), p[0] - sz / 2, p[1] - sz / 2, sz, sz);
+          if (bl) { bl.globalAlpha = a * 0.8; bl.drawImage(sprite(col), p[0] - sz * 1.5, p[1] - sz * 1.5, sz * 3, sz * 3); }
+        }
       }
       ctx.globalAlpha = 1;
       if (bl) bl.globalAlpha = 1;
@@ -539,10 +641,11 @@
 
       centre(ctx, bl, v, C, t, still);
       if (!C.flat) bloomEnd(ctx);
-      words(ctx, v, C, spin, where, N);
+      if (!(S.fused && docked)) words(ctx, v, C, spin, where, N);
 
       // The eye sits on the centre.
       placeEye(v);
+      notifyOrbBounds(false);
       const ms = now() - t0;
       const st = S.stats;
       st.frames += 1; st.total += ms; st.last = ms; st.max = Math.max(st.max, ms);
@@ -955,8 +1058,11 @@
       return S.state !== 'idle' || S.level > 0.01 || S.fly || S.drag || S.beams.length || S.pulses.length || S.beats.length ||
         (S.lit && S.lit.until > wall) || !!(swarm && swarm.isActive());
     }
-    // Idle frames come at most ten a second, and further apart when a frame costs more (at most ~8% of one core).
-    function idleMs() { return Math.min(400, Math.max(IDLE_MS, Math.round(S.stats.recent * 12))); }
+    // Idle frames come at most ten a second (slower when docked in corner so Canvas stays 60fps snappy).
+    function idleMs() {
+      const base = Math.min(400, Math.max(IDLE_MS, Math.round(S.stats.recent * 12)));
+      return (S.fused && isDocked()) ? Math.max(160, base) : base;
+    }
     function step() {
       S.raf = 0; S.timer = 0;
       if (!S.running || S.hidden) return;
@@ -989,7 +1095,20 @@
     const onVis = () => { S.hidden = !!doc.hidden; if (S.hidden) stop(); else kick(); };
     doc.addEventListener('visibilitychange', onVis);
     let ro = null;
-    if (win.ResizeObserver) { ro = new win.ResizeObserver(() => { S.floor = null; kick(); }); ro.observe(host); }
+    if (win.ResizeObserver) {
+      ro = new win.ResizeObserver(() => {
+        S.floor = null;
+        if (size() && S.dock.mode !== 'center' && !S.fly) {
+          const t = dockTarget(S.dock, S.w, S.h);
+          S.cam.panX = t.panX;
+          S.cam.panY = t.panY;
+          S.cam.zoom = t.zoom;
+        }
+        kick();
+        notifyOrbBounds(true);
+      });
+      ro.observe(host);
+    }
 
     function emitView() { if (opts.onView) { try { opts.onView({ zoom: S.cam.zoom }); } catch (_) {} } }
     function flyTo(id, zoom, then) {
@@ -1103,10 +1222,11 @@
       opts.onContext(id ? S.byId.get(id) || null : null, e.clientX, e.clientY);
     });
     function zoomTo(z) {
+      if (S.dock.mode !== 'center') return;
       const next = clampZoom(z);
       if (next === S.cam.zoom) return;
       S.cam.zoom = next;
-      if (next === ZOOM_MIN) { S.cam.panX *= 0.5; S.cam.panY *= 0.5; }
+      if (next <= ZOOM_MIN + 0.02) { S.cam.panX = 0; S.cam.panY = 0; }
       emitView();
       kick();
     }
@@ -1123,13 +1243,68 @@
       else if (e.key === '-') { e.preventDefault(); zoomTo(S.cam.zoom / 1.15); }
       else if (e.key === '0') { e.preventDefault(); reset(); }
     });
-    function reset() {
-      S.fly = null;
-      const from = Object.assign({}, S.cam), to = { yaw: 0.35, pitch: -0.28, zoom: 1, panX: 0, panY: 0 };
+    function recenter(ms) {
+      if (S.dock.mode !== 'center') return;
+      if (Math.abs(S.cam.panX) < 1 && Math.abs(S.cam.panY) < 1 && Math.abs(S.cam.zoom - 1) < 0.02) {
+        S.cam.panX = 0; S.cam.panY = 0;
+        return;
+      }
+      const from = Object.assign({}, S.cam);
+      const to = { yaw: S.cam.yaw, pitch: S.cam.pitch, zoom: 1, panX: 0, panY: 0 };
       if (reduced()) { Object.assign(S.cam, to); emitView(); draw(); return; }
+      S.fly = { id: '', from, to, at: Date.now(), ms: ms || 420 };
+      kick();
+    }
+    function setDock(modeOrPos, dockOpts) {
+      dockOpts = dockOpts || {};
+      size();
+      const spec = typeof modeOrPos === 'string'
+        ? { mode: modeOrPos, zoom: dockOpts.zoom }
+        : Object.assign({ mode: 'custom' }, modeOrPos || {});
+      const t = dockTarget(spec, S.w, S.h);
+      S.dock = { mode: t.mode, nx: t.nx, ny: t.ny, zoom: t.zoom };
+      const from = Object.assign({}, S.cam);
+      const to = {
+        yaw: t.mode === 'center' ? 0.35 : S.cam.yaw,
+        pitch: t.mode === 'center' ? -0.28 : S.cam.pitch,
+        zoom: t.zoom,
+        panX: t.panX,
+        panY: t.panY
+      };
       while (to.yaw - from.yaw > Math.PI) to.yaw -= TAU;
       while (from.yaw - to.yaw > Math.PI) to.yaw += TAU;
-      S.fly = { id: '', from, to, at: Date.now(), ms: 700 };
+      if (dockOpts.instant || reduced()) {
+        S.fly = null;
+        Object.assign(S.cam, to);
+        emitView();
+        if (S.running) draw();
+        notifyOrbBounds(true);
+        if (opts.onDockChange) { try { opts.onDockChange(getOrbBounds()); } catch (_) {} }
+        return getOrbBounds();
+      }
+      S.fly = {
+        id: '__dock__',
+        from,
+        to,
+        at: Date.now(),
+        ms: Number(dockOpts.ms) || 460,
+        then: () => {
+          notifyOrbBounds(true);
+          if (opts.onDockChange) { try { opts.onDockChange(getOrbBounds()); } catch (_) {} }
+        }
+      };
+      kick();
+      if (opts.onDockChange) { try { opts.onDockChange(getOrbBounds()); } catch (_) {} }
+      return getOrbBounds();
+    }
+    function reset() {
+      S.fly = null;
+      S.dock = { mode: 'center', nx: 0.5, ny: 0.5 };
+      const from = Object.assign({}, S.cam), to = { yaw: 0.35, pitch: -0.28, zoom: 1, panX: 0, panY: 0 };
+      if (reduced()) { Object.assign(S.cam, to); emitView(); draw(); notifyOrbBounds(true); return; }
+      while (to.yaw - from.yaw > Math.PI) to.yaw -= TAU;
+      while (from.yaw - to.yaw > Math.PI) to.yaw += TAU;
+      S.fly = { id: '', from, to, at: Date.now(), ms: 700, then: () => notifyOrbBounds(true) };
       kick();
     }
 
@@ -1192,6 +1367,13 @@
       },
       reaction() { return swarm ? swarm.mode() : ''; },
       reset,
+      recenter,
+      setFused(on) { S.fused = !!on; S.floor = null; kick(); notifyOrbBounds(true); return S.fused; },
+      isFused() { return S.fused; },
+      setDock,
+      getDock() { return Object.assign({}, S.dock); },
+      isDocked,
+      getOrbBounds,
       zoom() { return S.cam.zoom; },
       setZoom(z) { zoomTo(z); },
       node(id) { return S.byId.get(id) || null; },

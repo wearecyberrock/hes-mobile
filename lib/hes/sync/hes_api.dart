@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import '../native/hes_native.dart';
 import '../signals/phone_signals.dart';
+import '../wahgwan/laptop_link.dart';
 
 /// The pairing bundle Assimilis shows once under HES → Connect → Pair a device.
 class HesPairing {
@@ -87,6 +88,9 @@ class HesApi {
   }
 
   Future<bool> get paired async => (await pairing) != null;
+
+  /// True when some HES lends its models to this phone: a paired one, or the laptop linked in the Wahgwan tab.
+  Future<bool> get lends async => await paired || await LaptopLink.instance.paired;
 
   /// Saves the bundle after checking it works. Returns a line for the user.
   Future<String> pair(String bundle) async {
@@ -190,8 +194,8 @@ class HesApi {
   /// The models your paired Assimilis lends to this phone ("assimilis" is its default model).
   Future<List<String>> linkModels() async {
     final p = await pairing;
-    if (p == null) throw const HesApiError('Not paired with Assimilis.');
-    final r = await _request(p, 'GET', '$linkPath/models', null);
+    if (p == null && !await LaptopLink.instance.paired) throw const HesApiError('Not paired with Assimilis.');
+    final r = p == null ? await LaptopLink.instance.ask('GET', '$linkPath/models') : await _request(p, 'GET', '$linkPath/models', null);
     return [for (final m in ((r['data'] as List?) ?? const []).whereType<Map>()) '${m['id']}'];
   }
 
@@ -199,9 +203,11 @@ class HesApi {
   /// The phone's history and HES brief go with it, so the answer is the same as asking it on that machine.
   Future<String> linkChat(List<Map<String, dynamic>> messages, {String model = 'assimilis', Duration timeout = const Duration(seconds: 120)}) async {
     final p = await pairing;
-    if (p == null) throw const HesApiError('Not paired with Assimilis.');
-    final r = await _request(p, 'POST', '$linkPath/chat/completions', {'model': model, 'messages': messages, 'temperature': 0.4},
-        timeout: timeout);
+    if (p == null && !await LaptopLink.instance.paired) throw const HesApiError('Not paired with Assimilis.');
+    final turn = {'model': model, 'messages': messages, 'temperature': 0.4};
+    final r = p == null
+        ? await LaptopLink.instance.ask('POST', '$linkPath/chat/completions', turn, timeout)
+        : await _request(p, 'POST', '$linkPath/chat/completions', turn, timeout: timeout);
     final choices = (r['choices'] as List?) ?? const [];
     final first = choices.isEmpty ? null : choices.first;
     final message = first is Map ? first['message'] : null;

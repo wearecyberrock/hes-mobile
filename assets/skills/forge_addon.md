@@ -52,7 +52,7 @@ What it can do (each checked by HES):
   hesNotify("title", "body")       show a [SYSTEM] notice (5 a day)
   hesAsk("question", function(answer){…})   ask the AI, the answer is plain text (60 a day)
   hesSensors(function(s){…})       the phone's sensors now (steps, motion, compass, light, battery…)
-A screen-only tool can have no fields at all. Dark background (#0b0d12), text #e6edf3, accent #38bdf8, monospace labels.
+A screen-only tool can have no fields at all. Dark background (#0b0d12), text #e6edf3, accent #a06bf2, monospace labels.
 
 EXAMPLE: "I need to watch how much sugar I eat, I just had a coke"
 {"reply":"Sugar Tracker online. That coke was 35 g: already over today's 25 g ideal.","actions":[

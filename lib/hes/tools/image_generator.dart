@@ -135,7 +135,7 @@ class ImageGenerator {
         ? img.ColorRgba8(248, 113, 113, 255)
         : isGold
             ? img.ColorRgba8(251, 191, 36, 255)
-            : img.ColorRgba8(56, 189, 248, 255);
+            : img.ColorRgba8(160,107,242, 255);
     final accentDim = isRed
         ? img.ColorRgba8(120, 30, 40, 255)
         : isGold

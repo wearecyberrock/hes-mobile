@@ -29,6 +29,7 @@
     host.appendChild(canvas);
     var ctx = canvas.getContext('2d');
     var theme = THEMES[opts.theme] || THEMES.cyan;
+    var around = !!opts.around; // the HES core of the desktop sits in the middle; this draws the stats around it
     var W = 0, H = 0, DPR = 1, traces = [];
     var running = false, raf = 0, last = performance.now() / 1000, t = 0;
     var S = {
@@ -98,6 +99,8 @@
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 
       // Backdrop: deep radial glow, faint grid, circuit traces.
+      if (around) ctx.clearRect(0, 0, W, H);
+      else {
       var g = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, Math.max(W, H) * 0.75);
       g.addColorStop(0, theme.bg0); g.addColorStop(1, theme.bg1);
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
@@ -119,6 +122,8 @@
         ctx.beginPath(); ctx.arc(a0[0] + (a1[0] - a0[0]) * f, a0[1] + (a1[1] - a0[1]) * f, 1.8, 0, TAU);
         ctx.fillStyle = c(soft, 0.8); ctx.fill();
       });
+
+      }
 
       // Ambient halo behind the rings.
       var halo = ctx.createRadialGradient(cx, cy, R * 0.3, cx, cy, R * 1.15);
@@ -176,12 +181,13 @@
 
       // 5. Dotted ring (spins hard while thinking).
       var rot5 = t * 0.15 + S.dots, rd = R * 0.6;
-      for (var d = 0; d < 96; d++) {
+      for (var d = 0; d < 96 && !around; d++) {
         var ad = rot5 + d * TAU / 96;
         ctx.beginPath(); ctx.arc(cx + Math.cos(ad) * rd, cy + Math.sin(ad) * rd, d % 8 === 0 ? 1.8 : 1, 0, TAU);
         ctx.fillStyle = c(soft, d % 8 === 0 ? 0.8 : 0.35); ctx.fill();
       }
 
+      if (!around) {
       // 6. Scanner ring: translucent track with sweeping arcs.
       var rs = R * 0.535;
       ring(cx, cy, rs, R * 0.04, c(m, 0.07));
@@ -202,6 +208,8 @@
       }
       ctx.lineWidth = speak ? 2 : 1; ctx.strokeStyle = c(soft, speak ? 0.85 : 0.45); ctx.stroke();
 
+      }
+
       // Expanding waves from reactions and listening.
       S.waves = S.waves.filter(function (w) { return t - w.at < 1.6; });
       if (listen && (!S.waves.length || t - S.waves[S.waves.length - 1].at > 0.7)) S.waves.push({ at: t, col: soft });
@@ -214,6 +222,11 @@
 
       // 8. Centre: dark lens, name plate.
       var rc = R * 0.4;
+      var label = { idle: 'ONLINE', listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING' }[st] || 'ONLINE';
+      var blink = think ? 0.5 + 0.5 * Math.sin(t * 8) : 1;
+      if (around) {
+        text('LV ' + S.level + ' · RANK ' + S.rank, cx, cy + R * 1.13, R * 0.055, c(soft, 0.95), '700 # JetBrainsMono, monospace', 2);
+      } else {
       var lens = ctx.createRadialGradient(cx, cy - rc * 0.2, rc * 0.1, cx, cy, rc);
       lens.addColorStop(0, c(deep, 0.95)); lens.addColorStop(1, 'rgba(2,8,16,0.96)');
       ctx.fillStyle = lens; ctx.beginPath(); ctx.arc(cx, cy, rc, 0, TAU); ctx.fill();
@@ -225,9 +238,9 @@
       ctx.restore();
       text('ASSIMILIS', cx, cy + rc * 0.32, R * 0.052, c(m, 0.95), '700 # Orbitron, sans-serif', R * 0.016);
       text('LV ' + S.level + ' · RANK ' + S.rank, cx, cy - rc * 0.42, R * 0.04, c(soft, 0.75), '600 # JetBrainsMono, monospace', 1.5);
-      var label = { idle: 'ONLINE', listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING' }[st] || 'ONLINE';
-      var blink = think ? 0.5 + 0.5 * Math.sin(t * 8) : 1;
       text('● ' + label, cx, cy + rc * 0.58, R * 0.036, c(st === 'idle' ? '61,220,151' : amb, 0.9 * blink), '600 # JetBrainsMono, monospace', 1.5);
+
+      }
 
       // 9. Corner brackets and side readouts.
       var br = R * 1.13, bl = R * 0.12;

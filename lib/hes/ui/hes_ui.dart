@@ -9,15 +9,16 @@ import '../engine/models.dart';
 export '../../hub/brand.dart';
 export '../../hub/hud.dart';
 
-/// The HES [ SYSTEM ] look: the Assimilis graphite panels with the manhwa system-window blue.
+/// The HES [ SYSTEM ] look: the Assimilis graphite panels with the violet of HES on the desktop.
 class Hes {
-  static const sys = Color(0xFF38BDF8); // system-window blue
-  static const sysSoft = Color(0xFF7DD3FC);
+  static const sys = Color(0xFFA06BF2); // HES violet, as on the desktop
+  static const sysSoft = Color(0xFFCDB2FB);
   static const gold = Color(0xFFFFB300);
   static const red = Color(0xFFEF4444);
   static const green = Color(0xFF34D399);
   static const purple = AssimilisBrand.violet;
-  static const bg = Color(0xFF07090F);
+  static const bg = Color(0xFF0E0A18);
+  static const blue = Color(0xFF38BDF8);
 
   static Color statColor(StatId s) => switch (s) {
         StatId.VIT => const Color(0xFF34D399),
@@ -33,7 +34,7 @@ class Hes {
         QuestKind.urgent => red,
         QuestKind.boss => const Color(0xFFFF7043),
         QuestKind.recovery => red,
-        QuestKind.dungeon => purple,
+        QuestKind.dungeon => blue,
         QuestKind.side => green,
         QuestKind.hidden => gold,
       };
@@ -134,7 +135,7 @@ class SysGrid extends CustomPainter {
   const SysGrid();
   @override
   void paint(Canvas c, Size s) {
-    // Subtle top-center cyan holographic aura + lower-right violet nebula
+    // Subtle top-center holographic aura + lower-right violet nebula
     final aura1 = Paint()
       ..shader = RadialGradient(
         center: const Alignment(0.0, -0.85),
@@ -171,7 +172,7 @@ class SysGrid extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-/// A [ SYSTEM ] window: blue-bracketed panel.
+/// A [ SYSTEM ] window: violet-bracketed panel.
 class SysPanel extends StatelessWidget {
   final Widget child;
   final String? title;

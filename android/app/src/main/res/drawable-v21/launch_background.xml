@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Assimilis splash: navy #121216 with the seven-armed tentacle icon -->
+<!-- Assimilis splash: navy #1E1D24 with the seven-armed tentacle icon -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item><color android:color="#121216" /></item>
+    <item><color android:color="#1E1D24" /></item>
     <item>
         <bitmap android:gravity="center" android:src="@drawable/splash_icon" />
     </item>

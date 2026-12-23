@@ -52,7 +52,7 @@ class BrainAction {
     'track', // {addon, values:{field: value}, note?}  logs into an installed addon
     'block_site', // {site}
     'unblock_site', // {site}
-    'read', // {addon, days} or {what: events|meals|quests|facts|sensors|notifications|security|location, days}: the brain asks to see data (handled in HesBrain.think)
+    'read', // {addon, days} or {what: events|meals|quests|facts|sensors|notifications|security|location|wahgwan, days}: the brain asks to see data (handled in HesBrain.think)
     'send_message', // {app: whatsapp|sms|telegram|<app>, to: name or number, text, send?: true}
     'social', // {app: youtube|instagram|tiktok|facebook|x|<app>, do: like|comment|subscribe|follow|share|search|open, target?, text?}
     'build', // {name, brief, fields?, fullscreen?, perms?, seed?}  the addon builder writes a whole app or game (its own HTML/JS)

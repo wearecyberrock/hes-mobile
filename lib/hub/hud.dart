@@ -47,8 +47,8 @@ class HudPanel extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              Color.alphaBlend(accent.withValues(alpha: 0.08), const Color(0xFF0E1526)),
-              const Color(0xFF080C17),
+              Color.alphaBlend(accent.withValues(alpha: 0.08), const Color(0xFF1B1230)),
+              const Color(0xFF100A1E),
             ],
           ),
           border: Border.all(color: accent.withValues(alpha: 0.24), width: 0.9),
@@ -269,7 +269,7 @@ class _OctagonEmblem extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [color.withValues(alpha: 0.22), const Color(0xFF0A1120)],
+          colors: [color.withValues(alpha: 0.22), const Color(0xFF150E26)],
         ).createShader(Offset.zero & s),
     );
     c.drawPath(outer, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 1.6);
@@ -291,7 +291,7 @@ class HudBar extends StatelessWidget {
         height: height,
         clipBehavior: Clip.hardEdge,
         decoration: BoxDecoration(
-          color: const Color(0xFF101829),
+          color: const Color(0xFF1E1531),
           border: Border.all(color: color.withValues(alpha: 0.22), width: 0.6),
           borderRadius: BorderRadius.circular(2),
         ),

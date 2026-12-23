@@ -13,21 +13,21 @@ class AssimilisBrand {
   static const green = Color(0xFF3D8C6E);
   static const mint = Color(0xFF7FD8B5);
 
-  // Graphite surfaces
-  static const graphite = Color(0xFF121216); // page background
-  static const panel = Color(0xFF1A1A20);
-  static const raised = Color(0xFF23232B);
-  static const line = Color(0xFF34343F);
-  static const text = Color(0xFFEDEDF2);
-  static const muted = Color(0xFF9A9AAA);
-  static const faint = Color(0xFF5E5E6C);
+  // Violet surfaces (HES desktop, brand/hes-violet.css)
+  static const graphite = Color(0xFF0E0A18); // page background
+  static const panel = Color(0xFF171026);
+  static const raised = Color(0xFF1E1531);
+  static const line = Color(0xFF413062);
+  static const text = Color(0xFFEFEAF8);
+  static const muted = Color(0xFFABA0C2);
+  static const faint = Color(0xFF7C7094);
 
-  // Kept for older screens (now graphite-based).
+  // Kept for older screens (now violet-based).
   static const navy = graphite;
-  static const navyDeep = Color(0xFF0D0D10);
+  static const navyDeep = Color(0xFF0A0712);
   static const navyRaised = raised;
 
-  static const icon = 'assets/brand/assimilis-core-512.png';
+  static const icon = 'assets/brand/hes-icon-512.png';
 
   static TextStyle display(double size, {Color color = text, FontWeight w = FontWeight.w700}) =>
       TextStyle(fontFamily: 'Orbitron', fontSize: size, color: color, fontWeight: w, letterSpacing: 1.5);

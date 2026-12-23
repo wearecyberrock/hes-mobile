@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Notes</title>
 <style>
-:root{--bg:#0b0d12;--panel:#111827;--line:#1f2937;--text:#e6edf3;--dim:#8b98a9;--acc:#38bdf8;--gold:#fbbf24;--red:#f87171}
+:root{--bg:#0b0d12;--panel:#111827;--line:#1f2937;--text:#e6edf3;--dim:#8b98a9;--acc:#a06bf2;--gold:#fbbf24;--red:#f87171}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font-family:ui-monospace,Menlo,Consolas,monospace}
 #app{max-width:520px;margin:0 auto;padding:10px;display:flex;flex-direction:column;gap:10px;min-height:100vh}
@@ -16,7 +16,7 @@ textarea{min-height:52vh;resize:vertical;line-height:1.5}
 button{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:10px;padding:10px 13px;font:inherit;font-size:14px;min-height:44px}
 button.main{background:var(--acc);color:#0b0d12;border-color:var(--acc);font-weight:700}
 button.warn{color:var(--red)}
-.note{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--c,#38bdf8);border-radius:10px;padding:10px 12px;transition:transform .08s}
+.note{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--c,#a06bf2);border-radius:10px;padding:10px 12px;transition:transform .08s}
 .note:active{transform:scale(.99)}
 .note .t{font-size:15px;font-weight:600;display:flex;gap:6px;align-items:center}
 .note .p{font-size:13px;color:var(--dim);margin-top:4px;white-space:pre-wrap;max-height:3.9em;overflow:hidden}
@@ -52,7 +52,7 @@ button.warn{color:var(--red)}
 <script>
 (function(){
 'use strict';
-var COLORS=['#38bdf8','#fbbf24','#f87171','#34d399','#c084fc'];
+var COLORS=['#a06bf2','#fbbf24','#f87171','#34d399','#c084fc'];
 var S={notes:[],open:null,q:''};
 try{var st=window.HES&&HES.store;if(st&&Array.isArray(st.notes))S.notes=st.notes.filter(function(n){return n&&n.id});}catch(e){}
 var $=function(id){return document.getElementById(id)};

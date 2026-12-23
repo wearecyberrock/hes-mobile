@@ -9,6 +9,8 @@ import '../engine/engine.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
 import '../voice/hes_voice.dart';
+import '../wahgwan/laptop_link.dart';
+import '../wahgwan/wahgwan_tab.dart';
 import 'core_tab.dart';
 import 'hes_ui.dart';
 import 'holo_widgets.dart';
@@ -19,7 +21,7 @@ import 'status_tab.dart';
 import 'system_tab.dart';
 
 /// Root of the app. Onboarding first; then either the home screen (when HES is the phone's home app)
-/// or the four tabs: STATUS · QUESTS · CORE · SYSTEM. System notices and a ringing alarm float above everything.
+/// or the five tabs: STATUS · QUESTS · CORE · WAHGWAN · SYSTEM. System notices and a ringing alarm float above everything.
 class HesShell extends StatefulWidget {
   const HesShell({super.key});
   @override
@@ -127,7 +129,7 @@ class _HesShellState extends State<HesShell> {
                   backgroundColor: Hes.bg,
                   centerTitle: true,
                   toolbarHeight: 46,
-                  title: Text(const ['[ STATUS ]', '[ QUESTS ]', '', '[ SYSTEM ]'][_tab.value],
+                  title: Text(const ['[ STATUS ]', '[ QUESTS ]', '', '[ WAHGWAN ]', '[ SYSTEM ]'][_tab.value],
                       style: AssimilisBrand.display(15, color: Hes.sysSoft).copyWith(shadows: [const Shadow(color: Hes.sys, blurRadius: 12)])),
                   actions: [
                     if (_tab.value == 1) IconButton(onPressed: showAddQuest, icon: const Icon(Icons.add, color: Hes.sysSoft)),
@@ -145,6 +147,7 @@ class _HesShellState extends State<HesShell> {
                     const StatusTab(),
                     const QuestsTab(),
                     CoreTab(active: _tab.value == 2),
+                    WahgwanTab(active: _tab.value == 3),
                     const SystemTab(),
                   ],
                 ),
@@ -156,6 +159,7 @@ class _HesShellState extends State<HesShell> {
             onSelect: (i) => _tab.value = i,
             bossActive: hasRaid,
             wakeWordOn: ww,
+            waiting: LaptopLink.instance.waiting.value,
           ),
         );
       }),
@@ -225,7 +229,7 @@ class _NoticeCardState extends State<_NoticeCard> {
             width: double.infinity,
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0xEE0A1220),
+              color: const Color(0xEE171026),
               border: Border.all(color: c),
               boxShadow: [BoxShadow(color: c.withValues(alpha: 0.4), blurRadius: 22)],
             ),
@@ -254,7 +258,7 @@ class _AlarmRing extends StatelessWidget {
     final alarm = hes.state.alarms.where((x) => x.id == a['id']).firstOrNull;
     final now = DateTime.now();
     return Material(
-      color: const Color(0xF2040710),
+      color: const Color(0xF20A0712),
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(24),

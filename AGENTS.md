@@ -48,15 +48,16 @@ Before making architectural, UI or feature changes, **read [`FOUNDER_VISION_AND_
 | `lib/hes/sync/hes_update.dart` | Self-update from GitHub releases (`build-N`, versionCode 1000+N), signer check, install; backup/restore lives in `HesController` |
 | `lib/hes/voice/hes_voice.dart` | Fish Audio, then the Assimilis voice, then the phone voice. |
 | `lib/hes/tools/search_tools.dart` | YouTube and DuckDuckGo search without keys. |
-| `lib/hes/ui/` | Manhwa UI: `hes_shell.dart` (4 tabs, notices, alarm ring, home routing), `core_view.dart` (the Core in a web view: `assets/core/core.html`), tabs, Guard, Brain, System pages, `launcher_view.dart` (home screen + app drawer), onboarding. |
-| `assets/core/` | `hes-hud.js`: the HES HUD Core, the default face (founder's call, Dec 2026): tick and segment rings, XP band, six stat gauges, scanner, voice ring, "H.E.S. / ASSIMILIS". Data comes from `coreGraph(...)['hud']`. The VPS Core from Elevedenbot (`assimilis-core.js`, `assimilis-eye.js`, `assimilis-logo-live.js`) is kept unchanged and loads with `core.html?core=vps`. |
+| `lib/hes/ui/` | Manhwa UI: `hes_shell.dart` (5 tabs, notices, alarm ring, home routing), `core_view.dart` (the Core in a web view: `assets/core/core.html`), tabs, Guard, Brain, System pages, `launcher_view.dart` (home screen + app drawer), onboarding. |
+| `assets/core/` | The face: the violet HES core from the desktop (`hes-core.js`, `hes-core-engine.js`, copied from Elevedenbot `server/static/assimilis-core.js` and `assimilis-holo-engine.js`; change them there) with level, XP and the six stats drawn around it by `hes-hud.js`. Data comes from `coreGraph(...)`. |
+| `lib/hes/wahgwan/` | The Wahgwan tab: clients, chats, money and approvals from HES on the linked laptop. `laptop_link.dart` is the TLS link (one trusted certificate, from the scanned code; server side `wahgwan/phone.py`), `wahgwan_tab.dart` the screens. The same link lends HES's models and its jobs board. |
 | `lib/phone_agent`, `lib/workstation`, `lib/hub`, rest of `lib/` | The three agents (Shadow Army). HES reuses their services; keep them working. |
 
 ## Non-negotiable rules
 
 1. **Offline-first:** boot, UI, tracking, guard and alarms never need a server. Every cloud brain or voice degrades gracefully.
 2. **Privacy Vault stays local:** progress photos, measurements and biometrics are never uploaded. Meal photos go out only if the user turns that on.
-3. **Core face:** the HUD Core (`hes-hud.js`) is the face, at the detail level the founder asked for (a Jarvis-style holographic HUD, original artwork, reading H.E.S. / ASSIMILIS). Never swap it for a plain circle. Keep the VPS Core files unchanged, and keep the canvas at 100% width and height in `core.html`.
+3. **Core face:** the violet HES core of the desktop with the player's stats around it (founder, Dec 2026). Never a plain circle, never without the stats.
 4. **Google Maven mirror first** in `android/settings.gradle.kts` and `android/build.gradle.kts` (avoids CI HTTP 429).
 5. **Essentials are never blocked:** phone, messages, contacts, camera, settings, clock and emergency (`HesController.essential` and `HesGuard.essential`). The launcher must always offer a way out (Exit System opens the home picker).
 6. **No secrets in source or APK:** keys and passwords live in `flutter_secure_storage`, entered by the user.

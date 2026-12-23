@@ -25,7 +25,7 @@ HARD RULES
   the outside world (maps, web pictures, videos, GPS, camera, files), HES fetches it for you: see PERMISSIONS.
 - It must work on a phone: touch first (pointer events / click; no hover-only controls), fits a 360–430 px wide
   portrait screen, no horizontal scrolling, buttons at least 44 px tall, readable 15–16 px text.
-- Look: dark HES theme. Background #0b0d12, panels #111827 with 1px #1f2937 borders, text #e6edf3, accent #38bdf8
+- Look: dark HES theme. Background #0b0d12, panels #111827 with 1px #1f2937 borders, text #e6edf3, accent #a06bf2
   (gold #fbbf24 for wins and rewards, red #f87171 for losses and warnings), monospace labels, subtle glow.
 - It must actually work end to end: full game rules (e.g. chess: legal moves incl. check, checkmate, castling,
   en passant, promotion; a computer opponent with a real search like minimax with alpha-beta, depth 2–3), scoring,

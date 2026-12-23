@@ -37,7 +37,7 @@
           ctx.fillStyle = 'rgb(' + v + ',' + (v + 2) + ',' + (v + 6) + ')';
           ctx.fillRect((Math.random() * s) | 0, (Math.random() * s) | 0, 2, 2);
         }
-        ctx.fillStyle = 'rgba(56,189,248,0.22)';
+        ctx.fillStyle = 'rgba(160,107,242,0.22)';
         ctx.fillRect(0, 0, 6, s);
         ctx.fillRect(s - 6, 0, 6, s);
         ctx.fillStyle = 'rgba(251,191,36,0.75)';
@@ -77,7 +77,7 @@
       }, rep || [2, 2]);
     },
     neonGrid: function (color, rep) {
-      var col = color || '#38bdf8';
+      var col = color || '#a06bf2';
       return makeCanvasTex(256, function (ctx, s) {
         ctx.fillStyle = '#070b14';
         ctx.fillRect(0, 0, s, s);
@@ -178,7 +178,7 @@
     var camera = new THREE.PerspectiveCamera(opts.fov || 60, w / Math.max(1, h), opts.near || 0.1, opts.far || 500);
     camera.position.set(0, 6, 14);
 
-    var hemi = new THREE.HemisphereLight(opts.skyColor || 0x7dd3fc, opts.groundColor || 0x111827, opts.hemiIntensity || 0.7);
+    var hemi = new THREE.HemisphereLight(opts.skyColor || 0xcdb2fb, opts.groundColor || 0x111827, opts.hemiIntensity || 0.7);
     scene.add(hemi);
 
     var sun = new THREE.DirectionalLight(opts.sunColor || 0xffffff, opts.sunIntensity || 1.25);
@@ -197,7 +197,7 @@
     }
     scene.add(sun);
 
-    var rim = new THREE.DirectionalLight(opts.rimColor || 0x38bdf8, opts.rimIntensity || 0.45);
+    var rim = new THREE.DirectionalLight(opts.rimColor || 0xa06bf2, opts.rimIntensity || 0.45);
     rim.position.set(-16, 10, -20);
     scene.add(rim);
 
@@ -254,14 +254,14 @@
       opts = opts || {};
       var g = new THREE.Group();
       var paint = new THREE.MeshStandardMaterial({
-        color: opts.color || 0x38bdf8,
+        color: opts.color || 0xa06bf2,
         metalness: 0.72,
         roughness: 0.22,
         emissive: opts.emissive || 0x031826
       });
       var dark = new THREE.MeshStandardMaterial({ color: 0x111622, metalness: 0.4, roughness: 0.5 });
       var glass = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.9, roughness: 0.08 });
-      var glow = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x38bdf8, emissiveIntensity: 2.0 });
+      var glow = new THREE.MeshStandardMaterial({ color: 0xcdb2fb, emissive: 0xa06bf2, emissiveIntensity: 2.0 });
       var tail = new THREE.MeshStandardMaterial({ color: 0xf87171, emissive: 0xef4444, emissiveIntensity: 2.2 });
 
       var body = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.55, 4.4), paint);
@@ -304,7 +304,7 @@
       opts = opts || {};
       var g = new THREE.Group();
       var armor = new THREE.MeshStandardMaterial({ color: opts.color || 0x334155, metalness: 0.65, roughness: 0.35 });
-      var accent = new THREE.MeshStandardMaterial({ color: opts.accent || 0x38bdf8, emissive: opts.accent || 0x38bdf8, emissiveIntensity: 1.3 });
+      var accent = new THREE.MeshStandardMaterial({ color: opts.accent || 0xa06bf2, emissive: opts.accent || 0xa06bf2, emissiveIntensity: 1.3 });
       var hull = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.75, 3.6), armor);
       hull.position.y = 0.6;
       hull.castShadow = true;
@@ -329,7 +329,7 @@
       opts = opts || {};
       var g = new THREE.Group();
       var bodyMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.25 });
-      var coreMat = new THREE.MeshStandardMaterial({ color: opts.color || 0x38bdf8, emissive: opts.color || 0x38bdf8, emissiveIntensity: 1.8 });
+      var coreMat = new THREE.MeshStandardMaterial({ color: opts.color || 0xa06bf2, emissive: opts.color || 0xa06bf2, emissiveIntensity: 1.8 });
       g.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 1), bodyMat));
       var eye = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), coreMat);
       eye.position.z = -0.45;
@@ -343,7 +343,7 @@
       opts = opts || {};
       var g = new THREE.Group();
       var metal = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.8, roughness: 0.25 });
-      var glow = new THREE.MeshStandardMaterial({ color: opts.color || 0x38bdf8, emissive: opts.color || 0x38bdf8, emissiveIntensity: 1.6 });
+      var glow = new THREE.MeshStandardMaterial({ color: opts.color || 0xa06bf2, emissive: opts.color || 0xa06bf2, emissiveIntensity: 1.6 });
       var receiver = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.68), metal);
       g.add(receiver);
       var barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.45, 10), metal);
@@ -362,7 +362,7 @@
       var count = opts.count || 12;
       var spread = opts.spread || 40;
       var bMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.55, roughness: 0.35 });
-      var wMat = new THREE.MeshStandardMaterial({ color: opts.accent || 0x38bdf8, emissive: opts.accent || 0x38bdf8, emissiveIntensity: 1.4 });
+      var wMat = new THREE.MeshStandardMaterial({ color: opts.accent || 0xa06bf2, emissive: opts.accent || 0xa06bf2, emissiveIntensity: 1.4 });
       for (var i = 0; i < count; i++) {
         var bw = 2.5 + Math.random() * 4.5;
         var bd = 2.5 + Math.random() * 4.5;
@@ -400,7 +400,7 @@
     hologramRing: function (opts) {
       opts = opts || {};
       var g = new THREE.Group();
-      var col = opts.color || 0x38bdf8;
+      var col = opts.color || 0xa06bf2;
       var mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.8, wireframe: !!opts.wireframe });
       var r1 = new THREE.Mesh(new THREE.TorusGeometry(opts.radius || 2.0, 0.035, 10, 48), mat);
       r1.rotation.x = Math.PI / 2;
@@ -424,7 +424,7 @@
         vel[i * 3 + 2] = (Math.random() - 0.5) * (opts.speed || 4);
       }
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      var mat = new THREE.PointsMaterial({ color: opts.color || 0x38bdf8, size: opts.size || 0.16, transparent: true, opacity: 0.9 });
+      var mat = new THREE.PointsMaterial({ color: opts.color || 0xa06bf2, size: opts.size || 0.16, transparent: true, opacity: 0.9 });
       var pts = new THREE.Points(geo, mat);
       pts.userData.update = function (dt) {
         var p = geo.attributes.position.array;
@@ -503,9 +503,9 @@
       var size = opts.size || 110;
       var base = document.createElement('div');
       base.style.cssText = 'position:fixed;bottom:' + (opts.bottom || 22) + 'px;' + (opts.right ? 'right:' + opts.right : 'left:' + (opts.left || 20)) +
-        'px;width:' + size + 'px;height:' + size + 'px;border-radius:50%;border:2px solid rgba(56,189,248,0.45);background:rgba(11,13,18,0.45);touch-action:none;z-index:40;';
+        'px;width:' + size + 'px;height:' + size + 'px;border-radius:50%;border:2px solid rgba(160,107,242,0.45);background:rgba(11,13,18,0.45);touch-action:none;z-index:40;';
       var knob = document.createElement('div');
-      knob.style.cssText = 'position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:rgba(56,189,248,0.75);pointer-events:none;';
+      knob.style.cssText = 'position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:rgba(160,107,242,0.75);pointer-events:none;';
       base.appendChild(knob);
       (parent || document.body).appendChild(base);
       var state = { x: 0, y: 0, active: false, el: base };

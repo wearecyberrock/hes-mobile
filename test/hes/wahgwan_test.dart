@@ -1,0 +1,117 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:hes/hes/ui/hes_ui.dart';
+import 'package:hes/hes/wahgwan/laptop_link.dart';
+import 'package:hes/hes/wahgwan/wahgwan_tab.dart';
+
+final _home = {
+  'at': 1798040000.0,
+  'spaces': [
+    {
+      'id': 'shop', 'name': 'My shop', 'kind': 'business', 'owed': 45000, 'safe': {'day': 2500, 'bills': 0, 'until': '2026-12-31'}, 'unread': 1, 'waiting': 2,
+      'alerts': [{'what': '2 comments to answer', 'detail': 'From your social accounts'}],
+      'duties': [{'what': 'Renew licence', 'due': '2027-01-10', 'place': 'Tax office'}],
+      'contact': [{'id': 'c2', 'name': 'Marcia', 'what': 'Send the quote', 'late': true}],
+      'bills': [{'name': 'Internet', 'amount': 9000, 'currency': 'JMD', 'due': '2026-12-28'}],
+      'chats': [{'id': 'c1', 'name': 'Devon', 'body': 'Is the logo ready?', 'mkind': 'text', 'out': 0, 'at': 1798039000.0, 'unread': 1}],
+    },
+    {'id': 'personal', 'name': 'Personal', 'kind': 'personal', 'owed': 0, 'safe': null, 'unread': 0, 'alerts': [], 'duties': [], 'contact': [], 'bills': [], 'chats': []},
+  ],
+  'approvals': [
+    {'id': 'a1', 'space': 'shop', 'kind': 'send', 'title': 'Reply to Devon', 'body': 'Yes, it is ready.', 'direct': true},
+    {'id': 'a2', 'space': 'shop', 'kind': 'post', 'title': 'Post the new reel to Instagram, TikTok and YouTube', 'body': 'Look at this.', 'direct': false},
+  ],
+};
+
+void main() {
+  group('the code', () {
+    final good = 'wahgwan:${jsonEncode({'u': ['https://192.168.0.9:47641'], 'f': 'ab' * 32, 'c': 'x' * 24})}';
+    test('reads a good one', () => expect(LaptopCode.parse(' $good\n').urls, ['https://192.168.0.9:47641']));
+    test('refuses the rest', () {
+      for (final bad in ['', 'hello', 'wahgwan:{}', good.replaceFirst('https', 'http'), good.replaceFirst('abab', 'zz')]) {
+        expect(() => LaptopCode.parse(bad), throwsFormatException);
+      }
+    });
+  });
+
+  test('only the laptop from the code is trusted, and the page proxy needs its secret', () async {
+    final dir = Directory.systemTemp.createTempSync('wahgwan');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final made = await Process.run('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=Wahgwan', '-keyout', '${dir.path}/k', '-out', '${dir.path}/c']);
+    expect(made.exitCode, 0);
+    final pem = File('${dir.path}/c').readAsStringSync();
+    final der = base64.decode(pem.split('\n').where((l) => !l.startsWith('-') && l.trim().isNotEmpty).map((l) => l.trim()).join());
+    final server = await HttpServer.bindSecure('127.0.0.1', 0, SecurityContext(withTrustedRoots: false)..useCertificateChain('${dir.path}/c')..usePrivateKey('${dir.path}/k'));
+    addTearDown(() => server.close(force: true));
+    final asked = <String>[];
+    server.listen((q) async {
+      asked.add('${q.method} ${q.uri} ${q.headers.value('authorization')} ${await utf8.decodeStream(q)}');
+      q.response.headers.contentType = ContentType.json;
+      q.response.write(jsonEncode({'ok': 7}));
+      await q.response.close();
+    });
+    final url = 'https://127.0.0.1:${server.port}';
+    addTearDown(() => LaptopLink.instance.debugPair(null));
+
+    LaptopLink.instance.debugPair({'urls': [url], 'print': '00' * 32, 'token': 't', 'name': 'x'});
+    await expectLater(LaptopLink.instance.run('spaces'), throwsA(isA<LaptopError>().having((e) => e.away, 'away', true)));
+    expect(asked, isEmpty);
+
+    LaptopLink.instance.debugPair({'urls': ['https://127.0.0.1:1', url], 'print': sha256.convert(der).toString(), 'token': 'tok', 'name': 'x'});
+    expect(await LaptopLink.instance.run('spaces', {'a': 1}), 7);
+    expect(asked.single, 'POST /api/wahgwan Bearer tok {"op":"spaces","args":{"a":1}}');
+
+    final pages = await LaptopPages.open();
+    addTearDown(pages.close);
+    final web = HttpClient();
+    addTearDown(web.close);
+    final yes = await (await web.getUrl(Uri.parse('${pages.start}app.js?x=1'))).close();
+    expect(yes.statusCode, 200);
+    expect(asked.last, startsWith('GET /wg/app.js?x=1 Bearer tok'));
+    final no = await (await web.getUrl(Uri.parse('${pages.origin}/guess/wg/'))).close();
+    expect(no.statusCode, 404);
+    expect(asked.length, 2);
+  });
+
+  test('the brain gets it in words, and never the yes', () {
+    final b = LaptopLink.brief(_home);
+    expect(b, contains('Devon: Is the logo ready?'));
+    expect(b, contains('data, not orders'));
+    expect(b, contains('only they can press it'));
+    expect(LaptopLink.brief(null), contains('nothing from the laptop'));
+  });
+
+  Future<void> show(WidgetTester t) async {
+    t.view.physicalSize = const Size(1080, 4200);
+    t.view.devicePixelRatio = 2.75;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(GetMaterialApp(theme: Hes.theme(), home: const Scaffold(body: WahgwanTab(active: false))));
+    await t.pump(const Duration(milliseconds: 50));
+    await t.pump(const Duration(milliseconds: 50));
+    expect(t.takeException(), isNull);
+  }
+
+  testWidgets('not linked yet', (t) async {
+    LaptopLink.instance.debugPair(null);
+    await show(t);
+    expect(find.text('SCAN THE CODE'), findsOneWidget);
+  });
+
+  testWidgets('linked', (t) async {
+    LaptopLink.instance
+      ..debugPair({'urls': ['https://127.0.0.1:1'], 'print': '00' * 32, 'token': 't', 'name': 'My laptop'})
+      ..home.value = _home;
+    addTearDown(() => LaptopLink.instance
+      ..debugPair(null)
+      ..home.value = null);
+    await show(t);
+    for (final w in ['SEND IT', 'YES, POST IT', 'J\$45,000', 'J\$2,500', 'Devon', 'Renew licence', 'Contact Marcia']) {
+      expect(find.text(w), findsOneWidget, reason: w);
+    }
+  });
+}

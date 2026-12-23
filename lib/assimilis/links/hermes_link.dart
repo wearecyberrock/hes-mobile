@@ -1,4 +1,5 @@
 import '../../hes/tools/laptop_jobs.dart';
+import '../../hes/wahgwan/laptop_link.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -120,6 +121,10 @@ class HermesLink {
 
   /// Phone-to-laptop job: a card on Assimilis's Delegation Board (it returns at once; the laptop works on it).
   Future<Map<String, dynamic>> boardAdd(String title, String agent) async {
+    if (!await configured && await LaptopLink.instance.paired) {
+      final j = await LaptopLink.instance.ask('POST', '/api/agents/delegation/board', {'op': 'add', 'title': title, 'agent': agent});
+      return ((j['task'] as Map?) ?? const {}).cast<String, dynamic>();
+    }
     final r = await _post('/api/agents/delegation/board', {'op': 'add', 'title': title, 'agent': agent});
     Map<String, dynamic> j = {};
     try {
@@ -131,6 +136,9 @@ class HermesLink {
 
   /// Every card on the Delegation Board, all columns.
   Future<List<Map<String, dynamic>>> boardTasks() async {
+    if (!await configured && await LaptopLink.instance.paired) {
+      return LaptopJobs.cardsFrom(jsonEncode(await LaptopLink.instance.ask('GET', '/api/agents/delegation/board')));
+    }
     final r = await _send('GET', '/api/agents/delegation/board', timeout: const Duration(seconds: 20));
     if (r.statusCode >= 400) throw Exception('Assimilis answered HTTP ${r.statusCode}');
     return LaptopJobs.cardsFrom(r.body);

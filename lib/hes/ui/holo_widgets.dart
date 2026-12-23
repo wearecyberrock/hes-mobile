@@ -89,7 +89,7 @@ class _ArcGaugePainter extends CustomPainter {
 
     // Track arc
     final track = Paint()
-      ..color = const Color(0xFF162033)
+      ..color = const Color(0xFF2B1F45)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 7.5
       ..strokeCap = StrokeCap.round;
@@ -308,6 +308,7 @@ class HoloNavDock extends StatelessWidget {
   final ValueChanged<int> onSelect;
   final bool bossActive;
   final bool wakeWordOn;
+  final int waiting; // in Wahgwan, for the player's yes
 
   const HoloNavDock({
     super.key,
@@ -315,12 +316,14 @@ class HoloNavDock extends StatelessWidget {
     required this.onSelect,
     this.bossActive = false,
     this.wakeWordOn = false,
+    this.waiting = 0,
   });
 
   static const _items = [
     (icon: Icons.radar, label: 'STATUS'),
     (icon: Icons.bolt, label: 'QUESTS'),
     (icon: Icons.blur_circular, label: 'CORE'),
+    (icon: Icons.forum_outlined, label: 'WAHGWAN'),
     (icon: Icons.hub_outlined, label: 'SYSTEM'),
   ];
 
@@ -331,7 +334,7 @@ class HoloNavDock extends StatelessWidget {
         gradient: const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xF00B1222), Color(0xFF060911)],
+          colors: [Color(0xF0171026), Color(0xFF0A0712)],
         ),
         border: Border(top: BorderSide(color: Hes.sys.withValues(alpha: 0.32), width: 1)),
         boxShadow: [BoxShadow(color: Hes.sys.withValues(alpha: 0.12), blurRadius: 20, offset: const Offset(0, -4))],
@@ -368,6 +371,16 @@ class HoloNavDock extends StatelessWidget {
                         size: i == 2 ? 23 : 20,
                         color: index == i ? Hes.sysSoft : AssimilisBrand.muted,
                       ),
+                      if (i == 3 && waiting > 0)
+                        Positioned(
+                          right: -9,
+                          top: -5,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
+                            decoration: BoxDecoration(color: Hes.gold, borderRadius: BorderRadius.circular(8)),
+                            child: Text('$waiting', style: AssimilisBrand.body(9.5, color: Colors.black, w: FontWeight.w700)),
+                          ),
+                        ),
                       if (i == 1 && bossActive)
                         Positioned(
                           right: -4,

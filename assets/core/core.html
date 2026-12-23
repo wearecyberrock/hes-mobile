@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-core-theme="cyan">
+<html lang="en" data-core-theme="violet">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
@@ -10,41 +10,55 @@
   @font-face { font-family: 'JetBrainsMono'; src: url('../fonts/JetBrainsMono-600.ttf'); font-weight: 600; }
   @font-face { font-family: 'JetBrainsMono'; src: url('../fonts/JetBrainsMono-700.ttf'); font-weight: 700; }
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+  :root { --as-core-violet: #9051e1; --as-core-magenta: #b45cff; --as-core-hot: #fff3fb; --as-core-bg: #0a0712; }
+  body { background: radial-gradient(circle at 50% 50%, #1b1033 0%, #0a0712 75%); }
+  #core { position: absolute; pointer-events: none; }
+  #core > canvas { display: block; width: 100%; height: 100%; }
   #host { position: absolute; inset: 0; overflow: hidden; }
   #host > canvas { display: block; width: 100% !important; height: 100% !important; }
   .core-eye { position: absolute; left: 0; top: 0; pointer-events: none; }
   .core-eye svg { width: 100%; height: 100%; }
 </style>
-<!-- Default face: the HES HUD Core (hes-hud.js). The VPS Assimilis Core (assimilis-*.js) is kept, use core.html?core=vps. -->
+<!-- The face: the violet HES core from the desktop (hes-core.js, hes-core-engine.js) with your level, XP and six stats
+     around it (hes-hud.js). core.html?core=hud is the older drawn core. -->
+<script src="hes-core-engine.js"></script>
+<script src="hes-core.js"></script>
 <script src="hes-hud.js"></script>
-<script>
-  if (/[?&]core=vps/.test(location.search)) {
-    document.write('<script src="assimilis-eye.js"><\/script><script src="assimilis-core.js"><\/script><script src="assimilis-logo-live.js"><\/script>');
-  }
-</script>
 </head>
 <body>
+<div id="core"></div>
 <div id="host"></div>
 <script>
   (function () {
     var view = null;
     function send(m) { try { HES.postMessage(JSON.stringify(m)); } catch (_) {} }
+    var core = null, box = document.getElementById('core');
+    function place() { // the core fills the space inside the stat rings
+      var w = window.innerWidth, h = window.innerHeight, d = Math.min(w, h) * 0.44 * 2 * 0.56;
+      box.style.width = box.style.height = d / 0.825 + 'px';
+      box.style.left = (w - d / 0.825) / 2 + 'px'; box.style.top = (h - d / 0.825) / 2 + 'px';
+    }
     function mount() {
-      var vps = /[?&]core=vps/.test(location.search);
-      var lib = vps ? window.AssimilisCore : window.HesHud;
-      if (!lib) { send({ ready: false, error: 'core script missing' }); return; }
-      view = lib.mount(document.getElementById('host'), { theme: 'cyan', interactive: true, bloom: true, label: 'HES Core' });
-      view.start && view.start();
-      window.hesView = view;
+      var old = /[?&]core=hud/.test(location.search);
+      if (!window.HesHud) { send({ ready: false, error: 'core script missing' }); return; }
+      if (!old && window.AssimilisCore) {
+        place();
+        try { core = window.AssimilisCore.mount(box, { theme: 'violet', eye: false, label: 'HES' }); core.start(); } catch (e) { core = null; send({ error: String(e) }); }
+        window.addEventListener('resize', place);
+      }
+      view = window.HesHud.mount(document.getElementById('host'), { theme: 'violet', around: !!core });
+      view.start();
+      window.hesView = view; window.hesCore = core;
       send({ ready: true });
     }
-    window.hesGraph = function (g) { try { view && view.setGraph(g); } catch (e) { send({ error: String(e) }); } };
-    window.hesState = function (s) { try { view && view.setState(s); } catch (_) {} };
-    window.hesTheme = function (t) { try { view && view.setTheme(t); document.documentElement.dataset.coreTheme = t; } catch (_) {} };
-    window.hesBeat = function (l) { try { view && view.beat(l); } catch (_) {} };
-    window.hesReact = function (k, o) { try { view && view.react(k, o); } catch (_) {} };
-    window.hesPulse = function (id) { try { view && view.pulse(id); } catch (_) {} };
-    window.hesPause = function (p) { try { view && (p ? view.pause() : view.start()); } catch (_) {} };
+    function both(fn) { try { view && fn(view); } catch (_) {} try { core && fn(core); } catch (_) {} }
+    window.hesGraph = function (g) { try { view && view.setGraph(g); } catch (e) { send({ error: String(e) }); } try { core && core.setGraph(g); } catch (e) { send({ error: String(e) }); } };
+    window.hesState = function (s) { both(function (v) { v.setState(s); }); };
+    window.hesTheme = function () {}; // one look: HES violet
+    window.hesBeat = function (l) { both(function (v) { v.beat(l); }); };
+    window.hesReact = function (k, o) { both(function (v) { v.react(k, o); }); };
+    window.hesPulse = function (id) { both(function (v) { v.pulse(id); }); };
+    window.hesPause = function (p) { both(function (v) { p ? v.pause() : v.start(); }); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
   })();
 </script>

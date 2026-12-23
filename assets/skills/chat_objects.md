@@ -11,7 +11,7 @@ Put it in "cards":
 RULES FOR THE HTML:
 - One self-contained fragment (no <html>/<head> needed), under 20 KB. No external scripts, fonts, images or network:
   the screen has no internet. Draw charts with inline SVG or <canvas>. Dark background #0b0d12, text #e6edf3,
-  accent #38bdf8 (gold #ffb300, green #34d399, red #ef4444). Width 100%, height under 420 px, readable at phone size.
+  accent #a06bf2 (gold #ffb300, green #34d399, red #ef4444). Width 100%, height under 420 px, readable at phone size.
 - Your "data" is available as window.HES.store. Optional bridge: hesSpeak(text), hesCopy(text), hesVibrate(ms).
 - Charts: label the axes and units, show the numbers on hover/tap or as text. Tables: a header row, right-aligned numbers.
 - Keep the reply short; the object carries the detail. Use the simple "panel" card instead for a few numbers.

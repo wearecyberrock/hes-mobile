@@ -382,7 +382,7 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
     final curAm = await brain.assimilisModel;
     final curLocal = await brain.coreFilename ?? '';
     List<String> assimilisModels = const [];
-    if (await HesApi.instance.paired) {
+    if (await HesApi.instance.lends) {
       try {
         assimilisModels = await HesApi.instance.linkModels().timeout(const Duration(seconds: 4));
       } catch (_) {}

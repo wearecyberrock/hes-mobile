@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <title>Calculator</title>
 <style>
-:root{--bg:#0b0d12;--panel:#111827;--line:#1f2937;--text:#e6edf3;--dim:#8b98a9;--acc:#38bdf8;--gold:#fbbf24;--red:#f87171}
+:root{--bg:#0b0d12;--panel:#111827;--line:#1f2937;--text:#e6edf3;--dim:#8b98a9;--acc:#a06bf2;--gold:#fbbf24;--red:#f87171}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font-family:ui-monospace,Menlo,Consolas,monospace;user-select:none;-webkit-user-select:none}
 #app{max-width:480px;margin:0 auto;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:100vh}
 .top{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--dim);letter-spacing:.12em}
 .top b{color:var(--acc);font-weight:600}
 .chip{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:8px;padding:6px 10px;font:inherit;font-size:12px}
-.chip.on{border-color:var(--acc);color:var(--acc);box-shadow:0 0 8px #38bdf833}
-#screen{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-height:108px;display:flex;flex-direction:column;justify-content:flex-end;box-shadow:inset 0 0 24px #38bdf80f}
+.chip.on{border-color:var(--acc);color:var(--acc);box-shadow:0 0 8px #a06bf233}
+#screen{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-height:108px;display:flex;flex-direction:column;justify-content:flex-end;box-shadow:inset 0 0 24px #a06bf20f}
 #expr{font-size:20px;color:var(--dim);word-break:break-all;min-height:26px;text-align:right}
 #res{font-size:40px;text-align:right;word-break:break-all;transition:color .2s}
 #res.err{color:var(--red);font-size:22px}

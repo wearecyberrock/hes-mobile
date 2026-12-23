@@ -14,7 +14,7 @@ New for Assimilis Mobile: `lib/hub/`, `SafetyGate.kt`, `AgentChannel.kt`, the Fu
 
 ## Added 2026-11-22
 
-* `assets/core/assimilis-core.js` and `assets/core/assimilis-eye.js`: the Assimilis Core and eye from the Assimilis web UI
+* `assets/core/hes-core.js` and `assets/core/hes-core-engine.js`: the HES core and its particle engine from the Assimilis web UI
   (Elevedenbot `webui/static`, commit 2956c69f9), the owner's own code, copied unchanged.
 * `assets/fonts/`: Orbitron, JetBrains Mono and Inter (SIL Open Font License 1.1), static files from Fontsource.
 * `lib/assimilis/links/chatgpt_auth.dart` uses the public Codex CLI OAuth client id, the same sign-in Hermes uses.
@@ -24,7 +24,6 @@ New for Assimilis Mobile: `lib/hub/`, `SafetyGate.kt`, `AgentChannel.kt`, the Fu
 
 * `lib/hes/`, `test/hes/`, `assets/core/core.html`, and the Kotlin files `HesChannel.kt`, `HesGuard.kt`, `GuardLadder.kt`
   and `HesAlarms.kt` are new for HES (Agentsar).
-* `assets/core/assimilis-logo-live.js` comes from the Assimilis web UI (Elevedenbot), the owner's own code, copied unchanged.
 * `local_plugins/sd_flutter_android` is now a pure-Dart stub with the same API. The stable-diffusion.cpp image engine is not
   bundled in HES.
 * The System Core models are downloaded on demand, not bundled: Qwen2.5-3B-Instruct (Apache-2.0, Alibaba Cloud) and

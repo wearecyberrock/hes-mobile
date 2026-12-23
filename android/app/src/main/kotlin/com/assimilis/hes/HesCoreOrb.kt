@@ -197,7 +197,7 @@ object HesCoreOrb {
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#EE0B101B"))
-                    setStroke(dp(1), Color.parseColor("#38BDF8"))
+                    setStroke(dp(1), Color.parseColor("#A06BF2"))
                     cornerRadius = dp(12).toFloat()
                 }
                 elevation = dp(14).toFloat()
@@ -210,7 +210,7 @@ object HesCoreOrb {
             }
             val statusTv = TextView(ctx).apply {
                 text = "[ HES LIVE VISION // READY ]"
-                setTextColor(Color.parseColor("#38BDF8"))
+                setTextColor(Color.parseColor("#A06BF2"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 typeface = Typeface.MONOSPACE
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -277,7 +277,7 @@ object HesCoreOrb {
                 typeface = Typeface.MONOSPACE
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor(bgHex))
-                    setStroke(dp(1), Color.parseColor("#38BDF8"))
+                    setStroke(dp(1), Color.parseColor("#A06BF2"))
                     cornerRadius = dp(6).toFloat()
                 }
                 layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply {
@@ -305,7 +305,7 @@ object HesCoreOrb {
                     topMargin = dp(6)
                 }
             }
-            row2.addView(makeBtn("OCR DRAFT", "#111827", "#38BDF8") {
+            row2.addView(makeBtn("OCR DRAFT", "#111827", "#A06BF2") {
                 hideSheetInternal(ctx)
                 main.postDelayed({
                     HesOcr.ocrScreen { res ->

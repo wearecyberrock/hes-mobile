@@ -215,7 +215,7 @@ CORE & PHONE ACTIONS:
 COMPOSIO, SERPAPI, MCP & DATA READS (HES returns results for your next turn):
 {"type":"read","what":"composio_accounts"} | {"type":"read","what":"tools","query":"...","toolkit":"gmail|googlecalendar|googledrive|github|..."} | {"type":"read","what":"tool","slug":"...","args":{}} | {"type":"tool","slug":"...","args":{}} | {"type":"connect_app","toolkit":"..."}
 {"type":"read","what":"web","engine":"google|youtube|news|maps","query":"..."} | {"type":"web_search","query":"..."} | {"type":"youtube","query":"..."}
-{"type":"read","what":"mcp_tools"} | {"type":"mcp_tool","name":"...","args":{}} | {"type":"read","what":"events|meals|quests|facts|sensors|notifications|memory|system","query":"..."}
+{"type":"read","what":"mcp_tools"} | {"type":"mcp_tool","name":"...","args":{}} | {"type":"read","what":"events|meals|quests|facts|sensors|notifications|wahgwan|memory|system","query":"..."}
 ${HesSelf.manual(e, compact: true)}${Addons(e).brief()}${Addons(e).dataBrief(recent: 1, budget: 900)}${selfBrief(e, compact: true)}Now: ${DateTime.now().toIso8601String()}
 $extra''';
     }
@@ -253,7 +253,7 @@ ${ShadowBrain.brief()})
 {"type":"remember","fact":"..."}
 {"type":"addon","name":"Sugar Tracker","domain":"nutrition","description":"...","fields":[{"key":"sugar","label":"Sugar","kind":"number","unit":"g"}],"goal":{"field":"sugar","op":"max","value":25,"per":"day"},"views":[{"kind":"today"},{"kind":"bars","field":"sugar","days":7},{"kind":"list"}],"log_words":["sugar","soda"],"skill":"how to estimate it"}  (see SKILL forge_addon)
 {"type":"track","addon":"Sugar Tracker","values":{"sugar":35},"note":"can of coke"}
-{"type":"read","addon":"Sugar Tracker","days":30}  or  {"type":"read","what":"events|meals|quests|facts|sensors|notifications|security|location","days":7}  (when you need data that is not below: HES sends it back and asks you again; "sensors" = steps, motion, how the phone is held, compass, light, battery, network, sound; "notifications" = recent messages and alerts)
+{"type":"read","addon":"Sugar Tracker","days":30}  or  {"type":"read","what":"events|meals|quests|facts|sensors|notifications|security|location|wahgwan","days":7}  (wahgwan = clients, WhatsApp chats, money and approvals from the linked laptop; when you need data that is not below: HES sends it back and asks you again; "sensors" = steps, motion, how the phone is held, compass, light, battery, network, sound; "notifications" = recent messages and alerts)
 {"type":"send_message","app":"whatsapp|sms|telegram","to":"Mom or +18765551234","text":"On my way"}  (texts someone; HES finds the contact and presses Send)
 {"type":"voice_note","to":"Mom","text":"Running ten minutes late, save me a plate","app":"whatsapp"}  (records it in the player's own Fish voice and sends it as a WhatsApp voice message)
 {"type":"send_media","to":"Dana","app":"whatsapp","photo":true,"caption":"look at this"}  (sends the photo attached to this message; or "url":"https://…" / "path":"…" for another image, video or file)
@@ -370,7 +370,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
     }
     if (what == 'tools' || what == 'tool') return _toolRead(a);
     if (const {'web', 'search', 'google', 'news', 'maps', 'youtube_search', 'videos'}.contains(what)) return webRead(a);
-    if (liveRead != null && const {'sensors', 'notifications', 'security', 'location'}.contains(what)) {
+    if (liveRead != null && const {'sensors', 'notifications', 'security', 'location', 'wahgwan'}.contains(what)) {
       try {
         final r = await liveRead!(what, a.integer('days', 1).clamp(1, 30));
         if (r != null) return r;
@@ -690,7 +690,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
         final t = await TermuxCli.status();
         return t.installed && t.permitted;
       case BrainSource.assimilis:
-        return await HermesLink.instance.configured || await HesApi.instance.paired;
+        return await HermesLink.instance.configured || await HesApi.instance.lends;
       case BrainSource.chatgpt:
         return ChatGptAuth.instance.signedIn;
       case BrainSource.apiKey:
@@ -819,7 +819,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
       case BrainSource.assimilis:
         // The Assimilis Link first: passes multimodal image_url when a photo is attached so vision works over Link too.
         final chatLogin = await HermesLink.instance.configured;
-        if (await HesApi.instance.paired) {
+        if (await HesApi.instance.lends) {
           try {
             final Object userContent;
             if (imagePath != null && File(imagePath).existsSync()) {

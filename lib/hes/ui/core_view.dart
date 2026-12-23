@@ -172,7 +172,7 @@ class _CoreViewState extends State<CoreView> with WidgetsBindingObserver {
               return Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: const Color(0xAA07090F),
+                  color: const Color(0xAA0E0A18),
                   borderRadius: BorderRadius.circular(3),
                 ),
                 child: Text('[ ${widget.caption} // $st ]', style: AssimilisBrand.label(8.5, color: Hes.sysSoft.withValues(alpha: 0.9))),

@@ -73,6 +73,8 @@ jobs:
         if: always()
         run: rm -f android/key.properties "$RUNNER_TEMP/release.jks"
       - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/main' # main publishes a release instead
+        continue-on-error: true # the storage quota is small
         with:
           name: hes-mobile-apk
           path: build/app/outputs/flutter-apk/app-release.apk

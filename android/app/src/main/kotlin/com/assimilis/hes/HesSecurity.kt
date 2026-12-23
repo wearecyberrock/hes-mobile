@@ -143,7 +143,7 @@ object HesSecurity {
             typeface = if (bold) Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else Typeface.MONOSPACE
             setPadding(0, dp(service, 6f), 0, dp(service, 6f))
         }
-        root.addView(text("[ SYSTEM // LOCK ]", 12f, "#38BDF8", true))
+        root.addView(text("[ SYSTEM // LOCK ]", 12f, "#A06BF2", true))
         root.addView(text(name.uppercase(), 22f, "#E6EDF3", true))
         val status = text("", 12f, "#F87171")
         if (sealed > System.currentTimeMillis()) {
@@ -154,7 +154,7 @@ object HesSecurity {
             val pin = EditText(service).apply {
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
                 setTextColor(Color.WHITE); textSize = 24f; gravity = Gravity.CENTER
-                setBackgroundColor(Color.parseColor("#1A38BDF8"))
+                setBackgroundColor(Color.parseColor("#1AA06BF2"))
             }
             root.addView(pin, LinearLayout.LayoutParams(dp(service, 220f), LinearLayout.LayoutParams.WRAP_CONTENT))
             root.addView(status)
