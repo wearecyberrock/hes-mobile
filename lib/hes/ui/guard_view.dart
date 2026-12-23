@@ -6,6 +6,7 @@ import 'package:installed_apps/app_info.dart';
 import '../engine/models.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
+import '../wahgwan/laptop_link.dart';
 import 'hes_ui.dart';
 
 /// FOCUS SHIELD: which apps the System guards, how (limit, until dailies, bedtime, always), Pacts and passes.
@@ -74,6 +75,7 @@ class _GuardViewState extends State<GuardView> with WidgetsBindingObserver {
             style: AssimilisBrand.label(10, color: AssimilisBrand.faint),
           ),
           const SizedBox(height: 10),
+          const _LaptopShield(),
           const _WebShield(),
           const SizedBox(height: 10),
           for (final r in rules) _RuleCard(r, _used[r.packageName] ?? 0),
@@ -285,6 +287,47 @@ class _AppPickerState extends State<_AppPicker> {
 }
 
 /// WEBSITE SHIELD: adult sites (on by default, 24 h to turn off), the player's own sites, and a network filter tip.
+/// Whether the laptop holds the same rules (LaptopShield).
+class _LaptopShield extends StatefulWidget {
+  const _LaptopShield();
+  @override
+  State<_LaptopShield> createState() => _LaptopShieldState();
+}
+
+class _LaptopShieldState extends State<_LaptopShield> {
+  bool? _paired;
+
+  @override
+  void initState() {
+    super.initState();
+    LaptopLink.instance.paired.then((v) {
+      if (mounted) setState(() => _paired = v);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => _paired == null
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: SysPanel(
+            accent: _paired! ? Hes.sys : AssimilisBrand.faint,
+            child: Row(children: [
+              Icon(Icons.laptop, size: 18, color: _paired! ? Hes.sys : AssimilisBrand.faint),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _paired!
+                      ? 'Your laptop holds these rules too. Minutes there count here, and open quests lock it in the evening.'
+                      : 'Pair your laptop in the Wahgwan tab and these rules hold there too.',
+                  style: AssimilisBrand.body(12),
+                ),
+              ),
+            ]),
+          ),
+        );
+}
+
 class _WebShield extends StatelessWidget {
   const _WebShield();
 

@@ -84,6 +84,7 @@ import 'tools/search_tools.dart';
 import 'tools/serp.dart';
 import 'voice/hes_voice.dart';
 import 'wahgwan/laptop_link.dart';
+import 'wahgwan/laptop_shield.dart';
 
 class ChatLine {
   final bool fromPlayer;
@@ -653,6 +654,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
   void _minute() {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     unawaited(_wahgwanTick(nowMs).catchError((_) {}));
+    if (Platform.isAndroid && (_laptopState != _laptopSaid || nowMs - _laptopAt > 3 * 60 * 1000)) unawaited(syncLaptop().catchError((_) {}));
     unawaited(_businessTick().catchError((_) {}));
     if (postQueueAuto && nowMs - _queueCheckedAt > 15 * 60 * 1000) {
       _queueCheckedAt = nowMs;
@@ -796,8 +798,50 @@ class HesController extends GetxService with WidgetsBindingObserver {
     }
   }
 
-  Future<void> pushGuard() => HesNative.pushGuard(
-        rules: state.guardRules.map((r) => r.toJson()).toList(),
+  Future<void> pushGuard() {
+    _laptopSoon();
+    return _pushGuardNative();
+  }
+
+  // ── The same shield on the laptop ──
+
+  Timer? _laptopTimer;
+  int _laptopAt = 0;
+  bool _laptopBusy = false;
+  String _laptopSaid = '';
+
+  /// A rule or quest changed: tell the laptop in a few seconds.
+  void _laptopSoon() {
+    if (!Platform.isAndroid) return;
+    _laptopTimer?.cancel();
+    _laptopTimer = Timer(const Duration(seconds: 3), () => unawaited(syncLaptop()));
+  }
+
+  Future<void> syncLaptop() async {
+    if (_laptopBusy) return;
+    _laptopBusy = true;
+    _laptopAt = DateTime.now().millisecondsSinceEpoch;
+    try {
+      final out = await LaptopShield(e).sync(await HesNative.usageToday());
+      _laptopSaid = _laptopState;
+      changed();
+      await _pushGuardNative();
+      if (out.isNotEmpty) announce(out);
+    } on LaptopError {
+      // the laptop is off or away: the next round tries again
+    } finally {
+      _laptopBusy = false;
+    }
+  }
+
+  String get _laptopState => jsonEncode([for (final q in state.quests) if (q.completed) q.id, state.quests.length, state.lastDayKey, state.settings.blockedSites, state.settings.blockAdultSites]);
+
+  Future<void> _pushGuardNative() => HesNative.pushGuard(
+        rules: [
+          for (final r in state.guardRules)
+            // minutes on the laptop come out of the same limit
+            {...r.toJson(), 'dailyLimitMin': (r.dailyLimitMin - LaptopShield(e).laptopMinutes(r.packageName)).clamp(1, 1440)},
+        ],
         dailiesCleared: e.dailiesCleared,
         passesUntil: Map.of(passes),
         persona: state.settings.persona.name,

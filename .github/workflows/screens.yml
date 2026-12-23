@@ -1,0 +1,30 @@
+name: Screenshots
+
+# Draws the app's screens with sample data (no device): test/screenshots/screens_test.dart. Run by hand.
+on: workflow_dispatch
+
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Draw
+        env:
+          SHOTS_ASSETS: ${{ runner.temp }}/shots
+        run: |
+          mkdir -p "$SHOTS_ASSETS"
+          flutter test test/screenshots --update-goldens --plain-name "00 core data"
+          sh test/screenshots/stills.sh "$SHOTS_ASSETS"
+          flutter test test/screenshots --update-goldens --plain-name "04 core"
+          flutter test test/screenshots --update-goldens --plain-name "06 focus shield"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: test/screenshots/out
+          retention-days: 3

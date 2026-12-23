@@ -618,22 +618,25 @@ class HesEngine {
       'close' => '$label: force-closed at $mins min',
       'lockout' => '$label: locked out at $mins min',
       'site_blocked' => 'Website shield: blocked $label in a browser',
+      'laptop_closed' => 'Laptop: went to $label there, closed',
+      'laptop_ignored' => 'Laptop: reminders ignored',
       _ => '$label: $step',
     }, stat: StatId.DSC, meta: {...r});
     if (at != null) e.at = at;
-    if (step == 'close' || step == 'lockout') {
+    if (step == 'close' || step == 'lockout' || step == 'laptop_closed' || step == 'laptop_ignored') {
       s.stats[StatId.DSC] = max(0, ((s.stats[StatId.DSC] ?? 10) - 0.2) * 100).round() / 100;
       final exists = s.quests.any((q) => !q.completed && q.source == 'guard');
       if (!exists) {
         s.quests.add(Quest(
           id: _id('q-guard'),
-          title: 'Penalty: 20 push-ups or 15 min of study to earn $label back',
+          title: 'Penalty: 20 push-ups or 15 min of study '
+              '${step == 'laptop_ignored' ? 'for ignoring your quests' : step == 'laptop_closed' ? 'for going to the laptop instead' : 'to earn $label back'}',
           kind: QuestKind.recovery,
           stat: StatId.DSC,
           xp: 20,
           coins: 0,
           source: 'guard',
-          penalty: '$label stays locked until cleared or bought out with coins',
+          penalty: step.startsWith('laptop') ? 'The laptop stays locked until this is cleared' : '$label stays locked until cleared or bought out with coins',
         ));
         return [SystemNotice('PENALTY ZONE', '$label SEALED', 'You kept going after the warnings. Clear the penalty quest to earn it back.', NoticeLevel.urgent)];
       }
