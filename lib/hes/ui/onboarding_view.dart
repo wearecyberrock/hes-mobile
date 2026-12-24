@@ -6,9 +6,13 @@ import '../../services/device_info_service.dart';
 import '../brain/brain_router.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
+import '../engine/plan.dart';
+import '../engine/progression.dart';
+import '../engine/real_class.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
 import 'hes_ui.dart';
+import 'plan_view.dart';
 
 /// The Awakening: name, class and which maxing paths the System builds your dailies around.
 class OnboardingView extends StatefulWidget {
@@ -20,17 +24,23 @@ class OnboardingView extends StatefulWidget {
 
 class _OnboardingViewState extends State<OnboardingView> {
   late final TextEditingController _name;
+  late final TextEditingController _aim;
   late final TextEditingController _class;
   late final Set<MaxPath> _paths;
   bool _installCore = true;
+  bool _makePlan = true;
+  PlanHours _hours = const PlanHours();
 
   HesController get hes => HesController.to;
+
+  late final String _classWas = hes.state.profile.mainClass;
 
   @override
   void initState() {
     super.initState();
     final p = hes.state.profile;
     _name = TextEditingController(text: p.name == 'Player' ? '' : p.name);
+    _aim = TextEditingController(text: p.aim);
     _class = TextEditingController(text: p.mainClass);
     _paths = {...p.paths};
   }
@@ -50,12 +60,23 @@ class _OnboardingViewState extends State<OnboardingView> {
         MaxPath.disciplinemax => 'Routines, no-scroll, cold showers, early rise',
       };
 
+  String _classFor(String aim) {
+    final c = RealClass.of(aim);
+    return c == null ? '…' : '${c.$1.name}${c.$2 == null ? ' · ${RealClass.stage(hes.e.level.level)}' : ' / ${c.$2!.name}'}'.toUpperCase();
+  }
+
   Future<void> _done() async {
     final p = hes.state.profile;
     p.name = _name.text.trim().isEmpty ? 'Player' : _name.text.trim();
     final cls = _class.text.trim().isEmpty ? 'Awakened' : _class.text.trim();
-    if (cls != p.mainClass) p.classAuto = Profile.genericClass(cls);
-    p.mainClass = cls;
+    final aim = _aim.text.trim();
+    if (aim != p.aim) {
+      hes.announce(Progression(hes.e).applyProfile({'aim': aim.isEmpty ? 'none' : aim}).notices, speak: false);
+    }
+    if (widget.editing && cls != _classWas) {
+      p.classAuto = Profile.genericClass(cls);
+      p.mainClass = cls;
+    }
     final changedPaths = p.paths.toSet().difference(_paths).isNotEmpty || _paths.difference(p.paths.toSet()).isNotEmpty;
     p.paths = _paths.toList();
     if (changedPaths || !p.onboarded) {
@@ -65,6 +86,7 @@ class _OnboardingViewState extends State<OnboardingView> {
       hes.e.reissueToday();
     }
     final first = !p.onboarded;
+    if (first && _makePlan && !Plan(hes.e).exists) Plan(hes.e).importMap(_hours.starter());
     p.onboarded = true;
     hes.e.event('system', first ? 'The System awakened for ${p.name}' : 'Profile updated');
     hes.changed();
@@ -106,7 +128,22 @@ class _OnboardingViewState extends State<OnboardingView> {
         const SizedBox(height: 14),
         TextField(controller: _name, decoration: const InputDecoration(labelText: 'Player name')),
         const SizedBox(height: 10),
-        TextField(controller: _class, decoration: const InputDecoration(labelText: 'Class (e.g. Shadow Builder, Founder, Athlete)')),
+        TextField(
+          controller: _aim,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(labelText: 'What do you aim to become in real life?', hintText: 'doctor · software engineer · artist and electrician'),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            _aim.text.trim().isEmpty ? 'Your class comes from this. Leave it empty and your stats choose.' : 'CLASS: ${_classFor(_aim.text)}',
+            style: AssimilisBrand.label(10, color: _aim.text.trim().isEmpty ? AssimilisBrand.muted : Hes.gold),
+          ),
+        ),
+        if (widget.editing) ...[
+          const SizedBox(height: 10),
+          TextField(controller: _class, decoration: const InputDecoration(labelText: 'Class (change it here to pick your own)')),
+        ],
         const SysHeader('Maxing paths'),
         Text('Pick what to max. Your dailies are built from these.', style: AssimilisBrand.label(10)),
         const SizedBox(height: 8),
@@ -130,6 +167,15 @@ class _OnboardingViewState extends State<OnboardingView> {
             ),
           ),
         if (!widget.editing) ...[
+          const SysHeader('Your timetable'),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Make me a first timetable'),
+            subtitle: Text('Four kinds of day: normal, school, work, and when things go wrong. You can change every line.', style: AssimilisBrand.label(9)),
+            value: _makePlan,
+            onChanged: (v) => setState(() => _makePlan = v),
+          ),
+          if (_makePlan) PlanHoursForm(_hours, (h) => setState(() => _hours = h)),
           const SysHeader('Offline brain'),
           SysPanel(
             accent: _installCore ? Hes.sys : AssimilisBrand.line,

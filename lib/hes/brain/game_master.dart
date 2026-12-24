@@ -171,6 +171,8 @@ class GameMaster {
             refuse = 'the class already changed this week';
           } else if (!s.profile.classAuto) {
             refuse = 'the player chose their class (${s.profile.mainClass}); only they change it';
+          } else if (s.profile.aim.isNotEmpty) {
+            refuse = 'the class follows the player\'s aim in real life (${s.profile.aim})';
           } else if (s.profile.mainClass == main && s.profile.subclass == sub) {
             refuse = 'already $main';
           } else {

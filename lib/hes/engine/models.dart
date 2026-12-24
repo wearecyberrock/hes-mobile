@@ -460,6 +460,8 @@ class Profile {
   bool titlePinned;
   /// Who the player is, in their own words (work, goals, life): what the Core reads to pick a class or title.
   String bio;
+  /// What the player aims to be in real life ("doctor"). While the class is automatic it comes from this ([RealClass]).
+  String aim;
   Profile({
     this.name = 'Player',
     this.mainClass = 'Unawakened',
@@ -472,6 +474,7 @@ class Profile {
     this.classAuto = true,
     this.titlePinned = false,
     this.bio = '',
+    this.aim = '',
   })  : titles = titles ?? [],
         paths = paths ?? [],
         achievements = achievements ?? [];
@@ -491,6 +494,7 @@ class Profile {
         'classAuto': classAuto,
         'titlePinned': titlePinned,
         if (bio.isNotEmpty) 'bio': bio,
+        if (aim.isNotEmpty) 'aim': aim,
       };
 
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
@@ -505,6 +509,7 @@ class Profile {
         classAuto: j['classAuto'] is bool ? j['classAuto'] as bool : genericClass('${j['mainClass'] ?? ''}'),
         titlePinned: j['titlePinned'] == true,
         bio: '${j['bio'] ?? ''}',
+        aim: '${j['aim'] ?? ''}',
       );
 }
 

@@ -34,16 +34,22 @@
     function send(m) { try { HES.postMessage(JSON.stringify(m)); } catch (_) {} }
     var core = null, box = document.getElementById('core');
     function place() { // the core fills the space inside the stat rings
-      var w = window.innerWidth, h = window.innerHeight, d = Math.min(w, h) * 0.41 * 2 * 0.56;
-      box.style.width = box.style.height = d / 0.825 + 'px';
-      box.style.left = (w - d / 0.825) / 2 + 'px'; box.style.top = (h - d / 0.825) / 2 + 'px';
+      var w = window.innerWidth, h = window.innerHeight, f = window.HesHud.frame(w, h), d = f.R * 1.7;
+      box.style.width = box.style.height = d + 'px';
+      box.style.left = f.cx - d / 2 + 'px'; box.style.top = f.cy - d / 2 + 'px';
+    }
+    // On a phone the core is a few centimetres wide: it shows what is live (open quests, skills, the six stats) and
+    // leaves out the hundreds of memory points, which only add up to white at this size.
+    function light(g) {
+      var r = (g && g.rings) || {}, few = function (k, n) { return (r[k] || []).slice(0, n); };
+      return { rings: { memory: few('promises', 6), skills: few('skills', 8), records: few('records', 6) }, links: [], memories: [] };
     }
     function mount() {
       var old = /[?&]core=hud/.test(location.search);
       if (!window.HesHud) { send({ ready: false, error: 'core script missing' }); return; }
       if (!old && window.AssimilisCore) {
         place();
-        try { core = window.AssimilisCore.mount(box, { theme: 'violet', eye: false, label: 'HES' }); core.start(); } catch (e) { core = null; send({ error: String(e) }); }
+        try { core = window.AssimilisCore.mount(box, { theme: 'violet', eye: false, label: 'HES', compact: true }); core.start(); } catch (e) { core = null; send({ error: String(e) }); }
         window.addEventListener('resize', place);
       }
       view = window.HesHud.mount(document.getElementById('host'), { theme: 'violet', around: !!core });
@@ -52,7 +58,7 @@
       send({ ready: true });
     }
     function both(fn) { try { view && fn(view); } catch (_) {} try { core && fn(core); } catch (_) {} }
-    window.hesGraph = function (g) { try { view && view.setGraph(g); } catch (e) { send({ error: String(e) }); } try { core && core.setGraph(g); } catch (e) { send({ error: String(e) }); } };
+    window.hesGraph = function (g) { try { view && view.setGraph(g); } catch (e) { send({ error: String(e) }); } try { core && core.setGraph(light(g)); } catch (e) { send({ error: String(e) }); } };
     window.hesState = function (s) { both(function (v) { v.setState(s); }); };
     window.hesTheme = function () {}; // one look: HES violet
     window.hesBeat = function (l) { both(function (v) { v.beat(l); }); };

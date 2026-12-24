@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hes/hes/engine/engine.dart';
 import 'package:hes/hes/engine/models.dart';
+import 'package:hes/hes/engine/plan.dart';
 import 'package:hes/hes/hes_controller.dart';
 import 'package:hes/hes/phone/auto_mode.dart';
 import 'package:hes/hes/ui/addon_view.dart';
@@ -14,6 +15,7 @@ import 'package:hes/hes/ui/guard_view.dart';
 import 'package:hes/hes/ui/hes_ui.dart';
 import 'package:hes/hes/ui/launcher_view.dart';
 import 'package:hes/hes/ui/onboarding_view.dart';
+import 'package:hes/hes/ui/plan_view.dart';
 import 'package:hes/hes/ui/quests_tab.dart';
 import 'package:hes/hes/ui/status_tab.dart';
 import 'package:hes/hes/ui/system_tab.dart';
@@ -58,6 +60,30 @@ void main() {
   testWidgets('System tab', (t) => show(t, const SystemTab()));
   testWidgets('Focus Shield', (t) => show(t, const GuardView(), scaffold: false));
   testWidgets('Alarms', (t) => show(t, const AlarmsView(), scaffold: false));
+  testWidgets('Plan, before there is one', (t) => show(t, const PlanView(), scaffold: false));
+  for (final (i, name) in ['today', 'week', 'skills', 'gym', 'score'].indexed) {
+    testWidgets('Plan: $name', (t) {
+      final p = Plan(hes.e)..importMap(Plan.starter());
+      p.setSkillPlan(hes.state.skills.first.id, {'group': 'Languages', 'share': 20, 'steps': ['Sounds', 'First 500 words'], 'make': 'A 5 minute talk'});
+      p.setScore(p.week, p.criteria.first.id, false);
+      return show(t, PlanView(initialTab: i), scaffold: false);
+    });
+  }
+  testWidgets('Quests tab with a plan', (t) {
+    Plan(hes.e).importMap(Plan.starter());
+    return show(t, const QuestsTab());
+  });
+  testWidgets('A block opens, and saving it changes the plan', (t) async {
+    final p = Plan(hes.e)..importMap(Plan.starter());
+    await show(t, const PlanView(initialTab: 1), scaffold: false);
+    await t.tap(find.textContaining('Wake up').first);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, 'Rise and pray');
+    await t.tap(find.text('SAVE'));
+    await t.pump(const Duration(seconds: 4));
+    expect(t.takeException(), isNull);
+    expect(p.blocks.any((b) => b.title == 'Rise and pray'), isTrue);
+  });
   testWidgets('Shop', (t) => show(t, const ShopView(), scaffold: false));
   testWidgets('Skills', (t) => show(t, const SkillsView(), scaffold: false));
   testWidgets('Addons', (t) => show(t, const AddonsView(), scaffold: false));

@@ -12,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hes/hes/engine/engine.dart';
 import 'package:hes/hes/engine/models.dart';
+import 'package:hes/hes/engine/plan.dart';
+import 'package:hes/hes/engine/progression.dart';
 import 'package:hes/hes/hes_controller.dart';
 import 'package:hes/hes/engine/addons.dart';
 import 'package:hes/hes/ui/addon_view.dart';
@@ -22,6 +24,7 @@ import 'package:hes/hes/ui/hes_shell.dart';
 import 'package:hes/hes/ui/hes_ui.dart';
 import 'package:hes/hes/ui/launcher_view.dart';
 import 'package:hes/hes/ui/onboarding_view.dart';
+import 'package:hes/hes/ui/plan_view.dart';
 import 'package:hes/hes/ui/system_tab.dart';
 import 'package:hes/hes/signals/phone_signals.dart';
 import 'package:hes/hes/sync/hes_update.dart';
@@ -190,6 +193,19 @@ void main() {
   testWidgets('07 app drawer', (t) => shot(t, '07-app-drawer', const HesPage(title: 'Apps', body: AppGrid())));
   testWidgets('08 brain', (t) => shot(t, '08-brain', const BrainView()));
   testWidgets('09 alarms', (t) => shot(t, '09-alarms', const AlarmsView()));
+  for (final (i, name) in ['today', 'week', 'skills', 'gym', 'score'].indexed) {
+    testWidgets('24 plan $name', (t) {
+      final p = Plan(hes.e)..importMap(Plan.starter());
+      Progression(hes.e).applyProfile({'aim': 'doctor'});
+      p.setTheme(p.weekday, 'Anatomy');
+      p.setSkillPlan(hes.state.skills.first.id, {'group': 'Languages', 'share': 20, 'steps': ['Sounds', 'First 500 words', 'Past tense'], 'done': 1, 'make': 'A 5 minute talk with a patient'});
+      p.setGymDay(p.weekday, 'Upper body', p.gymDay(1)!.items);
+      p.logLift('Row', 30, [12, 12, 11]);
+      p.setScore(p.week, p.criteria.first.id, true);
+      p.setScore(p.week, p.criteria[1].id, false);
+      return shot(t, '24-plan-$name', PlanView(initialTab: i));
+    });
+  }
   testWidgets('10 alarm ringing', (t) {
     hes.alarmRinging.value = {'id': 'a', 'at': DateTime.now().millisecondsSinceEpoch, 'label': 'Wake up'};
     return shot(t, '10-alarm-ringing', const HesShell());

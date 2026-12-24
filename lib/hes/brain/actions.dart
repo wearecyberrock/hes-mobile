@@ -1,5 +1,6 @@
 import '../engine/addon_seeds.dart';
 import '../engine/models.dart';
+import '../engine/real_class.dart';
 import '../../hub/shadow_brain.dart';
 
 /// One thing the System should do. The instant parser and every AI brain (Assimilis, ChatGPT, API key,
@@ -61,7 +62,9 @@ class BrainAction {
     'auto_reply', // {apps?:[whatsapp], from?:"*"|"Mom", contains?, mode: fixed|ai, reply, when?: always|dnd|night|screen_off, off?:true, id?}
     'app_lock', // {app, lock: true|false}  or {app, seal_days: 7}  locks an app behind the HES PIN / seals it
     'lock_phone', // {}  locks the screen now
-    'profile', // {name?, class?, subclass?, title?, remove_title?, bio?, paths?, why?}  the player's own profile change
+    'edit', // {what, match? | id?, set?:{...}, remove?:true, undo?:true}  changes or removes anything the player keeps (engine/editor.dart)
+    'plan', // {do: mode|now|theme|block|lift|install|alarms|pause|resume|default_mode|rename_mode|undo, ...}  the player's timetable, modes, skills and gym (engine/plan.dart)
+    'profile', // {name?, aim? (real-life aim: the class comes from it), class?, subclass?, title?, remove_title?, bio?, paths?, why?}  the player's own profile change
     'achievement', // {title, desc}  marks a real-life milestone the player reported (max 3 a day)
     'voice_note', // {to, text, app?: whatsapp}  says the text in the owner's Fish voice and sends it as a voice message
     'send_media', // {to, app?: whatsapp, path? | url? | photo: true, caption?}  sends a photo, video or file (photo: the one attached to this chat)
@@ -360,6 +363,40 @@ class InstantParser {
       return r('Handing that to ${ShadowBrain.byId(to)?.name ?? to}.', [BrainAction('delegate', {'to': to, 'task': task})]);
     }
 
+    if (RegExp(r'^(?:hes,? )?(?:undo (?:that|it|the last (?:edit|change))|put (?:that|it) back)[.!]*$').hasMatch(l)) return r('', [const BrainAction('edit', {'undo': true})]);
+
+    // The plan: "school mode", "today is a work day", "things went wrong", "what should I do now"
+    if (RegExp(r"^(?:hes,? )?(?:what (?:should|do) i (?:be doing|do) (?:right )?now|what'?s next|what is next|what'?s now|my plan(?: today| for today)?|what'?s (?:on )?my (?:plan|timetable)(?: today)?)\??[.!]*$").hasMatch(l)) {
+      return r('', [const BrainAction('plan', {'do': 'now'})]);
+    }
+    if (RegExp(r'^(?:hes,? )?(?:things (?:go|went|have gone|are going) wrong|today (?:went|is going) wrong|today fell apart|i(?: have|.ve)? (?:over ?slept|woke up late|got up late)|(?:rescue|bad day) mode)[.!]*$').hasMatch(l)) {
+      return r('It happens. Keep these today and restart tomorrow.', [const BrainAction('plan', {'do': 'mode', 'mode': 'wrong'})]);
+    }
+    final pm = RegExp(r'^(?:hes,? )?(?:(?:switch|change|set)(?: (?:me|today|it))? to |today(?: is|.s) (?:an? )?|it(?: is|.s) an? |use )?(normal|school|work) (?:mode|day)(?: today)?[.!]*$').firstMatch(l) ??
+        RegExp(r'^(?:hes,? )?(?:switch|change|set) (?:my )?plan to (.+?)(?: mode)?[.!]*$').firstMatch(l);
+    if (RegExp(r'^(?:undo my plan|(?:bring|get) back my (?:old|earlier) plan)[.!]*$').hasMatch(l)) return r('', [const BrainAction('plan', {'do': 'undo'})]);
+    if (pm != null) return r('', [BrainAction('plan', {'do': 'mode', 'mode': pm.group(1)!})]);
+    // "bench press 40kg 12 10 9": one exercise, the weight and the reps of each set
+    final lift = RegExp(r'^(?:log )?([a-z][a-z \-]{2,40}?) (\d{1,3}(?:\.\d)?) ?kg ?(?:x |for |: ?)?(\d{1,3}(?:(?:, ?| )\d{1,3}){1,11})[.!]*$').firstMatch(l);
+    if (lift != null) {
+      return r('', [
+        BrainAction('plan', {
+          'do': 'lift',
+          'exercise': _title(lift.group(1)!.trim()),
+          'kg': double.parse(lift.group(2)!),
+          'reps': [for (final x in lift.group(3)!.split(RegExp(r'[, ]+'))) int.parse(x)],
+        }),
+      ]);
+    }
+
+    // A real-life aim gives the class: "I want to be a doctor", "my aim is cybersecurity and art"
+    final aim = RegExp(r"^(?:hes,? )?my (?:aim|goal|dream)(?: in life)? is (?:to )?(?:be(?:come)? )?(.+?)[.!]*$").firstMatch(l) ??
+        RegExp(r"^(?:hes,? )?i(?: want to|'m aiming to| am aiming to|'m studying to| am studying to|'m training to| am training to) (?:be|become) (.+?)[.!]*$").firstMatch(l);
+    if (aim != null && RealClass.known(aim.group(1)!)) {
+      final c = RealClass.of(aim.group(1)!)!;
+      return r('Class assigned: ${c.$1.name}${c.$2 == null ? '' : ' / ${c.$2!.name}'}.', [BrainAction('profile', {'aim': _words(raw, aim.group(1)!)})]);
+    }
+
     // Profile: "change my class to Shadow Monarch", "set my title to Iron Will", "call me Shak", "class auto"
     final cls = RegExp(r'^(?:change|set|make|update) my (?:main )?class (?:to|as) (.+?)(?: with (?:sub ?class|subclass) (.+))?$').firstMatch(l) ??
         RegExp(r'^my class (?:is|should be) (.+?)(?: with (?:sub ?class|subclass) (.+))?$').firstMatch(l);
@@ -367,7 +404,7 @@ class InstantParser {
       final main = _words(raw, cls.group(1)!);
       final sub = cls.group(2) == null ? '' : _words(raw, cls.group(2)!);
       final auto = RegExp(r'^(auto|automatic|my stats|whatever my stats say)$').hasMatch(cls.group(1)!.trim());
-      return r(auto ? 'Your class will follow your stats again.' : 'Class set: $main${sub.isEmpty ? '' : ' / $sub'}.', [
+      return r(auto ? 'Your class will follow your aim or your stats again.' : 'Class set: $main${sub.isEmpty ? '' : ' / $sub'}.', [
         BrainAction('profile', {'class': auto ? 'auto' : main, if (sub.isNotEmpty) 'subclass': sub}),
       ]);
     }

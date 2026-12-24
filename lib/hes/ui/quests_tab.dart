@@ -7,6 +7,7 @@ import '../hes_controller.dart';
 import 'boss_raid_view.dart';
 import 'hes_ui.dart';
 import 'holo_widgets.dart';
+import 'plan_view.dart';
 import 'self_pages.dart';
 
 /// QUESTS: today's dailies, biometric boss raids, then urgent / dungeon / boss / side quests. Tap +1 to log progress, the check to clear.
@@ -68,6 +69,7 @@ class QuestsTab extends StatelessWidget {
             ]),
           ]),
         ),
+        const PlanStrip(),
         SysHeader('Daily quests', trailing: Text('$cleared / ${dailies.length}', style: AssimilisBrand.label(11, color: cleared == dailies.length && dailies.isNotEmpty ? Hes.green : Hes.sysSoft))),
         if (dailies.isEmpty) const HudNote('Dailies are issued at 04:00.'),
         for (final q in dailies) _QuestCard(q),

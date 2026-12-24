@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'models.dart';
+import 'plan.dart';
 import 'progression.dart';
 
 /// Injected clock so the rules are testable. HES days start at 04:00 (a late night still counts as "today").
@@ -197,11 +198,19 @@ class HesEngine {
 
   // ── Day rollover: issue dailies, judge yesterday ───────────────
 
+  /// The templates today's quests come from: the player's plan when they have one (plus the dailies they or the Core
+  /// added themselves), otherwise the usual set.
+  Iterable<DailyTemplate> get issuedToday {
+    final plan = Plan(this).templates();
+    final mine = s.dailies.where((d) => d.enabled);
+    return plan == null ? mine : [...plan, ...mine.where((d) => d.id.startsWith('d-ai-') || d.id.startsWith('d-user-'))];
+  }
+
   /// After the daily templates change: today's untouched dailies are replaced by the new set; started ones stay.
   void reissueToday() {
     final key = today;
     s.quests.removeWhere((q) => q.kind == QuestKind.daily && q.dayKey == key && !q.completed && q.progress == 0);
-    for (final t in s.dailies.where((d) => d.enabled)) {
+    for (final t in issuedToday) {
       if (s.quests.any((q) => q.id == '${t.id}-$key')) continue;
       s.quests.add(Quest(
         id: '${t.id}-$key',
@@ -265,7 +274,7 @@ class HesEngine {
       s.quests.removeWhere((q) => q.kind == QuestKind.daily && q.dayKey != key);
     }
 
-    for (final t in s.dailies.where((d) => d.enabled)) {
+    for (final t in issuedToday) {
       s.quests.add(Quest(
         id: '${t.id}-$key',
         title: t.title,
@@ -660,7 +669,7 @@ class HesEngine {
     if (a.weekdays.isEmpty) a.enabled = false;
     if (!a.wakeQuest) return const [];
     if (lateBy.inMinutes <= 5) {
-      final sleep = s.quests.where((q) => !q.completed && q.id.startsWith('d-sleep-')).firstOrNull;
+      final sleep = s.quests.where((q) => !q.completed && (q.id.startsWith('d-sleep-') || q.id.startsWith('p-wake-'))).firstOrNull;
       final out = gain(kind: 'alarm', summary: 'Woke on time (${a.timeLabel})', stat: StatId.VIT, statGain: 0.2, xp: 20, coins: 10);
       if (sleep != null) out.addAll(completeQuest(sleep.id));
       return out;

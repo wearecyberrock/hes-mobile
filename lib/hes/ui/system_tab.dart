@@ -17,6 +17,7 @@ import '../../workstation/features/gallery/ui/gallery_screen.dart';
 import '../../workstation/features/settings/ui/mcp_settings_screen.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
+import '../engine/plan.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
 import '../phone/auto_mode.dart';
@@ -38,6 +39,7 @@ import 'memory_vault_view.dart';
 import 'onboarding_view.dart';
 import 'overlay_studio_view.dart';
 import 'phone_views.dart';
+import 'plan_view.dart';
 import 'script_studio_view.dart';
 import 'system_health_view.dart';
 import 'upgrades_view.dart';
@@ -132,6 +134,7 @@ class SystemTab extends StatelessWidget {
         tile(Icons.cloud_sync_outlined, 'Sync to Assimilis', 'Dated ICM snapshots to your Assimilis workspace', () => const SyncView()),
 
         const SysHeader('RPG & discipline', color: Hes.gold),
+        tile(Icons.calendar_view_week, 'Plan', Plan(e).on ? '${Plan(e).modeName(Plan(e).mode)} day · timetable, skills, gym, weekly score' : 'Your timetable, skills, gym and weekly score', () => const PlanView(), color: Hes.gold),
         tile(Icons.shield_outlined, 'Focus Shield', '$shields app${shields == 1 ? '' : 's'} guarded · warnings, closes, Pacts', () => const GuardView(), color: Hes.red),
         tile(Icons.alarm, 'Alarms', alarms == 0 ? 'Wake quests that ring through Do Not Disturb' : '$alarms active', () => const AlarmsView(), color: Hes.sys),
         tile(Icons.storefront_outlined, 'System Shop', '${hes.state.coins} coins', () => const ShopView(), f: HesFeature.shop, color: Hes.gold),
@@ -637,7 +640,7 @@ class SettingsView extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.badge_outlined),
             title: Text(s.profile.name),
-            subtitle: Text('${s.profile.mainClass} · ${s.profile.paths.map((p) => p.label).join(', ')}', style: AssimilisBrand.label(9)),
+            subtitle: Text('${s.profile.mainClass}${s.profile.aim.isEmpty ? '' : ' (aim: ${s.profile.aim})'} · ${s.profile.paths.map((p) => p.label).join(', ')}', style: AssimilisBrand.label(9)),
             trailing: const Icon(Icons.edit, size: 18),
             onTap: () => Get.to(() => const OnboardingView(editing: true)),
           ),

@@ -88,6 +88,9 @@ class HesSelf {
     'calories_target': 'number (kcal)',
     'protein_target': 'number (g)',
     'nightly_brief_hour': '0-23',
+    'sync_every_hours': '0-48 (0 = only by hand): how often the snapshot goes to Assimilis',
+    'share_meal_photos': 'on|off: meal photos in the snapshot',
+    'launcher_classic': 'on|off: plain app grid on the home screen',
     'builder': 'auto|claude|agy|gemini|codex: who writes add-ons',
     'brain': 'auto|assimilis|chatgpt|apiKey|local|cli: where HES thinks',
     'brain_cli': 'claude|agy|gemini|codex: which agent CLI thinks when brain = cli',
@@ -136,6 +139,17 @@ class HesSelf {
         if (f == null) return 'Fog of War takes on or off.';
         st.fogOfWar = f;
         return 'Fog of War ${yesNo(f)}.';
+      case 'share_meal_photos':
+      case 'launcher_classic':
+        final f = flag();
+        if (f == null) return '$k takes on or off.';
+        k == 'launcher_classic' ? st.launcherClassic = f : st.shareMealPhotos = f;
+        return '${k.replaceAll('_', ' ')}: ${yesNo(f)}.';
+      case 'sync_every_hours':
+        final n = int.tryParse(v.replaceAll(RegExp(r'[^0-9]'), ''));
+        if (n == null || n > 48) return 'Hours from 0 to 48.';
+        st.syncEveryHours = n;
+        return n == 0 ? 'Snapshots go only when you send them.' : 'A snapshot every $n hours.';
       case 'calories_target':
       case 'protein_target':
       case 'nightly_brief_hour':
@@ -221,6 +235,7 @@ HES SELF (you are HES — Human Evolution System v8 — an autonomous, offline-f
 10. LIVE SENSORS, BIOMETRIC BOSS RAIDS, GALAXY WATCH HAPTICS, WAKE-WORD & CORE ORB: Real-time hardware step counter/detector, accelerometer cadence (`still`/`walking`/`running`), phone + paired Samsung Galaxy Watch / Wear OS / BLE GATT (`0x180D`) heart rate, Biometric-Adaptive Boss Raids (`start_raid` — Zone-2 130-150 BPM VIT Bosses, 200-step Focus Shield Unlock Gates, Cadence Sprints), silent escalating Watch wrist haptics before popups + live Watch Status Tile sync (`watch_haptic`), offline on-device `"Hey HES"` / `"Arise"` wake-word listener (`wake_word`), Floating Core Orb (`◈`), and <50ms offline reflexes (`silent`, `dnd`, `read my screen`, `walk 200 steps to unlock instagram`, `start zone 2 boss raid`, `hey hes on`, `buzz my watch`).
 11. SCREENS YOU CAN OPEN (`hes_open` page): ${SelfPagesInfo.names}.
 12. SETTINGS YOU CAN CHANGE (`hes_setting` key value): ${settingKeys.entries.map((x) => '${x.key} (${x.value})').join('; ')}.
+PLAN: the player's own timetable (`plan` action, System → Plan): modes for different kinds of day (normal, school, work, things go wrong, or theirs), a theme per day, blocks that become the day's quests and alarms, a skill list with steps, a gym programme with a lift log, and a weekly scorecard. It is made from their hours, a shared file or by you; nothing in it is fixed. EDITING: the `edit` action changes or removes anything the player keeps (quests, dailies, alarms, meals, rewards, skills, memories, body and soul profile, add-ons and their entries, popups, scripts, log lines, gym days, weekly score), and `undo` takes it back. CLASS: comes from what they aim to be in real life (profile `aim`), else from their stats.
 13. SAFETY & OWNER-ONLY BOUNDARIES: Only the player's own taps change Auto mode switches, Security (locks, seals, PIN), adult-site block, logins, and API keys (`SafetyGate` always guards money & delete taps; `ScreenMemory.blockedApps` keeps banking/password/OTP screens private). The brain may always pull the kill switch (`auto_mode`). Use `phone_task` starting with `"In HES, ..."` to operate your own screens step by step.
 $nowLine
 ''';
@@ -229,7 +244,7 @@ $nowLine
 
 /// The screen names, kept here so the brain needs no UI import.
 class SelfPagesInfo {
-  static String names = 'Focus Shield, Alarms, Brain & Voice, Memory & Soul Vault, Popups & Code Forge, Automation Scripts, Boss Raids & Watch, System Health HUD, '
+  static String names = 'Plan (timetable, skills, gym, weekly score), Gym, Focus Shield, Alarms, Brain & Voice, Memory & Soul Vault, Popups & Code Forge, Automation Scripts, Boss Raids & Watch, System Health HUD, '
       'Sync to Assimilis, Home screen, System Shop, Skills, Addons, Upgrades, Log, Shadow Army, Senses, Auto mode, Connected apps, '
       'Messages & auto-reply, Security, Permissions, Updates & backup, Settings, Built-in Linux';
 }

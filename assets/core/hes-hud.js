@@ -23,6 +23,12 @@
     };
   }
 
+  // Where the rings sit when they go around the HES core: room is kept at the sides for readable stats and below for
+  // the level line. core.html places the core with the same numbers.
+  function frame(w, h) {
+    return { cx: w / 2, cy: h / 2 - Math.min(10, h * 0.04), R: Math.max(40, Math.min(h * 0.40, w / 2 - 74)) };
+  }
+
   function mount(host, opts) {
     opts = opts || {};
     var canvas = document.createElement('canvas');
@@ -90,7 +96,51 @@
       if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
     }
 
+    // Around the core: one XP ring, one ring of six stat gauges, and the numbers in type you can read at arm's length.
+    // Nothing else, so the core stays the thing you see.
+    function drawAround() {
+      var m = theme.main, soft = theme.soft, f = frame(W, H), cx = f.cx, cy = f.cy, R = f.R;
+      var think = S.state === 'thinking', mono = '700 # JetBrainsMono, monospace', top = -Math.PI / 2;
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      // XP: a quiet track, filled clockwise from the top.
+      var xp = Math.max(0, Math.min(1, S.xp));
+      ring(cx, cy, R, 3, c(m, 0.16));
+      if (xp > 0) arc(cx, cy, R, top, top + TAU * xp, 3, c(soft, 0.9), 'round');
+      if (think) { // one light running round the ring
+        arc(cx, cy, R, t * 2.4, t * 2.4 + 0.7, 3, c(theme.accent, 0.9), 'round');
+      }
+
+      // The six stats: a gauge each on the ring inside, in the order of the labels beside it.
+      var rg = R * 0.9, size = Math.max(11, Math.min(14, R * 0.125));
+      STATS.forEach(function (sd, i) {
+        var right = i < 3, row = right ? i : 5 - i; // VIT STR INT down the right, WIS CHA DSC back up the left
+        var span = TAU / 6, a0 = top + i * span + 0.07, a1 = a0 + span - 0.14;
+        var v = S.stats[sd[0]] != null ? S.stats[sd[0]] : 10, frac = Math.max(0.04, Math.min(1, v / 100));
+        arc(cx, cy, rg, a0, a1, 4, c(sd[1], 0.16));
+        arc(cx, cy, rg, a0, a0 + (a1 - a0) * frac, 4, c(sd[1], 0.95));
+        var x = cx + (right ? 1 : -1) * (R + 14), y = cy + (row - 1) * size * 2.3;
+        text(sd[0] + ' ' + v.toFixed(0), x, y, size, c(sd[1], 1), mono, 0, right ? 'left' : 'right');
+      });
+
+      // Reactions and listening: one soft wave at a time.
+      S.waves = S.waves.filter(function (w) { return t - w.at < 1.6; });
+      if (S.state === 'listening' && (!S.waves.length || t - S.waves[S.waves.length - 1].at > 1.1)) S.waves.push({ at: t, col: soft });
+      S.waves.forEach(function (w) {
+        var p = (t - w.at) / 1.6;
+        ring(cx, cy, R * (0.45 + p * 0.5), 1.5, c(w.col, 0.45 * (1 - p)));
+      });
+
+      var y0 = Math.min(H - size * 0.8, cy + R + size * 1.35);
+      text('LV ' + S.level + ' · RANK ' + S.rank + ' · XP ' + Math.round(xp * 100) + '%', cx, y0, size, c(soft, 1), mono, 0);
+      if (H - y0 > size * 2.2) {
+        text('QUESTS ' + S.questsDone + '/' + S.quests + ' · STREAK ' + S.streak + 'D', cx, y0 + size * 1.5, size * 0.9, c(soft, 0.75), mono, 0);
+      }
+    }
+
     function draw() {
+      if (around) return drawAround();
       var m = theme.main, soft = theme.soft, deep = theme.deep, amb = theme.accent;
       var cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.41;
       var st = S.state, think = st === 'thinking', listen = st === 'listening', speak = st === 'speaking';
@@ -99,8 +149,6 @@
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 
       // Backdrop: deep radial glow, faint grid, circuit traces.
-      if (around) ctx.clearRect(0, 0, W, H);
-      else {
       var g = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, Math.max(W, H) * 0.75);
       g.addColorStop(0, theme.bg0); g.addColorStop(1, theme.bg1);
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
@@ -122,8 +170,6 @@
         ctx.beginPath(); ctx.arc(a0[0] + (a1[0] - a0[0]) * f, a0[1] + (a1[1] - a0[1]) * f, 1.8, 0, TAU);
         ctx.fillStyle = c(soft, 0.8); ctx.fill();
       });
-
-      }
 
       // Ambient halo behind the rings.
       var halo = ctx.createRadialGradient(cx, cy, R * 0.3, cx, cy, R * 1.15);
@@ -181,13 +227,12 @@
 
       // 5. Dotted ring (spins hard while thinking).
       var rot5 = t * 0.15 + S.dots, rd = R * 0.6;
-      for (var d = 0; d < 96 && !around; d++) {
+      for (var d = 0; d < 96; d++) {
         var ad = rot5 + d * TAU / 96;
         ctx.beginPath(); ctx.arc(cx + Math.cos(ad) * rd, cy + Math.sin(ad) * rd, d % 8 === 0 ? 1.8 : 1, 0, TAU);
         ctx.fillStyle = c(soft, d % 8 === 0 ? 0.8 : 0.35); ctx.fill();
       }
 
-      if (!around) {
       // 6. Scanner ring: translucent track with sweeping arcs.
       var rs = R * 0.535;
       ring(cx, cy, rs, R * 0.04, c(m, 0.07));
@@ -208,8 +253,6 @@
       }
       ctx.lineWidth = speak ? 2 : 1; ctx.strokeStyle = c(soft, speak ? 0.85 : 0.45); ctx.stroke();
 
-      }
-
       // Expanding waves from reactions and listening.
       S.waves = S.waves.filter(function (w) { return t - w.at < 1.6; });
       if (listen && (!S.waves.length || t - S.waves[S.waves.length - 1].at > 0.7)) S.waves.push({ at: t, col: soft });
@@ -224,9 +267,6 @@
       var rc = R * 0.4;
       var label = { idle: 'ONLINE', listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING' }[st] || 'ONLINE';
       var blink = think ? 0.5 + 0.5 * Math.sin(t * 8) : 1;
-      if (around) {
-        text('LV ' + S.level + ' · RANK ' + S.rank, cx, cy + R * 1.13, R * 0.055, c(soft, 0.95), '700 # JetBrainsMono, monospace', 2);
-      } else {
       var lens = ctx.createRadialGradient(cx, cy - rc * 0.2, rc * 0.1, cx, cy, rc);
       lens.addColorStop(0, c(deep, 0.95)); lens.addColorStop(1, 'rgba(2,8,16,0.96)');
       ctx.fillStyle = lens; ctx.beginPath(); ctx.arc(cx, cy, rc, 0, TAU); ctx.fill();
@@ -239,8 +279,6 @@
       text('ASSIMILIS', cx, cy + rc * 0.32, R * 0.052, c(m, 0.95), '700 # Orbitron, sans-serif', R * 0.016);
       text('LV ' + S.level + ' · RANK ' + S.rank, cx, cy - rc * 0.42, R * 0.04, c(soft, 0.75), '600 # JetBrainsMono, monospace', 1.5);
       text('● ' + label, cx, cy + rc * 0.58, R * 0.036, c(st === 'idle' ? '61,220,151' : amb, 0.9 * blink), '600 # JetBrainsMono, monospace', 1.5);
-
-      }
 
       // 9. Corner brackets and side readouts.
       var br = R * 1.13, bl = R * 0.12;
@@ -320,5 +358,5 @@
     return api;
   }
 
-  window.HesHud = { mount: mount };
+  window.HesHud = { mount: mount, frame: frame };
 })();
