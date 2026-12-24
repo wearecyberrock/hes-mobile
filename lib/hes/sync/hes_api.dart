@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpClient;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import '../native/hes_native.dart';
 import '../signals/phone_signals.dart';
@@ -69,7 +71,8 @@ class HesApi {
   static const batch = 250; // the server's MAX_BATCH_ITEMS
 
   @visibleForTesting
-  http.Client client = http.Client();
+  /// An address nobody answers is given up after 8 seconds, not the whole wait for a model's answer.
+  http.Client client = IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 8));
   @visibleForTesting
   HesPairing? debugPairing;
 
@@ -195,8 +198,20 @@ class HesApi {
   Future<List<String>> linkModels() async {
     final p = await pairing;
     if (p == null && !await LaptopLink.instance.paired) throw const HesApiError('Not paired with Assimilis.');
-    final r = p == null ? await LaptopLink.instance.ask('GET', '$linkPath/models') : await _request(p, 'GET', '$linkPath/models', null);
+    final r = await _laptopFirst((l) => l.ask('GET', '$linkPath/models'), p == null ? null : () => _request(p, 'GET', '$linkPath/models', null));
     return [for (final m in ((r['data'] as List?) ?? const []).whereType<Map>()) '${m['id']}'];
+  }
+
+  /// The laptop linked in Wahgwan answers first; an older pairing only when the laptop is off or not linked.
+  static Future<Map<String, dynamic>> _laptopFirst(Future<Map<String, dynamic>> Function(LaptopLink) laptop, Future<Map<String, dynamic>> Function()? old) async {
+    if (old == null) return laptop(LaptopLink.instance);
+    if (!await LaptopLink.instance.paired) return old();
+    try {
+      return await laptop(LaptopLink.instance);
+    } on LaptopError catch (e) {
+      if (!e.away) rethrow;
+      return old();
+    }
   }
 
   /// One turn on your paired Assimilis's own models: [messages] are OpenAI chat messages (system, history, user).
@@ -205,9 +220,8 @@ class HesApi {
     final p = await pairing;
     if (p == null && !await LaptopLink.instance.paired) throw const HesApiError('Not paired with Assimilis.');
     final turn = {'model': model, 'messages': messages, 'temperature': 0.4};
-    final r = p == null
-        ? await LaptopLink.instance.ask('POST', '$linkPath/chat/completions', turn, timeout)
-        : await _request(p, 'POST', '$linkPath/chat/completions', turn, timeout: timeout);
+    final r = await _laptopFirst((l) => l.ask('POST', '$linkPath/chat/completions', turn, timeout),
+        p == null ? null : () => _request(p, 'POST', '$linkPath/chat/completions', turn, timeout: timeout));
     final choices = (r['choices'] as List?) ?? const [];
     final first = choices.isEmpty ? null : choices.first;
     final message = first is Map ? first['message'] : null;

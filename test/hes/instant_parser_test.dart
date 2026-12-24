@@ -16,6 +16,13 @@ void main() {
     expect(InstantParser.parse('make me a cutting plan', now: now), isNull);
   });
 
+  test('an order to read is not a report of reading', () {
+    expect(InstantParser.parse('Read the note called Reply from the desktop and tell me what it says.', now: now), isNull);
+    expect(InstantParser.parse('read my last 3 messages', now: now), isNull);
+    expect(one('read 20 pages')!.str('stat'), 'INT');
+    expect(one('I read my book')!.str('stat'), 'INT');
+  });
+
   test('activity logs', () {
     final a = one('did 50 push-ups')!;
     expect(a.type, 'log');

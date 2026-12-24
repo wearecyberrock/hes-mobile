@@ -560,7 +560,9 @@ class InstantParser {
     // Activity logs: must read as a report of something done, e.g. "did 50 push-ups", "studied 2 hours", "40 pushups".
     final reportVerb = RegExp(r'^(?:i )?(did|done|finished|completed|trained|studied|read|ran|walked|worked out|meditated|slept|journaled|coded|practiced|saved|logged|hit|skincare|showered)\b');
     final numberFirst = RegExp(r'^(\d+(?:\.\d+)?)\s*(push.?ups?|pull.?ups?|squats?|min(?:ute)?s?|hours?|hrs?|km|miles?|pages?|reps?|steps)\b');
-    if (reportVerb.hasMatch(l) || numberFirst.hasMatch(l)) {
+    // "Read the note and tell me..." is an order; "read 20 pages" and "I read my book" are reports.
+    final order = RegExp(r'^read\b').hasMatch(l) && (!RegExp(r'\d').hasMatch(l) || RegExp(r'\b(?:tell me|to me|for me|notes?|folder|messages?|emails?|files?)\b').hasMatch(l));
+    if (!order && (reportVerb.hasMatch(l) || numberFirst.hasMatch(l))) {
       final stat = statForText(l) ?? StatId.DSC;
       final n = double.tryParse(RegExp(r'(\d+(?:\.\d+)?)').firstMatch(l)?.group(1) ?? '') ?? 0;
       var minutes = 0.0;

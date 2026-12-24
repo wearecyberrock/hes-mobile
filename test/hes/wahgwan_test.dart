@@ -5,6 +5,9 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:hes/hes/sync/hes_api.dart';
 import 'package:hes/hes/ui/hes_ui.dart';
 import 'package:hes/hes/wahgwan/cloud_folder.dart';
 import 'package:hes/hes/wahgwan/laptop_link.dart';
@@ -93,6 +96,25 @@ void main() {
     LaptopLink.instance.debugPair({'urls': ['https://127.0.0.1:1', url], 'print': sha256.convert(der).toString(), 'token': 'tok', 'name': 'x'});
     expect(await LaptopLink.instance.run('spaces', {'a': 1}), 7);
     expect(asked.single, 'POST /api/wahgwan Bearer tok {"op":"spaces","args":{"a":1}}');
+
+    // An older pairing is asked only when this laptop is away.
+    final before = HesApi.instance.client;
+    addTearDown(() {
+      HesApi.instance.debugPairing = null;
+      HesApi.instance.client = before;
+    });
+    final old = <String>[];
+    HesApi.instance.debugPairing = HesPairing.parse(jsonEncode({'server_url': 'https://old.example', 'fallback_url': '', 'device_id': 'd1', 'token': 'hes_${'a' * 43}', 'hmac_secret': 'f' * 64}));
+    HesApi.instance.client = MockClient((r) async {
+      old.add('${r.url}');
+      return http.Response(jsonEncode({'choices': [{'message': {'content': 'old'}}]}), 200);
+    });
+    await expectLater(HesApi.instance.linkChat([{'role': 'user', 'content': 'hi'}]), throwsA(isA<HesApiError>())); // the test laptop has no model
+    expect(asked.removeLast(), contains('/link/v1/chat/completions'));
+    expect(old, isEmpty);
+    LaptopLink.instance.debugPair({'urls': ['https://127.0.0.1:1'], 'print': '00' * 32, 'token': 't', 'name': 'x'});
+    expect(await HesApi.instance.linkChat([{'role': 'user', 'content': 'hi'}]), 'old');
+    LaptopLink.instance.debugPair({'urls': [url], 'print': sha256.convert(der).toString(), 'token': 'tok', 'name': 'x'});
 
     final pages = await LaptopPages.open();
     addTearDown(pages.close);
