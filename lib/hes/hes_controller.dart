@@ -46,7 +46,9 @@ import 'engine/script_engine.dart';
 import 'engine/upgrades.dart';
 import 'engine/addons.dart';
 import 'engine/engine.dart';
+import 'engine/editor.dart';
 import 'engine/models.dart';
+import 'engine/plan.dart';
 import 'engine/progression.dart';
 import 'native/hes_native.dart';
 import 'signals/live_telemetry.dart';
@@ -862,16 +864,143 @@ class HesController extends GetxService with WidgetsBindingObserver {
     }
   }
 
+  /// The plan's alarms, on or off, on the phone as well.
+  Future<void> syncPlanAlarms({bool on = true}) async {
+    final p = Plan(e);
+    for (final id in on ? p.syncAlarms() : p.clearAlarms()) {
+      await HesNative.cancelAlarm(id);
+    }
+    changed();
+    await scheduleAlarms();
+  }
+
+  /// The plan changed: today's quests follow it, then the shields, the laptop and (when they are on) the alarms.
+  Future<void> planChanged() async {
+    e.reissueToday();
+    changed();
+    unawaited(pushGuard());
+    if (Plan(e).alarmsOn) await syncPlanAlarms();
+  }
+
+  /// The chat's `edit` action: [HesEditor] checks and changes, then the phone side follows (alarms, popups, shields).
+  Future<String> _editAction(BrainAction a) async {
+    final rang = {for (final x in state.alarms) x.id};
+    final ed = HesEditor(e);
+    final said = ed.apply(a.args);
+    if (ed.failed) return said;
+    e.event('system', 'Edited: $said');
+    if (a.str('what').startsWith('dail')) e.reissueToday();
+    changed();
+    for (final id in rang.difference({for (final x in state.alarms) x.id})) {
+      await HesNative.cancelAlarm(id);
+    }
+    await scheduleAlarms();
+    await syncOverlaysNative();
+    unawaited(pushGuard());
+    return said;
+  }
+
+  /// The chat's `plan` action. Every value is checked in [Plan]; a whole new plan keeps the old one for undo.
+  Future<String?> _planAction(Plan p, BrainAction a) async {
+    final what = a.str('do', a.args['plan'] is Map ? 'install' : 'now');
+    if (what == 'install') {
+      final err = a.args['plan'] is Map ? p.importMap(a.args['plan'] as Map) : 'There is no plan in that.';
+      if (err != null) return err;
+      await planChanged();
+      return 'Your plan is in: System → Plan. ${p.nowLine()} Say "undo my plan" to go back.';
+    }
+    if (what == 'lift') {
+      final reps = [for (final x in (a.args['reps'] as List?) ?? const []) if (x is num) x.toInt()];
+      if (reps.isEmpty) return 'Tell me the reps of each set.';
+      p.logLift(a.str('exercise'), a.dbl('kg'), reps);
+      return 'Logged ${a.str('exercise')}: ${a.dbl('kg') == 0 ? 'bodyweight' : '${a.dbl('kg').toStringAsFixed(1).replaceAll('.0', '')} kg'} × ${reps.join(', ')}.';
+    }
+    if (what == 'alarms') {
+      if (!p.on) return 'You have no plan in use.';
+      await syncPlanAlarms(on: a.args['on'] != false);
+      return p.alarmsOn ? 'Your plan now rings: ${p.alarms().map((x) => '${Plan.clock(x.minute)} ${x.label}').join(', ')}.' : 'Plan alarms are off.';
+    }
+    if (what == 'pause' || what == 'resume') {
+      if (!p.exists) return 'You have no plan yet.';
+      p.on = what == 'resume';
+      await planChanged();
+      return p.on ? 'Your plan is in use again.' : 'Your plan is paused. Your usual daily quests are back.';
+    }
+    if (what == 'undo') {
+      if (!p.canUndo) return 'There is no earlier plan to go back to.';
+      p.undo();
+      await planChanged();
+      return 'Your earlier plan is back.';
+    }
+    if (!p.exists) return 'You have no plan yet. Open System → Plan: it takes a minute.';
+    switch (what) {
+      case 'mode':
+        final id = p.findMode(a.str('mode'));
+        if (id == null) return 'Your plan has no mode called "${a.str('mode')}". It has: ${p.modes.map((m) => m.name).join(', ')}.';
+        p.setMode(id);
+        await planChanged();
+        return '${p.modeName(id)} day. ${p.nowLine()}';
+      case 'default_mode':
+        final id = p.findMode(a.str('mode')), day = a.integer('day', p.weekday).clamp(1, 7);
+        if (id == null) return 'Your plan has: ${p.modes.map((m) => m.name).join(', ')}.';
+        p.setDefaultMode(day, id);
+        await planChanged();
+        return '${Plan.dayNames[day - 1]} is normally a ${p.modeName(id)} day now.';
+      case 'rename_mode':
+        final id = p.findMode(a.str('mode'));
+        if (id == null || a.str('name').trim().isEmpty) return 'Tell me which mode and its new name.';
+        p.renameMode(id, a.str('name'));
+        changed();
+        return 'That mode is called ${p.modeName(id)} now.';
+      case 'theme':
+        final day = a.integer('day', p.weekday).clamp(1, 7);
+        p.setTheme(day, a.str('theme'));
+        await planChanged();
+        return '${Plan.dayNames[day - 1]}: ${p.theme(day).isEmpty ? 'no theme' : p.theme(day)}.';
+      case 'block':
+        final find = a.str('match').toLowerCase();
+        final had = p.blocks.where((b) => a.str('id').isNotEmpty ? b.id == a.str('id') : find.isNotEmpty && b.title.toLowerCase().contains(find)).firstOrNull;
+        if (had == null && (find.isNotEmpty || a.str('id').isNotEmpty)) return 'I could not find that block in your plan.';
+        if (a.args['remove'] == true) {
+          if (had == null) return 'Tell me which block to remove.';
+          p.drop(had.id);
+        } else {
+          final b = had ?? PlanBlock(id: p.newId(), title: '', days: [p.weekday], modes: [p.mode]);
+          if (a.str('title').isNotEmpty) b.title = a.str('title');
+          if (a.args.containsKey('from')) b.from = Plan.minutesOf(a.args['from']);
+          if (a.args.containsKey('to')) b.to = Plan.minutesOf(a.args['to']);
+          if (a.args['days'] is List) b.days = [for (final d in a.args['days'] as List) if (d is num && d >= 1 && d <= 7) d.toInt()];
+          if (a.args['modes'] is List) b.modes = [for (final m in a.args['modes'] as List) p.findMode('$m')].whereType<String>().toList();
+          if (a.args['stat'] != null) b.stat = statFrom(a.str('stat'));
+          if (a.args['kind'] != null) b.kind = blockKindFrom(a.args['kind']);
+          if (a.args['alarm'] is bool) b.alarm = a.args['alarm'] as bool;
+          if (a.args['quest'] is bool) b.quest = a.args['quest'] as bool;
+          final err = p.save(b);
+          if (err != null) return err;
+        }
+        await planChanged();
+        return a.args['remove'] == true ? 'Removed from your plan.' : 'Your plan is updated.';
+    }
+    return p.nowLine();
+  }
+
   Future<void> dismissAlarm() async {
     final a = alarmRinging.value;
     alarmRinging.value = null;
     await HesNative.stopRinging();
     if (a == null) return;
     final at = DateTime.fromMillisecondsSinceEpoch((a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch);
+    final wake = state.alarms.where((x) => x.id == '${a['id']}').firstOrNull?.wakeQuest ?? true;
     announce(e.alarmDismissed('${a['id']}', lateBy: DateTime.now().difference(at)));
     changed();
     await scheduleAlarms();
-    await briefing();
+    if (wake) {
+      await briefing();
+    } else {
+      final line = Plan(e).nowLine(); // a block of the plan starts: say which, not the whole morning
+      chat.add(ChatLine(false, line, source: 'plan'));
+      if (state.settings.voiceOn) await HesVoice.instance.say(line);
+    }
   }
 
   /// Morning briefing (after an alarm) or evening debrief.
@@ -885,6 +1014,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
     } else {
       buf.write('Good morning, ${state.profile.name}. Level ${e.level.level}, rank ${e.rank}. ');
       if (e.inPenaltyZone) buf.write('You are in the Penalty Zone. Clear the recovery quest first. ');
+      final plan = Plan(e);
+      if (plan.on) buf.write('${plan.modeName(plan.mode)} day${plan.theme(plan.weekday).isEmpty ? '' : ', theme ${plan.theme(plan.weekday)}'}. ');
       buf.write('Today: ${open.map((q) => q.title).take(4).join('; ')}. ');
       if (cal.isNotEmpty) buf.write('Dungeons on your calendar: ${cal.take(3).map((c) => c['title']).join(', ')}. ');
     }
@@ -1303,6 +1434,10 @@ class HesController extends GetxService with WidgetsBindingObserver {
         return await HesNative.accessibilityOn() ? line : '$line Turn on HES Phone Control (System → Permissions): it draws the lock.';
       case 'lock_phone':
         return await HesNative.lockNow() ? null : 'Turn on HES Phone Control or HES Security (System → Security) so I can lock the screen.';
+      case 'edit':
+        return _editAction(a);
+      case 'plan':
+        return _planAction(Plan(eng), a);
       case 'profile':
         final p = Progression(eng).applyProfile(a.args);
         announce(p.notices);

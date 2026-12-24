@@ -7,7 +7,8 @@ void main() {
   late HesEngine e;
   late LaptopShield shield;
   setUp(() {
-    e = HesEngine(HesEngine.newPlayer(), clock: FixedClock(DateTime(2026, 12, 23, 12)));
+    final clock = FixedClock(DateTime(2026, 12, 23, 12)); // the player too: a player made "today" has missed quests on the 23rd
+    e = HesEngine(HesEngine.newPlayer(clock: clock), clock: clock);
     e.rollover();
     shield = LaptopShield(e);
   });

@@ -15,6 +15,7 @@ import 'linux_view.dart';
 import 'memory_vault_view.dart';
 import 'overlay_studio_view.dart';
 import 'phone_views.dart';
+import 'plan_view.dart';
 import 'script_studio_view.dart';
 import 'system_health_view.dart';
 import 'system_tab.dart';
@@ -24,6 +25,8 @@ import 'upgrades_view.dart';
 class SelfPages {
   static final Map<String, (String, Widget Function())> pages = {
     'shield': ('Focus Shield', () => const GuardView()),
+    'plan': ('Plan', () => const PlanView()),
+    'gym': ('Gym', () => const PlanView(initialTab: 3)),
     'alarms': ('Alarms', () => const AlarmsView()),
     'brain': ('Brain & Voice', () => const BrainView()),
     'memory': ('Memory & Soul Vault', () => const MemoryVaultView()),
@@ -52,7 +55,7 @@ class SelfPages {
   };
 
   static const aliases = {
-    'focus shield': 'shield', 'guard': 'shield', 'voice': 'brain', 'brain and voice': 'brain', 'brain & voice': 'brain',
+    'timetable': 'plan', 'schedule': 'plan', 'my plan': 'plan', 'four mode': 'plan', 'workout': 'gym', 'focus shield': 'shield', 'guard': 'shield', 'voice': 'brain', 'brain and voice': 'brain', 'brain & voice': 'brain',
     'memory vault': 'memory', 'facts': 'memory', 'icm': 'memory', 'soul': 'soul_body', 'body': 'soul_body', 'soul and body': 'soul_body',
     'popups': 'overlays', 'popup': 'overlays', 'code forge': 'overlays', 'paste code': 'overlays', 'notifications code': 'overlays',
     'script': 'scripts', 'macros': 'scripts', 'follow me': 'scripts', 'recorder': 'scripts',

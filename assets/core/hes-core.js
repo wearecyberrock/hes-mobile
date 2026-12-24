@@ -254,6 +254,8 @@
   // ---- the view ------------------------------------------------------------------------------------------------------
   function mount(host, opts) {
     opts = opts || {};
+    // A small face (the phone): the same core with far fewer lights, less bloom and no names, so its shape stays readable.
+    const small = !!opts.compact;
     const doc = host.ownerDocument || document;
     const win = doc.defaultView || root;
     const cv = doc.createElement('canvas');
@@ -278,7 +280,7 @@
       // Assimilis V2: reactive 1,200-particle murmuration & 3D morph core rendered natively on the Core canvas.
       eyeHost.className = 'core-eye core-particles';
       if (engine && typeof engine.createSwarm === 'function') {
-        swarm = engine.createSwarm(doc, { count: opts.particles || PARTICLE_COUNT, autoSpin: true });
+        swarm = engine.createSwarm(doc, { count: opts.particles || (small ? 220 : PARTICLE_COUNT), autoSpin: true });
       }
     }
     const reduced = () => { try { return win.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (_) { return false; } };
@@ -461,11 +463,13 @@
         [[0, 0], [-1.5, 0], [1.5, 0], [0, -1.5], [0, 1.5]].forEach(([x, y]) => g.drawImage(B.a, x, y));
       }
       g.globalCompositeOperation = 'lighter';                      // and the unblurred layer on top: a tighter glow
-      g.globalAlpha = 0.55;
+      g.globalAlpha = small ? 0 : 0.55;
       g.drawImage(B.a, 0, 0);
       g.globalAlpha = 1;
       ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = small ? 0.45 : 1;
       ctx.drawImage(B.b, 0, 0, S.w, S.h);                          // one full-size layer, added over the picture
+      ctx.globalAlpha = 1;
     }
 
     function ringScale() {
@@ -494,7 +498,8 @@
       ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
-      if (S.fused) {
+      if (small) ctx.clearRect(0, 0, S.w, S.h);
+      else if (S.fused) {
         ctx.clearRect(0, 0, S.w, S.h);
         if (!docked) {
           // Centered fused Core: translucent radial stage so Canvas breathes subtly behind the 3D Core.
@@ -641,7 +646,7 @@
 
       centre(ctx, bl, v, C, t, still);
       if (!C.flat) bloomEnd(ctx);
-      if (!(S.fused && docked)) words(ctx, v, C, spin, where, N);
+      if (!small && !(S.fused && docked)) words(ctx, v, C, spin, where, N);
 
       // The eye sits on the centre.
       placeEye(v);
@@ -921,7 +926,7 @@
     // The centre: reactive 1,200-particle murmuration orb (or legacy white-hot core) inside three segmented rings.
     function centre(ctx, bl, v, C, t, still) {
       const pulse = 1 + 0.25 * S.level + (S.state === 'thinking' && !still ? 0.06 * Math.sin(t * 5) : 0);
-      const hotR = v.R * (swarm ? 0.28 : 0.4) * pulse;
+      const hotR = v.R * (small ? 0.46 : swarm ? 0.28 : 0.4) * pulse;
       if (!C.flat) {                                                // a flat theme has no white-hot centre, only the rings
         const core = ctx.createRadialGradient(v.cx, v.cy, 0, v.cx, v.cy, hotR);
         if (swarm) {
@@ -947,10 +952,11 @@
         bl.fillStyle = g;
         bl.fillRect(v.cx - br, v.cy - br, br * 2, br * 2);
       }
-      if (swarm) swarm.stepAndDraw(ctx, bl, v, C, t, still, S, pulse);
+      if (swarm) swarm.stepAndDraw(ctx, bl, v, C, t, still, S, pulse, small ? { ballR: v.R * 0.31 * pulse } : null);
       // radius, segments, turn, width, colour, alpha
       [[0.19, 24, 1, 3.2, C.glow, 0.6], [0.226, 60, -1, 1.4, C.hot, 0.5], [0.265, 12, 1, 4.6, C.glow, 0.45]].forEach(([rr, n, dir, lw, col, a]) => {
-        const r = v.R * rr * pulse, a0 = t * 0.15 * dir;
+        if (small && n !== 60) return;                              // one thin ring round the centre, not three
+        const r = v.R * rr * (small ? 1.75 : 1) * pulse, a0 = t * 0.15 * dir;
         const path = Path ? new Path() : null;
         if (!path) return;
         for (let s = 0; s < n; s += 1) {
@@ -967,7 +973,7 @@
         for (let s = 0; s < spokes; s += 1) {
           const ang = (s / spokes) * TAU + t * 0.28;
           const amp = (0.015 + 0.045 * lvl * (0.5 + 0.5 * Math.sin(t * 9 + s * 1.7)));
-          const r0 = v.R * 0.275 * pulse, r1 = v.R * (0.275 + amp) * pulse;
+          const base = small ? 0.42 : 0.275, r0 = v.R * base * pulse, r1 = v.R * (base + amp) * pulse;
           bars.moveTo(v.cx + Math.cos(ang) * r0, v.cy + Math.sin(ang) * r0);
           bars.lineTo(v.cx + Math.cos(ang) * r1, v.cy + Math.sin(ang) * r1);
         }

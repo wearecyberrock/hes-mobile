@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../assimilis/links/hermes_link.dart';
 import '../engine/engine.dart';
 import '../engine/models.dart';
+import '../engine/plan.dart';
 import '../signals/phone_signals.dart';
 
 /// One dated folder of everything HES recorded since the last send. Assimilis (or Drive, or anything) reads it:
@@ -20,6 +21,8 @@ import '../signals/phone_signals.dart';
 ///     quests.json       open and finished quests
 ///     meals.csv         meals since the last snapshot
 ///     screen-time.csv   minutes per app today (Usage Access)
+///     plan.json         the player's plan: modes, timetable, skills, gym programme, weekly score
+///     timetable.csv     the same timetable as a table to open or print
 ///     signals.json      the last days from the phone: sleep estimate, night use, pickups, unlocks, app minutes
 ///     state.json        the full HES state (secrets and private photos excluded)
 ///     photos/           meal photos, only if you allow it
@@ -63,6 +66,7 @@ class HesSnapshot {
       'class': s.profile.mainClass,
       'subclass': s.profile.subclass,
       'title': s.profile.activeTitle,
+      'aim': s.profile.aim,
       'paths': s.profile.paths.map((p) => p.name).toList(),
       'level': lvl.level,
       'xp': lvl.xp,
@@ -109,6 +113,17 @@ class HesSnapshot {
       }));
     }
 
+    final plan = Plan(e);
+    if (plan.exists) {
+      put('plan.json', enc.convert({
+        ...plan.shareable(),
+        'today': {'mode': plan.modeName(plan.mode), 'theme': plan.theme(plan.weekday)},
+        'skillLevels': {for (final k in s.skills) k.name: {'level': k.level, 'next': plan.nextStep(k.id) ?? ''}},
+        'score': {for (final c in plan.criteria) c.text: plan.score(plan.week, c.id)},
+      }));
+      put('timetable.csv', plan.csv());
+    }
+
     // Full state minus anything that must stay on the phone.
     final shareable = s.toJson()
       ..['meals'] = s.meals.map((m) => (m.toJson()..remove('photoPath'))).toList();
@@ -130,6 +145,12 @@ class HesSnapshot {
       ..writeln('## Since last sync (${newEvents.length} events)');
     for (final x in newEvents.reversed.take(60)) {
       md.writeln('- ${DateTime.fromMillisecondsSinceEpoch(x.at).toIso8601String().substring(0, 16)} · ${x.kind} · ${x.summary}${x.xp != 0 ? ' (${x.xp > 0 ? '+' : ''}${x.xp} XP)' : ''}');
+    }
+    if (plan.on) {
+      md
+        ..writeln()
+        ..writeln('## Plan')
+        ..writeln(plan.brief());
     }
     if (entries.isNotEmpty) {
       md
@@ -161,6 +182,7 @@ Sent by the HES (Human Efficiency System) Android app. Plain files for any Assim
 - `journal.md` readable summary · `stats.json` level/rank/stats (+ `assimilisBranches`)
 - `events.jsonl` one JSON event per line since the previous snapshot · `quests.json`
 - `meals.csv` · `screen-time.csv` · `state.json` full HES state (no secrets, no private photos)
+- `plan.json` and `timetable.csv` the player's plan (modes, timetable, skills, gym programme, weekly score), when they have one
 - `signals.json` the last days from the phone: sleep estimate, night use, pickups, unlocks, minutes per app and category
 - `photos/` meal photos (only when the player allows it)
 - `MANIFEST.json` is uploaded last and lists every file with its size and sha256. A folder without it is still

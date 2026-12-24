@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'engine.dart';
 import 'models.dart';
+import 'real_class.dart';
 
 /// One milestone the System watches for. [title] is also granted as a wearable title when [grants] is set.
 class Milestone {
@@ -133,8 +134,12 @@ class Progression {
     return [SystemNotice('SYSTEM // TITLE', 'TITLE ACQUIRED: $t', why.isEmpty ? 'A new title.' : why, NoticeLevel.gold)];
   }
 
-  /// The class the stats point to: the top stat names it, the second is the subclass, and the level adds a tier.
+  /// The player's class. With an aim it is the real-world one ("doctor" → Doctor), and the subclass is the second aim or
+  /// how far along they are. Without an aim the stats choose: the top stat names it, the second is the subclass, and the
+  /// level adds a tier.
   (String, String) suggestedClass() {
+    final real = RealClass.of(s.profile.aim);
+    if (real != null) return (real.$1.name, real.$2?.name ?? RealClass.stage(e.level.level));
     final ranked = StatId.values.toList()..sort((a, b) => (s.stats[b] ?? 0).compareTo(s.stats[a] ?? 0));
     final lv = e.level.level;
     final tier = lv >= 60 ? 'Grand ' : lv >= 30 ? 'High ' : '';
@@ -145,7 +150,8 @@ class Progression {
   List<SystemNotice> evolveClass({bool force = false}) {
     if (!s.profile.classAuto) return const [];
     final lv = e.level.level;
-    if (lv < classFromLevel && !force) return const [];
+    final byAim = RealClass.of(s.profile.aim) != null;
+    if (lv < classFromLevel && !force && !byAim) return const [];
     if (!force && (s.ext['classLevel'] as num?)?.toInt() == lv) return const [];
     s.ext['classLevel'] = lv;
     final (main, sub) = suggestedClass();
@@ -154,8 +160,8 @@ class Progression {
     s.profile
       ..mainClass = main
       ..subclass = sub;
-    e.event('level', 'Class: $was → $main / $sub (from your stats)', meta: {'class': main});
-    return [SystemNotice('SYSTEM // CLASS CHANGE', main.toUpperCase(), 'Subclass: $sub. Your strongest stats chose it.', NoticeLevel.gold)];
+    e.event('level', 'Class: $was → $main / $sub (from your ${byAim ? 'aim' : 'stats'})', meta: {'class': main});
+    return [SystemNotice('SYSTEM // CLASS CHANGE', main.toUpperCase(), byAim ? 'Your aim in real life is your class. ${RealClass.of(s.profile.aim)!.$2 == null ? 'You are at $sub stage.' : 'Second class: $sub.'}' : 'Subclass: $sub. Your strongest stats chose it.', NoticeLevel.gold)];
   }
 
   /// A milestone the Core or the Game Master noticed (a first client, a 10 km run): at most [customPerDay] a day.
@@ -181,8 +187,8 @@ class Progression {
     return _award(id, name, _cut(desc, 160).isEmpty ? 'Earned.' : _cut(desc, 160), ap: 1, source: source);
   }
 
-  /// The player's own profile change, asked for in chat. Keys (all optional): name, class (or main), subclass (or sub),
-  /// title, remove_title, bio, paths, why. `"class": "auto"` hands the class back to the stats.
+  /// The player's own profile change, asked for in chat. Keys (all optional): name, aim (the class comes from it), class (or main),
+  /// subclass (or sub), title, remove_title, bio, paths, why. `"class": "auto"` hands the class back to the aim or the stats.
   ({List<SystemNotice> notices, List<String> done}) applyProfile(Map<String, dynamic> a) {
     final notices = <SystemNotice>[];
     final done = <String>[];
@@ -200,13 +206,21 @@ class Progression {
       s.profile.name = name;
       done.add('Name: $name');
     }
+    final aim = _cut(arg(['aim']), 80);
+    if (aim.isNotEmpty) {
+      s.profile.aim = aim.toLowerCase() == 'none' ? '' : aim;
+      s.profile.classAuto = true;
+      s.ext.remove('classLevel');
+      notices.addAll(evolveClass(force: true));
+      done.add(s.profile.aim.isEmpty ? 'Aim cleared' : 'Aim: $aim · class ${s.profile.mainClass} / ${s.profile.subclass}');
+    }
     final main = _cut(arg(['class', 'main', 'mainClass']), 32);
     final sub = _cut(arg(['subclass', 'sub']), 32);
     if (main.toLowerCase() == 'auto') {
       s.profile.classAuto = true;
       s.ext.remove('classLevel');
       notices.addAll(evolveClass(force: true));
-      done.add('Class: ${s.profile.mainClass} (follows your stats)');
+      done.add('Class: ${s.profile.mainClass} (follows your ${s.profile.aim.isEmpty ? 'stats' : 'aim'})');
     } else if (main.isNotEmpty || sub.isNotEmpty) {
       final was = s.profile.mainClass;
       if (main.isNotEmpty) s.profile.mainClass = main;
@@ -255,7 +269,7 @@ class Progression {
   String brief() {
     final p = s.profile;
     final last = recent.take(5).map((a) => a['title']).join(', ');
-    return 'PROFILE: ${p.name} · class ${p.mainClass}${p.subclass.isEmpty ? '' : ' / ${p.subclass}'}${p.classAuto ? ' (auto: follows the stats)' : ''} · '
+    return 'PROFILE: ${p.name} · class ${p.mainClass}${p.subclass.isEmpty ? '' : ' / ${p.subclass}'}${p.classAuto ? ' (auto: follows the ${p.aim.isEmpty ? 'stats' : 'aim'})' : ''}${p.aim.isEmpty ? '' : ' · aims to be: ${p.aim}'} · '
         'title [${p.activeTitle}] · ${p.achievements.length} achievements${last.isEmpty ? '' : ' (latest: $last)'}'
         '${p.bio.isEmpty ? '' : '\nABOUT THE PLAYER: ${p.bio}'}\n';
   }

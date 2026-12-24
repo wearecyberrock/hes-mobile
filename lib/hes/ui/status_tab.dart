@@ -399,7 +399,7 @@ class AchievementsView extends StatelessWidget {
         final list = Progression(hes.e).recent;
         final p = hes.state.profile;
         return ListView(padding: const EdgeInsets.all(14), children: [
-          Text('${p.mainClass}${p.subclass.isEmpty ? '' : ' · ${p.subclass}'}${p.classAuto ? '  (follows your stats)' : ''}', style: AssimilisBrand.label(11)),
+          Text('${p.mainClass}${p.subclass.isEmpty ? '' : ' · ${p.subclass}'}${p.classAuto ? '  (follows your ${p.aim.isEmpty ? 'stats' : 'aim: ${p.aim}'})' : ''}', style: AssimilisBrand.label(11)),
           if (p.activeTitle.isNotEmpty) Text('[${p.activeTitle}]', style: AssimilisBrand.label(11, color: Hes.gold)),
           const SizedBox(height: 10),
           for (final a in list)
