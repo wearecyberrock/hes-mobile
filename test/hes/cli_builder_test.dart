@@ -229,6 +229,16 @@ void main() {
       asked.clear();
       expect((await HesBrain.instance.think('how are you', e)).reply, 'from chatgpt');
       expect(asked, [BrainSource.chatgpt]);
+      // Switched off: never asked, and the last one cannot be.
+      asked.clear();
+      expect(await HesBrain.instance.setSwitch(BrainSource.chatgpt, false), isTrue);
+      expect(await HesBrain.instance.setSwitch(BrainSource.assimilis, false), isTrue);
+      expect((await HesBrain.instance.think('how are you', e)).reply, 'from apiKey');
+      expect((await HesBrain.instance.fullOrder).length, HesBrain.defaultOrder.length);
+      for (final s in [BrainSource.apiKey, BrainSource.local]) {
+        await HesBrain.instance.setSwitch(s, false);
+      }
+      expect(await HesBrain.instance.setSwitch(BrainSource.cli, false), isFalse);
       expect(HermesLink.isGone('https://elevedenbot.tech/'), isTrue);
       expect(HermesLink.isGone('http://192.168.0.2:8780'), isFalse);
     });

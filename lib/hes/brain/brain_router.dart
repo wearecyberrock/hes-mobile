@@ -147,7 +147,30 @@ class HesBrain {
   static const defaultOrder = [BrainSource.chatgpt, BrainSource.cli, BrainSource.assimilis, BrainSource.apiKey, BrainSource.local];
   static const _kOrder = 'hes_brain_order';
 
-  Future<List<BrainSource>> get autoOrder async => parseOrder((await SharedPreferences.getInstance()).getStringList(_kOrder));
+  static const _kOff = 'hes_brain_off';
+
+  /// Every brain in the player's order, the switched-off ones too.
+  Future<List<BrainSource>> get fullOrder async => parseOrder((await SharedPreferences.getInstance()).getStringList(_kOrder));
+  Future<Set<BrainSource>> get switchedOff async {
+    final names = (await SharedPreferences.getInstance()).getStringList(_kOff) ?? const [];
+    return {for (final s in defaultOrder) if (names.contains(s.name)) s};
+  }
+
+  /// The brains Auto may ask, in order.
+  Future<List<BrainSource>> get autoOrder async {
+    final off = await switchedOff;
+    return [for (final s in await fullOrder) if (!off.contains(s)) s];
+  }
+
+  /// False when it is the last one on: Auto needs somebody to ask.
+  Future<bool> setSwitch(BrainSource s, bool on) async {
+    final off = {...await switchedOff};
+    on ? off.remove(s) : off.add(s);
+    if (off.length >= defaultOrder.length) return false;
+    _restUntil.clear();
+    await (await SharedPreferences.getInstance()).setStringList(_kOff, [for (final x in off) x.name]);
+    return true;
+  }
 
   /// Pure, for tests: the saved names in their order; unknown ones dropped, missing ones added at the end.
   static List<BrainSource> parseOrder(List<String>? names) => {
@@ -776,7 +799,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
     final chosen = await source;
     // Longer jobs (add-ons, phone tasks, replies in the owner's name): the small on-phone model is the last resort.
     final auto = await autoOrder;
-    final order = orderFor(chosen, cli: cli, auto: [...auto.where((s) => s != BrainSource.local), BrainSource.local]);
+    final order = orderFor(chosen, cli: cli, auto: [...auto.where((s) => s != BrainSource.local), ...auto.where((s) => s == BrainSource.local)]);
     final ready = await _ready(order);
     final errors = <String>[];
     final input = messages.isEmpty ? '' : '${messages.last['content'] ?? ''}';

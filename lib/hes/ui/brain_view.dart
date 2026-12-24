@@ -33,6 +33,7 @@ class _BrainViewState extends State<BrainView> {
   String _cli = 'claude';
   final _avail = <BrainSource, bool>{};
   List<BrainSource> _order = HesBrain.defaultOrder;
+  Set<BrainSource> _off = {};
   bool _coreInstalled = false;
   String? _chatgpt;
   String _assimilisUrl = '';
@@ -48,7 +49,8 @@ class _BrainViewState extends State<BrainView> {
     final b = HesBrain.instance;
     final src = await b.source;
     final cli = await b.cli;
-    final order = await b.autoOrder;
+    final order = await b.fullOrder;
+    final off = await b.switchedOff;
     for (final s in BrainSource.values) {
       if (s != BrainSource.auto) _avail[s] = await b.available(s);
     }
@@ -60,6 +62,7 @@ class _BrainViewState extends State<BrainView> {
       _source = src;
       _cli = cli;
       _order = order;
+      _off = off;
       _coreInstalled = core;
       _chatgpt = gpt;
       _assimilisUrl = url;
@@ -76,7 +79,7 @@ class _BrainViewState extends State<BrainView> {
       };
 
   static String _desc(BrainSource s) => switch (s) {
-        BrainSource.auto => 'Asks in the order below. One that is missing is passed over; one that fails or is too slow is left alone for 5 minutes.',
+        BrainSource.auto => 'Asks in the order below. One that is missing is passed over; one that fails or is too slow is left alone for 5 minutes. To use no order at all, pick one brain here instead.',
         BrainSource.assimilis => 'Uses whatever models your Assimilis has (Claude, GPT, Antigravity, local). Easiest: pair once.',
         BrainSource.chatgpt => 'Sign in with your ChatGPT account. No key needed.',
         BrainSource.apiKey => 'Optional. Any OpenAI-compatible provider key.',
@@ -101,7 +104,7 @@ class _BrainViewState extends State<BrainView> {
             groupValue: _source,
             dense: true,
             title: Row(children: [
-              Text(_name(s), style: AssimilisBrand.body(14)),
+              Flexible(child: Text(_name(s), style: AssimilisBrand.body(14))),
               const SizedBox(width: 8),
               if (s != BrainSource.auto)
                 Icon(_avail[s] == true ? Icons.circle : Icons.circle_outlined, size: 9, color: _avail[s] == true ? Hes.green : AssimilisBrand.faint),
@@ -120,19 +123,28 @@ class _BrainViewState extends State<BrainView> {
               dense: true,
               leading: Text('${i + 1}', style: AssimilisBrand.body(14)),
               title: Text(_name(s), style: AssimilisBrand.body(14)),
-              subtitle: Text(_avail[s] == true ? 'Ready' : 'Not set up: passed over', style: AssimilisBrand.label(9)),
-              trailing: i == 0
-                  ? null
-                  : IconButton(
-                      tooltip: 'Ask ${_name(s)} sooner',
-                      icon: const Icon(Icons.arrow_upward, size: 18),
-                      onPressed: () async {
-                        final next = [..._order]..removeAt(i);
-                        next.insert(i - 1, s);
-                        setState(() => _order = next);
-                        await HesBrain.instance.setAutoOrder(next);
-                      },
-                    ),
+              subtitle: Text(_off.contains(s) ? 'Off: never asked' : _avail[s] == true ? 'Ready' : 'Not set up: passed over', style: AssimilisBrand.label(9)),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (i > 0)
+                  IconButton(
+                    tooltip: 'Ask ${_name(s)} sooner',
+                    icon: const Icon(Icons.arrow_upward, size: 18),
+                    onPressed: () async {
+                      final next = [..._order]..removeAt(i);
+                      next.insert(i - 1, s);
+                      setState(() => _order = next);
+                      await HesBrain.instance.setAutoOrder(next);
+                    },
+                  ),
+                Switch(
+                  value: !_off.contains(s),
+                  onChanged: (on) async {
+                    if (!await HesBrain.instance.setSwitch(s, on)) return Hes.toast('One brain must stay on');
+                    final off = await HesBrain.instance.switchedOff;
+                    if (mounted) setState(() => _off = off);
+                  },
+                ),
+              ]),
             ),
         ],
         if (_source == BrainSource.cli)
