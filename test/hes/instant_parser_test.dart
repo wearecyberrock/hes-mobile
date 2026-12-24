@@ -51,6 +51,18 @@ void main() {
     expect(one('unblock the youtube app')!.str('app'), 'youtube');
   });
 
+  test('a website is a site, not an app, and a reason goes to the brain', () {
+    for (final t in ['block the website example.com', 'block example.com', 'Block www.example.com.']) {
+      expect(one(t)!.type, 'block_site', reason: t);
+      expect(one(t)!.str('site'), 'example.com', reason: t);
+    }
+    expect(one('unblock the site example.com')!.type, 'unblock_site');
+    expect(one('unblock example.com')!.str('site'), 'example.com');
+    expect(one('unblock example.com. I am just bored'), isNull);
+    expect(one('unlock tiktok because I need it for class'), isNull);
+    expect(one('unlock tiktok')!.type, 'unguard');
+  });
+
   test('alarms', () {
     final a = one('set an alarm for 6:30am weekdays')!;
     expect(a.type, 'alarm');

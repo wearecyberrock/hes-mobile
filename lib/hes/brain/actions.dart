@@ -1,4 +1,5 @@
 import '../engine/addon_seeds.dart';
+import '../engine/engine.dart';
 import '../engine/models.dart';
 import '../engine/real_class.dart';
 import '../../hub/shadow_brain.dart';
@@ -250,6 +251,9 @@ class InstantParser {
 
     // Guard: "lock tiktok", "block instagram after 20 min", "limit youtube to 30 minutes"
     final guard = RegExp(r'^(?:lock|block|restrict|limit|shield|guard) (.+?)(?: (?:after|to|for|at) (\d+) ?(?:m|min|mins|minutes))?$').firstMatch(l);
+    // "block the website reddit.com" is a site, not an app of that name
+    final site = guard != null && guard.group(2) == null ? _site(guard.group(1)!) : null;
+    if (site != null) return r('Blocking the website $site.', [BrainAction('block_site', {'site': site})]);
     if (guard != null) {
       final app = cleanApp(guard.group(1)!);
       final minutes = int.tryParse(guard.group(2) ?? '');
@@ -269,7 +273,10 @@ class InstantParser {
           ]);
     }
     final unguard = RegExp(r'^(?:unlock|unblock|unshield|stop (?:blocking|guarding)) (.+)$').firstMatch(l);
-    if (unguard != null) {
+    // With a reason in the same breath, the brain weighs it with them instead.
+    if (unguard != null && !RegExp(r"[.!?,;]\s+\S|\b(?:because|cause|cuz|since|so i|i (?:am|need|want)|i'm|for \d+)\b").hasMatch(unguard.group(1)!)) {
+      final site = _site(unguard.group(1)!);
+      if (site != null) return r('Requesting to unblock $site.', [BrainAction('unblock_site', {'site': site})]);
       final app = cleanApp(unguard.group(1)!);
       return r('Requesting to lift the shield on ${_title(app)}.', [BrainAction('unguard', {'app': app})]);
     }
@@ -581,6 +588,12 @@ class InstantParser {
 
     return null;
   }
+
+  static String? _site(String words) => HesEngine.siteOf(words
+      .trim()
+      .replaceFirst(RegExp(r'^(?:(?:the|my|this) )?(?:(?:web ?site|site|web ?page|page) )?'), '')
+      .replaceFirst(RegExp(r' (?:web ?site|site|page)$'), '')
+      .replaceFirst(RegExp(r'[.!?]+$'), ''));
 
   static String _title(String app) => app.isEmpty ? app : app[0].toUpperCase() + app.substring(1);
 
