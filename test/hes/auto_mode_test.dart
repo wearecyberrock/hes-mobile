@@ -266,7 +266,7 @@ void main() {
       });
       expect(sawAuto, isFalse);
       // The brain cannot turn auto mode back on.
-      expect(await hes.run(const BrainAction('auto_mode', {'kill': false})), contains('Only you'));
+      expect(await hes.run(const BrainAction('auto_mode', {'kill': false})), contains('Only the player'));
       expect(AutoMode(hes.state.ext).killed, isTrue);
     });
 

@@ -70,7 +70,9 @@ class BrainAction {
     'send_media', // {to, app?: whatsapp, path? | url? | photo: true, caption?}  sends a photo, video or file (photo: the one attached to this chat)
     'tool', // {slug, args:{...}}  runs a connected-app tool (Composio: Gmail, Calendar, Docs, Drive, Sheets, YouTube...) that changes something
     'post', // {app: youtube|tiktok|instagram, photo?:true | url? | path?, caption?, title?}  posts media from the phone (official API via "tool" when connected, else on screen)
-    'auto_mode', // {kill: true}  the kill switch; turning auto actions on is only in Settings
+    'auto_mode', // {kill: true}  the kill switch
+    'protect', // {what: adult_sites|auto|auto_limit|undo_seconds|kill|pin|theft_word|login|api_key, on?, kind?, value?, perHour?, perDay?, gapSec?}  security changes, through the Council
+    'council', // {do: agree|refuse|drop, why, minutes?}  the outcome of talking a guarded change through (engine/council.dart)
     'hes_setting', // {key, value}  HES changes one of its own settings (HesSelf.settingKeys)
     'hes_open', // {page}  HES opens one of its own screens
     'save_overlay', // {name, description?, mode?, triggerKind?, triggerConfig?, escalation?, actions?, html?, perms?}

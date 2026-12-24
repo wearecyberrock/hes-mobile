@@ -97,7 +97,8 @@ class Progression {
 
   static bool _rankAtLeast(String now, String want) => _rankIndex(now) >= _rankIndex(want);
 
-  bool has(String id) => s.profile.achievements.any((a) => a['id'] == id);
+  /// One the player removed counts as had, so it does not come straight back.
+  bool has(String id) => s.profile.achievements.any((a) => a['id'] == id) || ((s.ext['achievementsGone'] as List?) ?? const []).contains(id);
 
   /// Checks every milestone and the class; returns the popups for anything new. Cheap: call after any change.
   List<SystemNotice> check() {

@@ -35,6 +35,7 @@ import 'brain/game_master.dart';
 import 'brain/skills.dart';
 import 'brain/token_meter.dart';
 import 'chat/chat_sessions.dart';
+import 'engine/council.dart';
 import 'engine/addon_builder.dart';
 import 'engine/addon_live.dart';
 import 'engine/addon_perms.dart';
@@ -77,6 +78,7 @@ import 'tools/sales.dart';
 import 'tools/post_queue.dart';
 import 'tools/termux_cli.dart';
 import 'tools/builtin_linux.dart';
+import 'ui/council_card.dart';
 import 'ui/self_pages.dart';
 import 'security/security_center.dart';
 import 'signals/phone_signals.dart';
@@ -423,6 +425,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
   Future<void> reconcile() async {
     final out = <SystemNotice>[];
     out.addAll(e.rollover());
+    unawaited(_councilBack());
     if (e.settlePacts().isNotEmpty) out.add(const SystemNotice('SYSTEM // GUARD', 'PACT UPDATED', 'A Pact change finished its cooldown and is now active.'));
     for (final r in await HesNative.drainGuardReports()) {
       out.addAll(e.ingestGuardReport(r));
@@ -898,10 +901,10 @@ class HesController extends GetxService with WidgetsBindingObserver {
   }
 
   /// The chat's `edit` action: [HesEditor] checks and changes, then the phone side follows (alarms, popups, shields).
-  Future<String> _editAction(BrainAction a) async {
+  Future<String> _editAction(BrainAction a, {bool agreed = false}) async {
     final rang = {for (final x in state.alarms) x.id};
     final ed = HesEditor(e);
-    final said = ed.apply(a.args);
+    final said = ed.apply(a.args, agreed: agreed);
     if (ed.failed) return said;
     e.event('system', 'Edited: $said');
     if (a.str('what').startsWith('dail')) e.reissueToday();
@@ -1159,12 +1162,19 @@ class HesController extends GetxService with WidgetsBindingObserver {
     busy.value = true;
     try {
       final history = chat.reversed.skip(1).take(8).toList().reversed.where((c) => c.source != 'system').map((c) => {'role': c.fromPlayer ? 'user' : 'assistant', 'content': c.text}).toList();
-      final r = await HesBrain.instance.think(t, e, history: history, imagePath: imagePath, extra: '${await signalsBrief()}${await sensesBrief()}', skill: skill, fast: voice);
+      final co = Council(state.ext)..hear(t, DateTime.now());
+      final c = co.open(DateTime.now());
+      if (c != null && Council.canOverrule(c) && Council.decides(t)) {
+        chat.add(ChatLine(false, await _council(const BrainAction('council', {'do': 'agree'}), t), source: 'council'));
+        changed();
+        return;
+      }
+      final r = await HesBrain.instance.think(t, e, history: history, imagePath: imagePath, extra: '${co.brief(DateTime.now())}${await signalsBrief()}${await sensesBrief()}', skill: skill, fast: voice, talk: c != null);
       final results = <String>[];
       final videos = <VideoHit>[];
       final links = <WebHit>[];
       for (final a in r.actions) {
-        final res = await run(a, imagePath: imagePath, videos: videos, links: links);
+        final res = await run(a, imagePath: imagePath, videos: videos, links: links, player: t);
         if (res != null && res.isNotEmpty) results.add(res);
       }
       final reply = [if (r.reply.isNotEmpty) r.reply, ...results.where((x) => !r.reply.contains(x))].join('\n');
@@ -1229,9 +1239,133 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   static String _title(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
+  // ── The Council: guarded changes are talked through first (engine/council.dart) ──
+
+  /// The player's own tap at the end. Replaced in tests.
+  Future<bool> Function(Map<String, dynamic> c, String why, int minutes) councilTap = (c, why, minutes) {
+    final sec = SecurityCenter(HesController.to.state.ext);
+    return councilCard(title: '${c['title']}', stake: '${c['stake']}', reason: why, minutes: minutes, pin: c['care'] == Care.vault.name && sec.hasPin ? sec : null);
+  };
+
+  Future<String?> _hold(BrainAction a, String? player) async {
+    var pkg = '', label = '';
+    if (const {'guard', 'unguard', 'app_lock'}.contains(a.type)) {
+      final app = await resolveApp(a.str('app'));
+      if (app == null) return null;
+      (pkg, label) = (app.package, app.label);
+    }
+    final ask = Council.weigh(a, e, pkg: pkg, label: label);
+    if (ask == null) return null;
+    if (player == null) return 'That is guarded: it would ${ask.title}. Only the player can ask for it, in the Core chat.';
+    if (ask.care == Care.reason && Council.gaveReason(player)) {
+      e.event('system', 'Council: agreed to ${ask.title}. Reason: ${player.length > 160 ? player.substring(0, 160) : player}');
+      return await run(a, agreed: true) ?? 'Done.';
+    }
+    final co = Council(state.ext), now = DateTime.now(), c = co.open(now);
+    if (c != null && c['title'] == ask.title) return _council(const BrainAction('council', {'do': 'agree'}), player); // asked again instead of agreeing
+    co.raise(a, ask, now);
+    changed();
+    return Council.question(co.open(now)!);
+  }
+
+  Future<String> _council(BrainAction v, String? player) async {
+    final co = Council(state.ext), c = co.open(DateTime.now());
+    if (c == null) return 'There is nothing waiting to be decided.';
+    if (player == null) return 'Only the player can answer the Council, in the Core chat.';
+    final said = Council.answers(c), why = v.str('why', said.isEmpty ? '' : said.last);
+    if (v.str('do') == 'drop') {
+      co.close();
+      e.event('system', 'Council: left alone (${c['title']})');
+      changed();
+      return 'Left as it was.';
+    }
+    if (v.str('do') != 'agree') {
+      return Council.canOverrule(c) ? 'You have the deciding vote. Say "I decide" and it goes to your card.' : 'Nothing is changed yet.';
+    }
+    if (!Council.enough(c)) return Council.question(c);
+    final a = Council.action(c), minutes = v.integer('minutes').clamp(0, 1440);
+    final timed = minutes > 0 && (a.type == 'unguard' || Council.reverse(a) != null) ? minutes : 0;
+    if (c['care'] != Care.reason.name && !await councilTap(c, why, timed)) {
+      co.close();
+      e.event('system', 'Council: the player left it (${c['title']})');
+      changed();
+      return 'Left as it was. Good call either way.';
+    }
+    co.close();
+    e.event('system', 'Council: agreed to ${c['title']}${timed > 0 ? ' for $timed min' : ''}. Reason: $why');
+    String? res;
+    if (a.type == 'unguard' && timed > 0) {
+      final app = await resolveApp(a.str('app'));
+      if (app == null) return 'I could not find "${a.str('app')}".';
+      passes[app.package] = DateTime.now().add(Duration(minutes: timed)).millisecondsSinceEpoch;
+      res = '${app.label} is open for $timed minutes. The shield stays up after that.';
+    } else {
+      res = await run(a, agreed: true);
+      if (timed > 0) {
+        co.later(Council.reverse(a)!, DateTime.now().add(Duration(minutes: timed)));
+        Timer(Duration(minutes: timed, seconds: 1), () => unawaited(_councilBack()));
+        res = '${res ?? 'Done.'} It goes back in $timed minutes.';
+      }
+    }
+    changed();
+    await pushGuard();
+    return res ?? 'Done.';
+  }
+
+  /// Puts time-limited changes back when their time is up (a timer, and every time HES wakes).
+  Future<void> _councilBack() async {
+    for (final a in Council(state.ext).due(DateTime.now())) {
+      await run(a);
+      announce([const SystemNotice('SYSTEM // COUNCIL', 'TIME IS UP', 'What you opened for a while is closed again.')], speak: false);
+    }
+    await pushGuard();
+  }
+
+  Future<String> _protect(BrainAction a) async {
+    final on = a.args['on'] == true, am = AutoMode(state.ext), kind = a.str('kind');
+    switch (a.str('what')) {
+      case 'adult_sites':
+        state.settings
+          ..blockAdultSites = on
+          ..adultOffRequestedAt = null;
+        await pushGuard();
+        return 'The adult-site block is ${on ? 'on' : 'off'}.';
+      case 'kill':
+        await setKill(on);
+        return 'Kill switch ${on ? 'on' : 'off'}.';
+      case 'auto':
+        if (!AutoMode.kinds.contains(kind)) return 'Auto mode covers ${AutoMode.kinds.join(', ')}.';
+        am.setOn(kind, on);
+        return '${AutoMode.labels[kind]}: ${on ? 'HES does it without asking, within its limits.' : 'HES asks you first.'}';
+      case 'auto_limit':
+        if (!AutoMode.kinds.contains(kind)) return 'Auto mode covers ${AutoMode.kinds.join(', ')}.';
+        final l = am.limit(kind);
+        am.setLimit(kind, AutoLimit(a.integer('perHour', l.perHour).clamp(1, 200), a.integer('perDay', l.perDay).clamp(1, 1000), a.integer('gapSec', l.gapSec).clamp(0, 3600)));
+        final n = am.limit(kind);
+        return '${AutoMode.labels[kind]}: at most ${n.perHour} an hour, ${n.perDay} a day, ${n.gapSec} s apart.';
+      case 'undo_seconds':
+        am.undoSeconds = a.integer('value', 10);
+        return 'You have ${am.undoSeconds} seconds to undo a send.';
+      case 'pin' || 'theft_word':
+        return '${SelfPages.open('security')} Type it there yourself: I never need to see it.';
+      case 'api_key':
+        return '${SelfPages.open('brain')} Type the key there yourself, not in chat.';
+      case 'login':
+        return '${SelfPages.open('connected_apps')} Sign in there yourself.';
+    }
+    return 'I can change: adult_sites, auto, auto_limit, undo_seconds, kill, pin, theft_word, login, api_key.';
+  }
+
   /// Runs one action. Returns a short result line for the chat (or null).
-  Future<String?> run(BrainAction a, {String? imagePath, List<VideoHit>? videos, List<WebHit>? links}) async {
+  /// [player]: the player's own words, only when they are talking to the Core; [agreed]: the Council let it through.
+  Future<String?> run(BrainAction a, {String? imagePath, List<VideoHit>? videos, List<WebHit>? links, String? player, bool agreed = false}) async {
     final eng = e;
+    a = Council.normal(a);
+    if (a.type == 'council') return _council(a, player);
+    if (!agreed) {
+      final held = await _hold(a, player);
+      if (held != null) return held;
+    }
     switch (a.type) {
       case 'log':
         announce(eng.logActivity(a.str('summary', 'Activity'), statFrom(a.str('stat'), InstantParser.statForText(a.str('summary')) ?? StatId.DSC),
@@ -1274,7 +1408,10 @@ class HesController extends GetxService with WidgetsBindingObserver {
           rule = GuardRule(id: 'rule-${DateTime.now().millisecondsSinceEpoch}', packageName: app.package, label: app.label, mode: mode, dailyLimitMin: a.integer('minutes', 20));
           state.guardRules.add(rule);
         } else {
+          final pact = rule.pact;
+          if (agreed) rule.pact = false; // the Council let this one through: no wait, and it stays a Pact after
           eng.updateGuardRule(rule, enabled: true, mode: mode, dailyLimitMin: a.args['minutes'] == null ? null : a.integer('minutes'));
+          rule.pact = pact;
         }
         eng.event('guard', 'Focus Shield on ${app.label} (${rule.mode.name}${rule.mode == GuardMode.dailyLimit ? ' ${rule.dailyLimitMin} min' : ''})');
         final ok = await HesNative.accessibilityOn();
@@ -1283,7 +1420,11 @@ class HesController extends GetxService with WidgetsBindingObserver {
         final app = await resolveApp(a.str('app'));
         final rule = state.guardRules.where((r) => app != null && r.packageName == app.package).firstOrNull;
         if (rule == null) return 'That app is not shielded.';
-        return eng.updateGuardRule(rule, enabled: false) ?? 'Shield lifted from ${rule.label}.';
+        final pact = rule.pact;
+        if (agreed) rule.pact = false;
+        final waits = eng.updateGuardRule(rule, enabled: false);
+        rule.pact = pact;
+        return waits ?? 'Shield lifted from ${rule.label}.';
       case 'alarm':
         final days = ((a.args['days'] as List?) ?? const []).map((d) => (d as num).toInt()).where((d) => d >= 1 && d <= 7).toList();
         final al = eng.addAlarm(a.integer('hour', 7).clamp(0, 23), a.integer('minute').clamp(0, 59), weekdays: days, label: a.str('label', 'Wake up'));
@@ -1327,7 +1468,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
           await setKill(true);
           return 'Kill switch ON: everything asks you first again, the running phone task stopped and auto-replies paused. Turn it off in System → Auto mode.';
         }
-        return 'Only you can turn auto actions on or off: System → Auto mode.';
+        return null;
       case 'phone_task':
         final goal = a.str('goal');
         return guarded('tools', app: 'phone', target: goal, run: (_) => _phoneTask(goal));
@@ -1387,7 +1528,6 @@ class HesController extends GetxService with WidgetsBindingObserver {
         await pushGuard();
         return msg;
       case 'unblock_site':
-        // The AI may lift the player's own sites, never the adult list (that is the 24-hour switch in Guard).
         final msg = eng.unblockSite(a.str('site'));
         await pushGuard();
         return msg;
@@ -1444,13 +1584,16 @@ class HesController extends GetxService with WidgetsBindingObserver {
         if (app == null) return 'I could not find "${a.str('app')}".';
         final sec = SecurityCenter(state.ext);
         final days = a.integer('seal_days');
+        if (agreed && a.args['lock'] == false) sec.unseal(app.package);
         final line = days > 0 ? sec.seal(app.package, app.label, days, now: DateTime.now()) : sec.lock(app.package, app.label, a.args['lock'] != false);
         await pushSecurity();
         return await HesNative.accessibilityOn() ? line : '$line Turn on HES Phone Control (System → Permissions): it draws the lock.';
       case 'lock_phone':
         return await HesNative.lockNow() ? null : 'Turn on HES Phone Control or HES Security (System → Security) so I can lock the screen.';
       case 'edit':
-        return _editAction(a);
+        return _editAction(a, agreed: agreed);
+      case 'protect':
+        return _protect(a);
       case 'plan':
         return _planAction(Plan(eng), a);
       case 'profile':

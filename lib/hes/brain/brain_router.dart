@@ -301,7 +301,9 @@ Action types:
 {"type":"daily","title":"...","stat":"CHA","target":1,"unit":"done"}
 {"type":"guard","app":"tiktok","minutes":20,"mode":"dailyLimit|untilQuestsDone|bedtime|always"}
 {"type":"unguard","app":"tiktok"}
-{"type":"block_site","site":"reddit.com"}  {"type":"unblock_site","site":"reddit.com"}  (adult sites are always blocked; you cannot lift that)
+{"type":"block_site","site":"reddit.com"}  {"type":"unblock_site","site":"reddit.com"}
+{"type":"protect","what":"adult_sites|kill|auto|auto_limit|undo_seconds|pin|theft_word|login|api_key","on":false}  (auto and auto_limit need "kind":"send|comment|like|post|tools", limits perHour perDay gapSec, undo_seconds "value"; pin, theft_word, login and api_key open the page where the player types it: never ask for or repeat a secret)
+GUARDED CHANGES (lifting or loosening a shield, Pact, site block, lock or seal, all of protect, raising XP, level, coins or stats): when the player asks, send the action; HES then holds it and asks them why. Never say it is done, and never refuse on your own
 {"type":"alarm","hour":6,"minute":30,"days":[1,2,3,4,5],"label":"Gym"}
 {"type":"calendar","title":"Study COMP2140","start":"2026-12-06T18:00:00","minutes":90}
 {"type":"open_app","app":"spotify"}  {"type":"close_app","app":"tiktok"}
@@ -342,7 +344,7 @@ ${ShadowBrain.brief()})
 {"type":"app_lock","app":"instagram","lock":true}  or  {"type":"app_lock","app":"instagram","seal_days":7}  (PIN lock / a seal no PIN opens until the date)  {"type":"lock_phone"}
 {"type":"plan","do":"mode","mode":"school"}  (today's timetable mode; "do":"now" says what to do now; "do":"theme","day":1-7,"theme":"..."; "do":"block","title":"...","from":"17:00","to":"18:00","days":[1,2],"modes":["normal"],"stat":"INT","kind":"study","quest":true adds a block, with "id" or "match" it changes one, and "remove":true drops it; "do":"install","plan":{modes,week,themes,blocks,skills,gym,criteria} replaces the whole plan, only when the player asks for a new timetable. When the day has fallen apart, offer the things-go-wrong mode instead of blame)
 {"type":"plan","do":"alarms","on":true}  {"type":"plan","do":"pause|resume"}  {"type":"plan","do":"default_mode","day":1,"mode":"school"}  {"type":"plan","do":"rename_mode","mode":"work","name":"Shift"}
-{"type":"edit","what":"quest|daily|alarm|meal|reward|skill|memory|about|addon|entry|popup|script|log|gym|score|criteria","match":"words from its name, or last","set":{...}}  (change ANYTHING the player keeps in HES when they ask; to delete: {"type":"edit","what":"log","match":"words from it","remove":true}, no "set"; {"type":"edit","undo":true} takes the last edit back. Keys: quest/daily title stat target unit (daily enabled); alarm label hour minute weekdays enabled; meal label calories protein carbs fat; reward name cost description (with "add":true makes one); skill name stat group share steps[] done make why; memory text category pinned; about ${[for (final l in SoulBodyProfile.sections.values) for (final f in l) f.key].join('/')}; addon name description; entry needs "addon" and set values{} note; popup/script their saved keys; gym needs "day" and set {name, items:[{name,sets,low,high}]}; score set {passed:true|false}; criteria set {items:[...]}. Never delete unless the player clearly asked. XP, coins and levels are earned, not edited)
+{"type":"edit","what":"quest|daily|alarm|meal|reward|skill|memory|about|addon|entry|popup|script|log|gym|score|criteria|achievement|numbers","match":"words from its name, or last","set":{...}}  (change ANYTHING the player keeps in HES when they ask; to delete: {"type":"edit","what":"log","match":"words from it","remove":true}, no "set"; {"type":"edit","undo":true} takes the last edit back. Keys: quest/daily title stat target unit (daily enabled); alarm label hour minute weekdays enabled; meal label calories protein carbs fat; reward name cost description (with "add":true makes one); skill name stat group share steps[] done make why; memory text category pinned; about ${[for (final l in SoulBodyProfile.sections.values) for (final f in l) f.key].join('/')}; addon name description; entry needs "addon" and set values{} note; popup/script their saved keys; gym needs "day" and set {name, items:[{name,sets,low,high}]}; score set {passed:true|false}; criteria set {items:[...]}. Never delete unless the player clearly asked. numbers: "set" the new value or "by" to add or take away, keys xp level coins ap streak best_streak momentum rank STR INT VIT WIS CHA DSC, e.g. {"type":"edit","what":"numbers","by":{"xp":-20}}; removing a log also takes back the XP and coins it gave; quest xp, coins and completed can be set)
 {"type":"profile","aim":"doctor"}  (what the player wants to be in real life: their class comes from it, so "I want to be a doctor" makes them a Doctor. Prefer this to inventing a class)
 {"type":"profile","class":"Shadow Monarch","subclass":"Night Strategist","title":"Iron Will","name":"Shak","bio":"solo founder, runs the Agentsar YouTube channel","paths":["moneymax","mindmax"],"why":"..."}  (ALWAYS use this when the player asks to change their class, subclass, title, name, paths or profile, or to "update my profile from what you know": pick the title from ABOUT THE PLAYER, MEMORY and the stats, set aim when you know what they want to be, and set bio. Every key is optional; "class":"auto" lets the aim or the stats choose again. Saying it changed without this action changes nothing.)
 {"type":"achievement","title":"First Client","desc":"Closed the first paying client"}  (a real milestone the player reports; the System also awards level, rank, streak, quest and stat achievements by itself)
@@ -600,10 +602,11 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
 
   /// Understand one message. Instant commands never wait for a model.
   /// [extra] is appended to the PLAYER brief (e.g. the PHONE SIGNALS digest).
-  Future<BrainResult> think(String input, HesEngine e, {List<Map<String, String>> history = const [], String? imagePath, String extra = '', String? skill, bool fast = false}) async {
+  Future<BrainResult> think(String input, HesEngine e, {List<Map<String, String>> history = const [], String? imagePath, String extra = '', String? skill, bool fast = false, bool talk = false}) async {
     if (imagePath == null) {
       final instant = InstantParser.parse(input);
-      if (instant != null) {
+      // [talk]: the Council is waiting for an answer, so only the kill switch is still a command.
+      if (instant != null && (!talk || instant.actions.any((a) => a.type == 'auto_mode'))) {
         status.value = 'Instant';
         return instant;
       }

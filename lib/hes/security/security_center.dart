@@ -61,7 +61,7 @@ class SecurityCenter {
     final apps = lockedApps;
     if (on && !apps.contains(pkg)) apps.add(pkg);
     if (!on) {
-      if (sealed.containsKey(pkg)) return '$label is sealed until ${_date(sealed[pkg]!)}. You chose that; it cannot be lifted early.';
+      if (sealed.containsKey(pkg)) return '$label is sealed until ${_date(sealed[pkg]!)}. You chose that. To end it early, ask me in the Core chat and tell me why.';
       apps.remove(pkg);
     }
     cfg['apps'] = apps;
@@ -82,6 +82,9 @@ class SecurityCenter {
     cfg['apps'] = apps;
     return '$label is sealed until ${_date(s[pkg] as int)}. Nothing opens it before then, not even your PIN.';
   }
+
+  /// Breaks a seal early. Only after the Council agreed and the player tapped (see `Council`).
+  void unseal(String pkg) => cfg['sealed'] = Map<String, dynamic>.from((cfg['sealed'] as Map?) ?? const {})..remove(pkg);
 
   static String _date(int ms) {
     final t = DateTime.fromMillisecondsSinceEpoch(ms);

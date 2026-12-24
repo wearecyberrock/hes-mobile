@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'addons.dart';
 import 'engine.dart';
@@ -21,9 +22,9 @@ class _Kind {
 /// Changes or removes anything the player keeps in HES, on the player's word: the chat's `edit` action. What the model
 /// sends is untrusted, so only the listed keys can be set, each checked and cut to size, and every change can be undone.
 ///
-/// Not here, on purpose: XP, level, coins and stats (they are earned), the recovery quest (it is cleared, not deleted),
-/// app shields and Pacts (`guard` / `unguard` keep their cooldown), and Security, Auto mode, the adult block, logins and
-/// keys, which only the player's own taps change.
+/// Raising what is earned (XP, level, coins, stats, quest rewards) and touching the recovery quest need a reason first:
+/// [needsReason] says so, and [apply] refuses without `agreed`. Shields, locks, Auto mode and the adult block go through
+/// `Council` (engine/council.dart).
 class HesEditor {
   final HesEngine e;
   HesEditor(this.e);
@@ -31,12 +32,13 @@ class HesEditor {
 
   static const maxUndo = 20;
   static const kinds = {
-    'quest', 'daily', 'alarm', 'meal', 'reward', 'skill', 'memory', 'about', 'addon', 'entry', 'popup', 'script', 'log', 'gym', 'score', 'criteria', //
+    'quest', 'daily', 'alarm', 'meal', 'reward', 'skill', 'memory', 'about', 'addon', 'entry', 'popup', 'script', 'log', 'gym', 'score', 'criteria', 'achievement', 'numbers', //
   };
-  static const _alias = {
+  static final _alias = {
     'quests': 'quest', 'dailies': 'daily', 'daily_quest': 'daily', 'alarms': 'alarm', 'meals': 'meal', 'food': 'meal', 'shop': 'reward', 'shop_item': 'reward', 'rewards': 'reward', //
     'skills': 'skill', 'fact': 'memory', 'facts': 'memory', 'soul': 'about', 'body': 'about', 'addons': 'addon', 'overlay': 'popup', 'overlays': 'popup', 'popups': 'popup', //
-    'scripts': 'script', 'event': 'log', 'events': 'log', 'workout': 'gym', 'scorecard': 'score',
+    'scripts': 'script', 'event': 'log', 'events': 'log', 'workout': 'gym', 'scorecard': 'score', 'achievements': 'achievement', //
+    for (final n in ['xp', 'level', 'coins', 'stat', 'stats', 'streak', 'best_streak', 'rank', 'ap', 'momentum']) n: 'numbers',
   };
 
   // ── Checks ──
@@ -65,10 +67,10 @@ class HesEditor {
   _Kind? _kind(String what, Map<String, dynamic>? addon) {
     switch (what) {
       case 'quest':
-        return _Kind('title', {'title': _text(160), 'stat': _stat, 'target': _num(0.1, 1e6), 'unit': _text(24), 'note': _text(300), 'deadlineAt': _num(0, 4e12, whole: true)},
+        return _Kind('title', {'title': _text(160), 'stat': _stat, 'target': _num(0.1, 1e6), 'unit': _text(24), 'note': _text(300), 'deadlineAt': _num(0, 4e12, whole: true), 'xp': _num(0, 1000, whole: true), 'coins': _num(0, 1000, whole: true), 'completed': _bool},
             () => [for (final q in s.quests) q.toJson()], (j) => _swap(s.quests, (q) => q.id, Quest.fromJson(j)), (id) => e.removeQuest(id));
       case 'daily':
-        return _Kind('title', {'title': _text(160), 'stat': _stat, 'target': _num(0.1, 1e6), 'unit': _text(24), 'enabled': _bool}, () => [for (final d in s.dailies) d.toJson()],
+        return _Kind('title', {'title': _text(160), 'stat': _stat, 'target': _num(0.1, 1e6), 'unit': _text(24), 'enabled': _bool, 'xp': _num(0, 1000, whole: true), 'coins': _num(0, 1000, whole: true)}, () => [for (final d in s.dailies) d.toJson()],
             (j) => _swap(s.dailies, (d) => d.id, DailyTemplate.fromJson(j)), (id) => s.dailies.removeWhere((d) => d.id == id));
       case 'alarm':
         return _Kind('label', {'label': _text(60), 'hour': _num(0, 23, whole: true), 'minute': _num(0, 59, whole: true), 'weekdays': _days, 'enabled': _bool, 'wakeQuest': _bool},
@@ -120,8 +122,23 @@ class HesEditor {
           } else {
             final at = s.events.indexWhere((x) => x.at <= v.at); // newest first
             s.events.insert(at < 0 ? s.events.length : at, v);
+            _pay(v, 1);
           }
-        }, (id) => s.events.removeWhere((v) => v.id == id));
+        }, (id) {
+          final v = s.events.where((x) => x.id == id).firstOrNull;
+          if (v == null) return;
+          s.events.remove(v);
+          _pay(v, -1); // what the entry gave goes with it
+        });
+      case 'achievement':
+        List<String> gone() => [for (final x in (s.ext['achievementsGone'] as List? ?? const [])) '$x'];
+        return _Kind('title', {'title': _text(60), 'desc': _text(200)}, () => [for (final x in s.profile.achievements) x], (j) {
+          s.ext['achievementsGone'] = gone()..remove('${j['id']}');
+          _swap(s.profile.achievements, (x) => '${x['id']}', j);
+        }, (id) {
+          s.ext['achievementsGone'] = [...gone(), id];
+          s.profile.achievements.removeWhere((x) => '${x['id']}' == id);
+        });
       case 'addon':
         return _Kind('name', {'name': _text(40), 'description': _text(300)}, () => [for (final a in s.addons) a], (j) => _swap(s.addons, (a) => '${a['id']}', j), (id) => s.addons.removeWhere((a) => '${a['id']}' == id));
       case 'entry':
@@ -142,6 +159,113 @@ class HesEditor {
     return null;
   }
 
+  void _pay(HesEvent v, int sign) {
+    s.xpTotal = math.max(0, s.xpTotal + sign * v.xp);
+    s.coins = math.max(0, s.coins + sign * v.coins);
+  }
+
+  // ── XP, level, coins, stats ──
+
+  Map<String, num> _numbers() => {
+        'xp': s.xpTotal, 'coins': s.coins, 'ap': s.ap, 'momentum': s.momentum, 'streak': s.streak, 'best_streak': s.bestStreak, //
+        for (final k in StatId.values) k.name: s.stats[k] ?? 10,
+      };
+
+  void _setNumbers(Map<String, num> n) {
+    s
+      ..xpTotal = n['xp']!.round()
+      ..coins = n['coins']!.round()
+      ..ap = n['ap']!.round()
+      ..momentum = n['momentum']!.toDouble()
+      ..streak = n['streak']!.round()
+      ..bestStreak = math.max(n['best_streak']!.round(), n['streak']!.round());
+    for (final k in StatId.values) {
+      s.stats[k] = n[k.name]!.toDouble();
+    }
+  }
+
+  static const _top = {'xp': 5000000, 'coins': 1000000, 'ap': 1000, 'momentum': 2, 'streak': 3650, 'best_streak': 3650};
+
+  /// The numbers as [a] would leave them; null when it names none. `set` = the new value, `by` = more or less.
+  Map<String, num>? _wanted(Map<String, dynamic> a) {
+    final asked = '${a['what'] ?? ''}'.trim().toLowerCase().replaceAll(RegExp(r'[\s-]+'), '_');
+    final out = _numbers();
+    var any = false;
+    num? n(Object? v) {
+      final x = v is num ? v : num.tryParse('$v'.replaceAll(',', ''));
+      return x != null && x.isFinite ? x : null;
+    }
+
+    void put(String key, Object? v, bool by) {
+      final up = key.trim().toUpperCase(), low = key.trim().toLowerCase().replaceAll(RegExp(r'[\s-]+'), '_');
+      if (low == 'stats' && v is Map) return v.forEach((k, x) => put('$k', x, by));
+      if (low == 'rank') {
+        final i = '$v'.toLowerCase() == 'monarch' ? rankLadder.length : rankLadder.indexWhere((r) => r.$2.toLowerCase() == '$v'.toLowerCase());
+        if (i < 0) return;
+        final floor = i == 0 ? 10.0 : rankLadder[i - 1].$1, ids = StatId.values, avg = ids.fold<double>(0, (t, k) => t + out[k.name]!) / ids.length;
+        for (final k in ids) {
+          out[k.name] = (math.max(0, out[k.name]! + floor - avg) * 100).ceil() / 100;
+        }
+        any = true;
+        return;
+      }
+      final x = n(v);
+      if (x == null) return;
+      if (low == 'level') {
+        final want = (by ? levelFromXp(out['xp']!.round()).level + x : x).round().clamp(1, 200);
+        out['xp'] = [for (var l = 1; l < want; l++) xpToNext(l)].fold<int>(0, (t, q) => t + q);
+      } else {
+        final k = StatId.values.any((q) => q.name == up) ? up : low;
+        if (!out.containsKey(k)) return;
+        out[k] = (by ? out[k]! + x : x).clamp(0, _top[k] ?? 150);
+      }
+      any = true;
+    }
+
+    for (final (key, by) in [('set', false), ('by', true)]) {
+      final m = a[key];
+      if (m is num || m is String) {
+        put(asked, m, by);
+      } else if (m is Map) {
+        for (final x in m.entries) {
+          if (x.key == 'stat') continue;
+          put(x.key == 'value' ? (m['stat'] != null ? '${m['stat']}' : asked) : '${x.key}', x.value, by);
+        }
+      }
+    }
+    return any ? out : null;
+  }
+
+  String _editNumbers(Map<String, dynamic> a) {
+    final was = _numbers(), now = _wanted(a);
+    if (now == null) return _no('Tell me the new number: XP, level, coins, AP, streak, best streak, momentum, rank or a stat (${StatId.values.map((x) => x.name).join(', ')}).');
+    final diff = [for (final k in was.keys) if (was[k] != now[k]) k];
+    if (diff.isEmpty) return _no('It already is that.');
+    _remember('numbers', null, {'numbers': was});
+    _setNumbers(now);
+    String f(num v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(2);
+    return 'Changed ${diff.map((k) => '${k.replaceAll('_', ' ').toUpperCase()} ${f(was[k]!)} → ${f(now[k]!)}').join(', ')}. Level ${levelFromXp(s.xpTotal).level}, rank ${e.rank}. Say "undo that" to go back.';
+  }
+
+  /// What the player has to give a reason for first, in words, or null. Lowering a number never does.
+  String? needsReason(Map<String, dynamic> a) {
+    if (a['undo'] == true) return null;
+    final asked = '${a['what'] ?? ''}'.trim().toLowerCase().replaceAll(RegExp(r'[\s-]+'), '_'), what = _alias[asked] ?? asked;
+    if (what == 'numbers') {
+      final was = _numbers(), now = _wanted(a);
+      if (now == null) return null;
+      final up = [for (final k in was.keys) if (now[k]! > was[k]!) k.replaceAll('_', ' ').toUpperCase()];
+      return up.isEmpty ? null : 'raise your ${up.join(', ')}';
+    }
+    if (what != 'quest' && what != 'daily') return null;
+    final set = a['set'] is Map ? a['set'] as Map : const {};
+    if (set.keys.any(const {'xp', 'coins', 'completed'}.contains)) return 'change what a $what gives or whether it is done';
+    if (what == 'daily') return null;
+    final id = '${a['id'] ?? ''}', all = [for (final q in s.quests) q.toJson()];
+    final hit = (id.isNotEmpty ? all.where((q) => q['id'] == id) : _match(all, 'title', '${a['match'] ?? ''}'.trim(), open: true)).firstOrNull;
+    return hit != null && hit['kind'] == QuestKind.recovery.name ? 'change your recovery quest without doing it' : null;
+  }
+
   // ── The edit ──
 
   /// Runs one edit and says what happened. Args: {what, match? | id?, set?:{...}, remove?:true, add?:true, addon?, day?}
@@ -152,12 +276,13 @@ class HesEditor {
     return why;
   }
 
-  String apply(Map<String, dynamic> a) {
+  String apply(Map<String, dynamic> a, {bool agreed = false}) {
     failed = false;
     if (a['undo'] == true) return _undo();
     final asked = '${a['what'] ?? ''}'.trim().toLowerCase().replaceAll(RegExp(r'[\s-]+'), '_');
     final what = _alias[asked] ?? asked;
-    if (const {'xp', 'level', 'coins', 'stat', 'stats', 'streak', 'rank', 'ap'}.contains(what)) return _no('XP, levels, coins and stats are earned. Tell me what you did and I will log it.');
+    if (!agreed && needsReason(a) != null) return _no('Tell me why first, in the Core chat: that would ${needsReason(a)}.');
+    if (what == 'numbers') return _editNumbers(a);
     if (!kinds.contains(what)) return _no('I can edit: ${kinds.join(', ')}.');
     final set = a['set'] is Map ? {...(a['set'] as Map).cast<String, dynamic>()} : <String, dynamic>{};
     // Models also write it as text, or inside "set" (2026-12-24: "remove the log entry" changed nothing).
@@ -174,7 +299,6 @@ class HesEditor {
     if (hits.isEmpty) return _no(find.isEmpty && id.isEmpty ? 'Tell me which $what.' : 'I could not find that $what${find.isEmpty ? '' : ' ("$find")'}.');
     if (remove && hits.length > 1) return _no('${hits.length} match: ${hits.take(5).map((x) => _short(x[k.nameKey])).join('; ')}. Which one?');
     final was = _copy(hits.first), name = _short(was[k.nameKey]);
-    if (what == 'quest' && was['kind'] == QuestKind.recovery.name) return _no('The recovery quest is cleared by doing it.');
 
     if (remove) {
       _remember(what, addon, was);
@@ -296,6 +420,10 @@ class HesEditor {
     final x = _copy(_log.last);
     s.ext['editUndo'] = _log.sublist(0, _log.length - 1);
     final what = '${x['what']}', was = (x['was'] as Map).cast<String, dynamic>();
+    if (was['numbers'] is Map) {
+      _setNumbers((was['numbers'] as Map).cast<String, num>());
+      return 'Undone: your numbers are as they were.';
+    }
     if (was['plan'] is Map) {
       s.ext['plan'] = (was['plan'] as Map).cast<String, dynamic>();
       return 'Undone: your $what is as it was.';

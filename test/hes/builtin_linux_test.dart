@@ -75,7 +75,7 @@ void main() {
     expect(s.settings.builder, 'agy');
     expect(await HesSelf.set(s, 'calories target', '2600'), contains('2600'));
     expect(s.settings.caloriesTarget, 2600);
-    expect(await HesSelf.set(s, 'auto_mode', 'on'), contains('Only you'));
+    expect(await HesSelf.set(s, 'auto_mode', 'on'), contains('tell me why'));
     expect(await HesSelf.set(s, 'cli_host', 'builtin'), contains('own Linux'));
     expect(await BuiltinLinux.selected(), isTrue);
     expect(await HesSelf.set(s, 'warp drive', 'on'), contains('no setting'));

@@ -347,7 +347,7 @@ x
       expect(sec.lock('com.google.android.dialer', 'Phone', true), contains('always stays open'));
       final now = DateTime.now();
       sec.seal('com.zhiliaoapp.musically', 'TikTok', 7, now: now);
-      expect(sec.lock('com.zhiliaoapp.musically', 'TikTok', false), contains('cannot be lifted early'));
+      expect(sec.lock('com.zhiliaoapp.musically', 'TikTok', false), contains('To end it early, ask me'));
       sec.seal('com.zhiliaoapp.musically', 'TikTok', 1, now: now);
       expect(sec.sealed['com.zhiliaoapp.musically'], now.add(const Duration(days: 7)).millisecondsSinceEpoch, reason: 'a seal is made longer, never shorter');
       expect(sec.lockedApps, containsAll(['com.instagram.android', 'com.zhiliaoapp.musically']));

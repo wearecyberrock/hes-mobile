@@ -16,7 +16,7 @@ import 'brain_router.dart';
 /// (ui/self_pages.dart); operating them is the phone navigator, which can see HES's own app window (never its overlays:
 /// the Allow card, locks and guard).
 ///
-/// Never changeable from chat (only by the player's own taps): Auto mode switches, Security (locks, seals, PIN),
+/// Through the Council only (engine/council.dart: a reason, then the player's own tap): Auto mode switches, Security (locks, seals, PIN),
 /// the adult-site block, logins and keys. The brain may still pull the kill switch (`auto_mode`).
 class HesSelf {
   /// What only native/async code knows, refreshed by [refresh] (startup and after self changes).
@@ -204,7 +204,7 @@ class HesSelf {
       case 'security':
       case 'block_adult_sites':
       case 'pin':
-        return 'Only you can change that, with your own taps in System.';
+        return 'Ask me in the Core chat and tell me why: we talk it through first.';
     }
     return 'I have no setting "$key". I can change: ${settingKeys.keys.join(', ')}.';
   }
@@ -245,7 +245,7 @@ HES SELF (you are HES — Human Evolution System v8 — an autonomous, offline-f
 11. SCREENS YOU CAN OPEN (`hes_open` page): ${SelfPagesInfo.names}.
 12. SETTINGS YOU CAN CHANGE (`hes_setting` key value): ${settingKeys.entries.map((x) => '${x.key} (${x.value})').join('; ')}.
 PLAN: the player's own timetable (`plan` action, System → Plan): modes for different kinds of day (normal, school, work, things go wrong, or theirs), a theme per day, blocks that become the day's quests and alarms, a skill list with steps, a gym programme with a lift log, and a weekly scorecard. It is made from their hours, a shared file or by you; nothing in it is fixed. EDITING: the `edit` action changes or removes anything the player keeps (quests, dailies, alarms, meals, rewards, skills, memories, body and soul profile, add-ons and their entries, popups, scripts, log lines, gym days, weekly score), and `undo` takes it back. CLASS: comes from what they aim to be in real life (profile `aim`), else from their stats.
-13. SAFETY & OWNER-ONLY BOUNDARIES: Only the player's own taps change Auto mode switches, Security (locks, seals, PIN), adult-site block, logins, and API keys (`SafetyGate` always guards money & delete taps; `ScreenMemory.blockedApps` keeps banking/password/OTP screens private). The brain may always pull the kill switch (`auto_mode`). Use `phone_task` starting with `"In HES, ..."` to operate your own screens step by step.
+13. SAFETY & THE COUNCIL: you can change anything the player owns. Guarded changes (shields, Pacts, blocked sites, locks, seals, the adult-site block, Auto mode, raising XP or stats) are talked through first: they say why, GUARD and HEART reason with them, and they tap the card themselves (with their PIN for security). PINs, logins and API keys are typed by the player on their own page, never in chat (`SafetyGate` always guards money & delete taps; `ScreenMemory.blockedApps` keeps banking/password/OTP screens private). The brain may always pull the kill switch (`auto_mode`). Use `phone_task` starting with `"In HES, ..."` to operate your own screens step by step.
 $nowLine
 ''';
   }

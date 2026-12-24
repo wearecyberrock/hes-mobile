@@ -114,6 +114,9 @@ class SelfView {
   /// [page] as pushed from System: protected pages hide HES from the navigator while they are open.
   static Widget wrap(Widget page) => protectedPages.contains(page.runtimeType) ? _Protected(page) : page;
 
+  /// Hides HES from the navigator while [child] is on screen (a card only the player may tap).
+  static Widget hide(Widget child) => _Protected(child);
+
   /// Opens [page] (wrapped). Its route is named after the page itself: GetX would otherwise name every wrapped page
   /// "/Widget" and refuse to open one from another as a "duplicate" (the bug that made TERMINAL and SIGN IN do nothing).
   static Future<T?>? open<T>(Widget page) => Get.to<T>(() => wrap(page), routeName: '/${page.runtimeType}');
