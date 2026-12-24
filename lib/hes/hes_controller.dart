@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../assimilis/links/hermes_link.dart';
 import '../phone_agent/services/ai_service.dart';
@@ -85,6 +86,7 @@ import 'sync/snapshot.dart';
 import 'tools/search_tools.dart';
 import 'tools/serp.dart';
 import 'voice/hes_voice.dart';
+import 'wahgwan/cloud_folder.dart';
 import 'wahgwan/laptop_link.dart';
 import 'wahgwan/laptop_shield.dart';
 
@@ -649,8 +651,21 @@ class HesController extends GetxService with WidgetsBindingObserver {
     if (nowMs - _wahgwanAt < 5 * 60 * 1000) return;
     _wahgwanAt = nowMs;
     final fresh = await LaptopLink.instance.refresh();
+    if (!LaptopLink.instance.away.value) unawaited(CloudFolder.flush().catchError((_) => 0));
+    await _billsDue();
     if (fresh.isEmpty) return;
     announce([SystemNotice('WAHGWAN', fresh.length == 1 ? 'WAITING FOR YOUR YES' : '${fresh.length} WAITING FOR YOUR YES', fresh.take(3).join(' · '), NoticeLevel.gold)], speak: false);
+  }
+
+  /// Says once that a household bill is close, also when the laptop is off: the last screenful is kept on the phone.
+  Future<void> _billsDue() async {
+    final due = LaptopLink.due(LaptopLink.instance.home.value, DateTime.now());
+    final prefs = await SharedPreferences.getInstance();
+    final told = prefs.getStringList('bills_told') ?? [];
+    final fresh = due.keys.where((k) => !told.contains(k)).toList();
+    if (fresh.isEmpty) return;
+    await prefs.setStringList('bills_told', [...told, ...fresh].reversed.take(100).toList().reversed.toList());
+    announce([SystemNotice('BILLS', fresh.length == 1 ? 'BILL DUE' : '${fresh.length} BILLS DUE', fresh.map((k) => due[k]).join(' · '), NoticeLevel.gold)], speak: false);
   }
 
   void _minute() {
@@ -1495,6 +1510,9 @@ class HesController extends GetxService with WidgetsBindingObserver {
           return await SystemControlService().setBrightness(pct.clamp(5, 100));
         }
         return err ?? 'Phone setting updated: $setting → $val.';
+      case 'cloud':
+        final path = a.str('path');
+        return path.isEmpty ? CloudFolder.save(a.str('title'), a.str('text')) : CloudFolder.addFile(path, name: a.str('title'));
       case 'mcp_tool':
         final name = a.str('name', a.str('tool')).trim();
         if (name.isEmpty) return HesMcpBridge.describeTools();

@@ -84,6 +84,7 @@ class BrainAction {
     'start_raid', // {title?, mode: hr_zone|steps_unlock|cadence_sprint, minBpm?, maxBpm?, targetSeconds?, targetSteps?, unlockAppName?, unlockPackage?, unlockMinutes?}
     'watch_haptic', // {pattern: gentle|escalate|urgent|victory, title?, body?}  sends silent wrist haptic to paired Galaxy Watch / Wear OS
     'wake_word', // {on: true|false}  enables or stops offline "Hey HES" wake-word listener
+    'cloud', // {title, text} or {path, title?}  saves a note or a file in the Drive folder shared with HES on the laptop
     'mcp_tool', // {name, args?:{...}}  invokes a tool on a connected external MCP server
     'generate_image', // {prompt, style?, aspect?, size?}  generates an image via cloud API -> on-device SD -> offline graphic forge
     'diagnose_self', // {query?}  collects redacted on-phone self-diagnostics (error vault, logcat, shell count, health)

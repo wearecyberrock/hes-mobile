@@ -6,8 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hes/hes/ui/hes_ui.dart';
+import 'package:hes/hes/wahgwan/cloud_folder.dart';
 import 'package:hes/hes/wahgwan/laptop_link.dart';
 import 'package:hes/hes/wahgwan/wahgwan_tab.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 final _home = {
   'at': 1798040000.0,
@@ -37,6 +39,31 @@ void main() {
         expect(() => LaptopCode.parse(bad), throwsFormatException);
       }
     });
+  });
+
+  test('a household bill is said when it is close, once per date', () {
+    final home = {'spaces': [{'duties': [
+      {'id': 'w', 'what': 'Water bill', 'kind': 'home', 'due': '2027-01-12'},
+      {'id': 'g', 'what': 'Gym', 'kind': 'task', 'due': '2027-01-10'},
+      {'id': 'n', 'what': 'No date', 'kind': 'home', 'due': null},
+    ]}]};
+    expect(LaptopLink.due(home, DateTime(2027, 1, 8, 23)), isEmpty);
+    expect(LaptopLink.due(home, DateTime(2027, 1, 9, 1)), {'w@2027-01-12': 'Water bill (in 3 days)'});
+    expect(LaptopLink.due(home, DateTime(2027, 1, 13)).values.single, 'Water bill (late)');
+    expect(LaptopLink.due(null, DateTime(2027)), isEmpty);
+  });
+
+  test('a note for the shared folder waits on the phone while the laptop is off', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    HttpOverrides.global = null;
+    SharedPreferences.setMockInitialValues({});
+    addTearDown(() => LaptopLink.instance.debugPair(null));
+    LaptopLink.instance.debugPair(null);
+    expect(await CloudFolder.save('Bill', 'x'), contains('linked first'));
+    LaptopLink.instance.debugPair({'urls': ['https://127.0.0.1:1'], 'print': '00' * 32, 'token': 't', 'name': 'x'});
+    expect(await CloudFolder.save('Bill', 'Due 12 January'), contains('kept on this phone'));
+    expect(await CloudFolder.flush(), 0);
+    expect((await SharedPreferences.getInstance()).getStringList('cloud_waiting'), hasLength(1));
   });
 
   test('only the laptop from the code is trusted, and the page proxy needs its secret', () async {

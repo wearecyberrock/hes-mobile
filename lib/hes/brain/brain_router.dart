@@ -28,6 +28,7 @@ import '../tools/mcp_bridge.dart';
 import '../tools/search_tools.dart';
 import '../tools/serp.dart';
 import '../tools/termux_cli.dart';
+import '../wahgwan/cloud_folder.dart';
 import 'hes_self.dart';
 import '../sync/hes_api.dart';
 import 'actions.dart';
@@ -210,6 +211,7 @@ Guarded: ${s.guardRules.where((r) => r.enabled).map((r) => r.label).join(', ')}
 ANSWER FORMAT (one JSON object only): {"reply":"...","actions":[...],"cards":[...]}
 CORE & PHONE ACTIONS:
 {"type":"log","summary":"...","stat":"STR|VIT|INT|WIS|CHA|DSC","xp":20} | {"type":"meal","label":"...","calories":500,"protein":35} | {"type":"quest","title":"...","stat":"INT","target":1,"unit":"done"} | {"type":"complete_quest","match":"..."} | {"type":"remember","fact":"..."}
+{"type":"cloud","title":"...","text":"..."}  or  {"type":"cloud","path":"..."}  (the one Google Drive folder shared with HES on the laptop: use it when the player wants something shared, sent to the laptop or kept in the cloud; {"type":"read","what":"cloud","query":"..."} finds what either HES saved, "name" opens one; never keys or passwords)
 {"type":"alarm","hour":6,"minute":30,"label":"Gym"} | {"type":"guard","app":"tiktok","minutes":20,"mode":"dailyLimit|untilQuestsDone"} | {"type":"open_app","app":"..."} | {"type":"send_message","app":"whatsapp|sms","to":"...","text":"..."} | {"type":"phone_task","goal":"..."}
 {"type":"set_phone_setting","setting":"silent|ringer|dnd|volume|brightness|flashlight|wifi|bluetooth|media","value":"on|off|50"} | {"type":"hes_setting","key":"...","value":"..."} | {"type":"hes_open","page":"..."} | {"type":"ocr_screen"} | {"type":"diagnose_self"}
 {"type":"save_overlay","name":"...","mode":"banner|card","triggerKind":"interval|manual","intervalSeconds":30,"durationSeconds":5,"html":"..."} | {"type":"show_overlay","name":"..."} | {"type":"run_script","name":"..."} | {"type":"build","name":"...","brief":"..."} | {"type":"generate_image","prompt":"..."}
@@ -252,6 +254,7 @@ Action types:
 ${ShadowBrain.brief()})
 {"type":"youtube","query":"..."}  {"type":"web_search","query":"..."}
 {"type":"remember","fact":"..."}
+{"type":"cloud","title":"...","text":"..."}  or  {"type":"cloud","path":"..."}  (the one Google Drive folder shared with HES on the laptop: use it when the player wants something shared, sent to the laptop or kept in the cloud; {"type":"read","what":"cloud","query":"..."} finds what either HES saved, "name" opens one; never keys or passwords)
 {"type":"addon","name":"Sugar Tracker","domain":"nutrition","description":"...","fields":[{"key":"sugar","label":"Sugar","kind":"number","unit":"g"}],"goal":{"field":"sugar","op":"max","value":25,"per":"day"},"views":[{"kind":"today"},{"kind":"bars","field":"sugar","days":7},{"kind":"list"}],"log_words":["sugar","soda"],"skill":"how to estimate it"}  (see SKILL forge_addon)
 {"type":"track","addon":"Sugar Tracker","values":{"sugar":35},"note":"can of coke"}
 {"type":"read","addon":"Sugar Tracker","days":30}  or  {"type":"read","what":"events|meals|quests|facts|sensors|notifications|security|location|wahgwan","days":7}  (wahgwan = clients, WhatsApp chats, money and approvals from the linked laptop; when you need data that is not below: HES sends it back and asks you again; "sensors" = steps, motion, how the phone is held, compass, light, battery, network, sound; "notifications" = recent messages and alerts)
@@ -365,6 +368,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   static Future<String> readAsync(HesEngine e, BrainAction a) async {
     final what = a.str('what');
     if (what == 'mcp_tools' || what == 'mcp') return HesMcpBridge.describeTools();
+    if (what == 'cloud') return CloudFolder.read(query: a.str('query'), name: a.str('name'));
     if (what == 'composio_accounts' || what == 'connected_apps') {
       try {
         final accts = await Composio.instance.accounts(allowEmpty: true);

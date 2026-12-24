@@ -197,6 +197,20 @@ class LaptopLink {
   static List<Map<String, dynamic>> maps(Object? v) => [for (final x in v is List ? v : const []) if (x is Map) x.cast<String, dynamic>()];
   static List<Map<String, dynamic>> cards(Map<String, dynamic>? home) => maps(home?['approvals']);
 
+  /// Household bills due within [days] days, or late: what they are and a mark that changes when the date does.
+  static Map<String, String> due(Map<String, dynamic>? home, DateTime now, {int days = 3}) {
+    final today = DateTime(now.year, now.month, now.day), out = <String, String>{};
+    for (final s in maps(home?['spaces'])) {
+      for (final d in maps(s['duties']).where((d) => d['kind'] == 'home')) {
+        final at = DateTime.tryParse('${d['due']}');
+        if (at == null) continue;
+        final left = DateTime.utc(at.year, at.month, at.day).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
+        if (left <= days) out['${d['id']}@${d['due']}'] = '${d['what']} (${left < 0 ? 'late' : left == 0 ? 'today' : left == 1 ? 'tomorrow' : 'in $left days'})';
+      }
+    }
+    return out;
+  }
+
   /// The whole thing in words, for the brain.
   static String brief(Map<String, dynamic>? j) {
     if (j == null) return 'WAHGWAN: nothing from the laptop yet.';
