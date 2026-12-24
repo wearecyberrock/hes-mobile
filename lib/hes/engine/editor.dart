@@ -159,8 +159,9 @@ class HesEditor {
     final what = _alias[asked] ?? asked;
     if (const {'xp', 'level', 'coins', 'stat', 'stats', 'streak', 'rank', 'ap'}.contains(what)) return _no('XP, levels, coins and stats are earned. Tell me what you did and I will log it.');
     if (!kinds.contains(what)) return _no('I can edit: ${kinds.join(', ')}.');
-    final set = a['set'] is Map ? (a['set'] as Map).cast<String, dynamic>() : <String, dynamic>{};
-    final remove = a['remove'] == true, find = '${a['match'] ?? ''}'.trim(), id = '${a['id'] ?? ''}'.trim();
+    final set = a['set'] is Map ? {...(a['set'] as Map).cast<String, dynamic>()} : <String, dynamic>{};
+    // Models also write it as text, or inside "set" (2026-12-24: "remove the log entry" changed nothing).
+    final remove = _bool(a['remove']) == true || _bool(set.remove('remove')) == true, find = '${a['match'] ?? ''}'.trim(), id = '${a['id'] ?? ''}'.trim();
     if (const {'gym', 'score', 'criteria', 'about'}.contains(what)) return _special(what, a, set, remove, find);
 
     final addon = what == 'entry' ? Addons(e).find('${a['addon'] ?? ''}') : null;

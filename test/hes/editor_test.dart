@@ -86,6 +86,18 @@ void main() {
     expect(SoulBodyProfile(e.s.ext).get('height'), '180 cm');
   });
 
+  test('a removal counts however the model writes it', () {
+    for (final a in <Map<String, dynamic>>[
+      {'remove': 'true'},
+      {'set': <String, dynamic>{'remove': true}},
+      {'set': const <String, bool>{'remove': true}},
+    ]) {
+      e.logActivity('Read the note called Reply', StatId.INT);
+      expect(ed.apply({'what': 'log', 'match': 'Read the note', ...a}), startsWith('Removed the log'), reason: '$a');
+      expect(e.s.events.where((x) => x.summary.contains('Read the note')), isEmpty);
+    }
+  });
+
   test('what is earned, protected or unclear does not move', () {
     e.addQuest(title: 'Read A', stat: StatId.INT);
     e.addQuest(title: 'Read B', stat: StatId.INT);
