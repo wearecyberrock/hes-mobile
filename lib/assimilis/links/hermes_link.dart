@@ -21,8 +21,16 @@ class HermesLink {
   final _cookies = <String, String>{};
   String? _sessionId;
 
-  Future<String> get url async =>
-      ((await AssimilisSettings.get()).blob('hermes_url') ?? '').replaceAll(RegExp(r'/+$'), '');
+  /// The founder's old online server was shut down (2026-12-24): a phone that still has its address must not wait for it.
+  static bool isGone(String address) {
+    final host = Uri.tryParse(address)?.host.toLowerCase() ?? '';
+    return host == 'elevedenbot.tech' || host.endsWith('.elevedenbot.tech');
+  }
+
+  Future<String> get url async {
+    final u = ((await AssimilisSettings.get()).blob('hermes_url') ?? '').replaceAll(RegExp(r'/+$'), '');
+    return isGone(u) ? '' : u;
+  }
   Future<bool> get configured async => (await url).isNotEmpty;
   Future<String> get model async => (await AssimilisSettings.get()).blob('hermes_model') ?? '';
 

@@ -142,13 +142,45 @@ class HesBrain {
   @visibleForTesting
   static Future<String> Function(BrainSource src, String system, String input)? fakeSource;
 
-  static const _autoOrder = [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey, BrainSource.local];
+  /// Auto asks in this order until the player changes it (System → Brain): what is signed in on this phone (ChatGPT, then the
+  /// Agent CLI), then HES on the linked laptop, an API key, and the small on-phone model.
+  static const defaultOrder = [BrainSource.chatgpt, BrainSource.cli, BrainSource.assimilis, BrainSource.apiKey, BrainSource.local];
+  static const _kOrder = 'hes_brain_order';
+
+  Future<List<BrainSource>> get autoOrder async => parseOrder((await SharedPreferences.getInstance()).getStringList(_kOrder));
+
+  /// Pure, for tests: the saved names in their order; unknown ones dropped, missing ones added at the end.
+  static List<BrainSource> parseOrder(List<String>? names) => {
+        for (final n in names ?? const <String>[]) ...defaultOrder.where((s) => s.name == n),
+        ...defaultOrder,
+      }.toList();
+
+  Future<void> setAutoOrder(List<BrainSource> order) async {
+    _restUntil.clear();
+    await (await SharedPreferences.getInstance()).setStringList(_kOrder, [for (final s in order) s.name]);
+  }
+
+  /// A brain that just failed rests for five minutes, so the next message does not wait for it again.
+  static const restAfterFailure = Duration(minutes: 5);
+  /// How long chat waits for a brain when another one stands behind it.
+  static Duration turnLimit = const Duration(seconds: 45);
+  static final _restUntil = <BrainSource, DateTime>{};
+  static bool _rests(BrainSource s) => _restUntil[s]?.isAfter(DateTime.now()) ?? false;
+  @visibleForTesting
+  static void wakeAll() => _restUntil.clear();
+
+  /// What to ask now: the order without the brains that are missing or resting. When every one rests, all are asked again.
+  Future<List<BrainSource>> _ready(List<BrainSource> order) async {
+    final here = [for (final s in order) if (await available(s)) s];
+    final awake = here.where((s) => !_rests(s)).toList();
+    return awake.isEmpty ? here : awake;
+  }
 
   /// Which sources to try, in order. [cli] false (voice replies, photos, the Game Master, phone tasks): the Agent CLI
   /// is skipped for the faster sources. Pure, for tests.
-  static List<BrainSource> orderFor(BrainSource chosen, {bool cli = false}) => switch (chosen) {
-        BrainSource.auto => _autoOrder,
-        BrainSource.cli => cli ? [BrainSource.cli, ..._autoOrder] : _autoOrder,
+  static List<BrainSource> orderFor(BrainSource chosen, {bool cli = false, List<BrainSource> auto = defaultOrder}) => switch (chosen) {
+        BrainSource.auto => [for (final s in auto) if (cli || s != BrainSource.cli) s],
+        BrainSource.cli => [if (cli) BrainSource.cli, for (final s in auto) if (s != BrainSource.cli) s],
         _ => [chosen],
       };
 
@@ -162,6 +194,7 @@ class HesBrain {
 
   Future<void> setSource(BrainSource s) async {
     activeSource.value = s;
+    _restUntil.clear();
     await (await SharedPreferences.getInstance()).setString(_kSource, s.name);
   }
 
@@ -555,7 +588,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
     thinking.value = true;
     try {
       final chosen = await source;
-      final order = orderFor(chosen, cli: !fast);
+      final order = orderFor(chosen, cli: !fast, auto: await autoOrder);
       final errors = <String>[];
       // Offline OCR / PDF text extraction so EVERY brain (including local GGUF and text-only routes) can read images & docs.
       var effectiveInput = input;
@@ -603,16 +636,24 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
       final playbooks = forced != null ? [forced] : BrainSkill.pick(skills, effectiveInput, photo: imagePath != null);
       final skillText = BrainSkill.section(skills, playbooks);
       if (playbooks.isNotEmpty) debugPrint('[HES brain] skills: ${playbooks.map((k) => k.name).join(', ')}');
+      final ready = await _ready(order);
       for (final src in order) {
-        if (!await available(src)) {
-          if (src == BrainSource.cli) errors.add('${brainClis[await cli] ?? 'Agent CLI'}: not set up (System → Built-in Linux)');
+        if (!ready.contains(src)) {
+          if (await available(src)) continue; // it failed a moment ago
+          if (src == BrainSource.cli && chosen == BrainSource.cli) errors.add('${brainClis[await cli] ?? 'Agent CLI'}: not set up (System → Built-in Linux)');
           if (src == BrainSource.local && (chosen == BrainSource.local || errors.isNotEmpty)) errors.add('${src.label}: ${await _localMissing()}');
           continue;
         }
         try {
           // The on-phone model has a small window (2048 tokens by default): it gets the short brief.
           final sys = systemPrompt(e, extra: combinedExtra, compact: src == BrainSource.local) + skillText;
-          final raw = await _ask(src, sys, effectiveInput, history, visionPath);
+          final asking = _ask(src, sys, effectiveInput, history, visionPath);
+          final raw = src == ready.last || src == BrainSource.cli
+              ? await asking
+              : await asking.timeout(turnLimit, onTimeout: () {
+                  if (src == BrainSource.local && Get.isRegistered<InferenceService>()) unawaited(Future.sync(Get.find<InferenceService>().stopGeneration).catchError((_) {}));
+                  throw Exception('took over ${turnLimit.inSeconds} s');
+                });
           if (raw.trim().isEmpty) throw Exception('empty answer');
           status.value = src.label;
           final first = BrainResult.parse(raw, src.name, (s) => jsonDecode(s) as Map<String, dynamic>);
@@ -639,6 +680,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
           return result;
         } catch (err) {
           errors.add('${src.label}: ${_short(err)}');
+          if (src != chosen) _restUntil[src] = DateTime.now().add(restAfterFailure);
           debugPrint('[HES brain] ${src.label} failed: $err');
         }
       }
@@ -661,9 +703,8 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   /// already loaded (loading it in the background would stall a 4 GB phone). Null when no brain answered.
   Future<BrainResult?> review(String role, String brief) async {
     final chosen = await source;
-    final order = orderFor(chosen);
+    final order = await _ready(orderFor(chosen, auto: await autoOrder));
     for (final src in order) {
-      if (!await available(src)) continue;
       if (src == BrainSource.local && !Get.find<InferenceService>().isModelLoaded.value) continue;
       try {
         final raw = await _ask(src, role, brief, const [], null, lead: 'REVIEW DATA');
@@ -733,7 +774,10 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   /// [cli] true (the add-on builder): the Agent CLI goes first when it is the chosen source.
   Future<({String text, String source})> complete(String system, List<Map<String, String>> messages, {int maxTokens = 1500, bool allowLocal = true, bool loadLocal = true, bool cli = false}) async {
     final chosen = await source;
-    final order = orderFor(chosen, cli: cli);
+    // Longer jobs (add-ons, phone tasks, replies in the owner's name): the small on-phone model is the last resort.
+    final auto = await autoOrder;
+    final order = orderFor(chosen, cli: cli, auto: [...auto.where((s) => s != BrainSource.local), BrainSource.local]);
+    final ready = await _ready(order);
     final errors = <String>[];
     final input = messages.isEmpty ? '' : '${messages.last['content'] ?? ''}';
     final history = messages.length <= 1 ? const <Map<String, String>>[] : messages.sublist(0, messages.length - 1);
@@ -742,7 +786,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
         errors.add('${src.label}: too small for this job');
         continue;
       }
-      if (!await available(src)) continue;
+      if (!ready.contains(src)) continue;
       if (src == BrainSource.local && !loadLocal && !Get.find<InferenceService>().isModelLoaded.value) continue;
       try {
         final raw = await _ask(src, system, input, history, null, lead: 'REQUEST', maxTokens: maxTokens);

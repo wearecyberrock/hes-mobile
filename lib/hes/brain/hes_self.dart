@@ -93,6 +93,7 @@ class HesSelf {
     'launcher_classic': 'on|off: plain app grid on the home screen',
     'builder': 'auto|claude|agy|gemini|codex: who writes add-ons',
     'brain': 'auto|assimilis|chatgpt|apiKey|local|cli: where HES thinks',
+    'brain_order': 'who Auto asks first, from chatgpt, cli, laptop, apikey, local, e.g. chatgpt, cli, laptop',
     'brain_cli': 'claude|agy|gemini|codex: which agent CLI thinks when brain = cli',
     'cli_host': 'builtin|termux: where the agent CLIs run',
   };
@@ -177,6 +178,14 @@ class HesSelf {
         await HesBrain.instance.setSource(b);
         await refresh();
         return 'I now think with ${b.label}.';
+      case 'brain_order':
+        final names = {'phone': 'local', 'core': 'local', 'claude': 'cli', 'codex': 'cli', 'laptop': 'assimilis', 'pc': 'assimilis', 'hes': 'assimilis', 'key': 'apikey', 'api': 'apikey'};
+        final want = [for (final w in v.split(RegExp(r'[,> ]+'))) if (w.isNotEmpty) names[w] ?? w];
+        final order = [for (final w in want) ...HesBrain.defaultOrder.where((s) => s.name.toLowerCase() == w)];
+        if (order.isEmpty || order.length != want.length) return 'The order is made of chatgpt, cli, laptop, apikey and local, e.g. chatgpt, cli, laptop.';
+        final full = HesBrain.parseOrder([for (final s in order) s.name]);
+        await HesBrain.instance.setAutoOrder(full);
+        return 'I now ask in this order: ${full.map((s) => s.label).join(', ')}.';
       case 'brain_cli':
       case 'cli':
         final c = const {'claude code': 'claude', 'antigravity': 'agy', 'gemini cli': 'gemini'}[v] ?? v;

@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hes/assimilis/links/hermes_link.dart';
 import 'package:hes/hes/brain/brain_router.dart';
 import 'package:hes/hes/engine/addons.dart';
 import 'package:hes/hes/engine/engine.dart';
@@ -199,12 +200,37 @@ void main() {
       };
     });
 
-    test('the order: the CLI first for chat and builds, never in Auto, skipped for fast replies', () {
+    test('the order: the CLI first for chat and builds, skipped for fast replies', () {
       expect(HesBrain.orderFor(BrainSource.cli, cli: true).first, BrainSource.cli);
-      expect(HesBrain.orderFor(BrainSource.cli, cli: true).skip(1), [BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey, BrainSource.local]);
+      expect(HesBrain.orderFor(BrainSource.cli, cli: true).skip(1), HesBrain.defaultOrder.where((s) => s != BrainSource.cli));
       expect(HesBrain.orderFor(BrainSource.cli), isNot(contains(BrainSource.cli)));
-      expect(HesBrain.orderFor(BrainSource.auto, cli: true), isNot(contains(BrainSource.cli)));
+      expect(HesBrain.orderFor(BrainSource.auto, cli: true), HesBrain.defaultOrder);
+      expect(HesBrain.orderFor(BrainSource.auto), isNot(contains(BrainSource.cli)));
       expect(HesBrain.orderFor(BrainSource.chatgpt, cli: true), [BrainSource.chatgpt]);
+    });
+
+    test('Auto: sign-ins on the phone first, the player may change it, and a brain that fails is not asked again at once', () async {
+      expect(HesBrain.defaultOrder.take(3), [BrainSource.chatgpt, BrainSource.cli, BrainSource.assimilis]);
+      expect(HesBrain.parseOrder(['local', 'nonsense', 'chatgpt']), [BrainSource.local, BrainSource.chatgpt, BrainSource.cli, BrainSource.assimilis, BrainSource.apiKey]);
+      HesBrain.wakeAll();
+      addTearDown(HesBrain.wakeAll);
+      final limit = HesBrain.turnLimit;
+      addTearDown(() => HesBrain.turnLimit = limit);
+      HesBrain.turnLimit = const Duration(milliseconds: 50);
+      await HesBrain.instance.setSource(BrainSource.auto);
+      await HesBrain.instance.setAutoOrder([BrainSource.assimilis, BrainSource.chatgpt, BrainSource.apiKey, BrainSource.local, BrainSource.cli]);
+      HesBrain.fakeSource = (src, sys, input) async {
+        asked.add(src);
+        if (src == BrainSource.assimilis) await Future<void>.delayed(const Duration(seconds: 1));
+        return '{"reply":"from ${src.name}","actions":[]}';
+      };
+      expect((await HesBrain.instance.think('how are you', e)).reply, 'from chatgpt');
+      expect(asked, [BrainSource.assimilis, BrainSource.chatgpt]); // too slow, then the next one
+      asked.clear();
+      expect((await HesBrain.instance.think('how are you', e)).reply, 'from chatgpt');
+      expect(asked, [BrainSource.chatgpt]);
+      expect(HermesLink.isGone('https://elevedenbot.tech/'), isTrue);
+      expect(HermesLink.isGone('http://192.168.0.2:8780'), isFalse);
     });
 
     test('Core chat thinks with Claude Code, and its answer goes through the same action checks', () async {
@@ -232,9 +258,9 @@ void main() {
     test('the CLI fails: the normal order answers, and the status says why', () async {
       termux.fail = PlatformException(code: 'TERMUX_PERMISSION');
       final r = await HesBrain.instance.think('how am I doing', e);
-      expect(r.reply, startsWith('from assimilis'));
+      expect(r.reply, startsWith('from chatgpt'));
       expect(r.reply, contains('Agent CLIs'), reason: 'the reply says why the CLI did not answer, with the fix');
-      expect(asked, [BrainSource.assimilis]);
+      expect(asked, [BrainSource.chatgpt]);
     });
 
     test('the CLI is too slow: after the limit the normal order answers', () async {
@@ -242,15 +268,15 @@ void main() {
       termux.delay = const Duration(milliseconds: 400);
       termux.answer = (c, s) => '{"reply":"late","actions":[]}';
       final r = await HesBrain.instance.think('quick question', e);
-      expect(r.reply, startsWith('from assimilis'));
-      expect(r.reply, contains('My Assimilis answered instead'), reason: 'a fallback away from the chosen CLI is never silent');
+      expect(r.reply, startsWith('from chatgpt'));
+      expect(r.reply, contains('ChatGPT account answered instead'), reason: 'a fallback away from the chosen CLI is never silent');
       expect(HesBrain.instance.thinkingWith.value, isEmpty);
       await Future<void>.delayed(const Duration(milliseconds: 450)); // let the slow run finish
     });
 
     test('voice replies, photos and instant commands never wait for the CLI', () async {
       termux.answer = (c, s) => fail('the CLI must not be asked');
-      expect((await HesBrain.instance.think('how am I doing', e, fast: true)).reply, 'from assimilis');
+      expect((await HesBrain.instance.think('how am I doing', e, fast: true)).reply, 'from chatgpt');
       expect((await HesBrain.instance.think('alarm 6:30', e)).source, isNot('cli'));
       expect(termux.runs, isEmpty);
     });
@@ -261,7 +287,7 @@ void main() {
       expect(b.source, 'cli');
       expect(b.text, _doc);
       final other = await HesBrain.instance.complete('SYS', const [{'role': 'user', 'content': 'reply to Bob'}]);
-      expect(other.source, 'assimilis');
+      expect(other.source, 'chatgpt');
       expect(termux.runs.length, 1);
     });
   });

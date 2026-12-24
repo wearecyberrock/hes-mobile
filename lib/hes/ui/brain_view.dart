@@ -32,6 +32,7 @@ class _BrainViewState extends State<BrainView> {
   BrainSource _source = BrainSource.auto;
   String _cli = 'claude';
   final _avail = <BrainSource, bool>{};
+  List<BrainSource> _order = HesBrain.defaultOrder;
   bool _coreInstalled = false;
   String? _chatgpt;
   String _assimilisUrl = '';
@@ -47,6 +48,7 @@ class _BrainViewState extends State<BrainView> {
     final b = HesBrain.instance;
     final src = await b.source;
     final cli = await b.cli;
+    final order = await b.autoOrder;
     for (final s in BrainSource.values) {
       if (s != BrainSource.auto) _avail[s] = await b.available(s);
     }
@@ -57,6 +59,7 @@ class _BrainViewState extends State<BrainView> {
     setState(() {
       _source = src;
       _cli = cli;
+      _order = order;
       _coreInstalled = core;
       _chatgpt = gpt;
       _assimilisUrl = url;
@@ -73,7 +76,7 @@ class _BrainViewState extends State<BrainView> {
       };
 
   static String _desc(BrainSource s) => switch (s) {
-        BrainSource.auto => 'Assimilis, then ChatGPT, then API key, then System Core. Falls back by itself when one is offline.',
+        BrainSource.auto => 'Asks in the order below. One that is missing is passed over; one that fails or is too slow is left alone for 5 minutes.',
         BrainSource.assimilis => 'Uses whatever models your Assimilis has (Claude, GPT, Antigravity, local). Easiest: pair once.',
         BrainSource.chatgpt => 'Sign in with your ChatGPT account. No key needed.',
         BrainSource.apiKey => 'Optional. Any OpenAI-compatible provider key.',
@@ -110,6 +113,28 @@ class _BrainViewState extends State<BrainView> {
               setState(() => _source = v);
             },
           ),
+        if (_source == BrainSource.auto || _source == BrainSource.cli) ...[
+          const SysHeader('Who answers first'),
+          for (final (i, s) in _order.indexed)
+            ListTile(
+              dense: true,
+              leading: Text('${i + 1}', style: AssimilisBrand.body(14)),
+              title: Text(_name(s), style: AssimilisBrand.body(14)),
+              subtitle: Text(_avail[s] == true ? 'Ready' : 'Not set up: passed over', style: AssimilisBrand.label(9)),
+              trailing: i == 0
+                  ? null
+                  : IconButton(
+                      tooltip: 'Ask ${_name(s)} sooner',
+                      icon: const Icon(Icons.arrow_upward, size: 18),
+                      onPressed: () async {
+                        final next = [..._order]..removeAt(i);
+                        next.insert(i - 1, s);
+                        setState(() => _order = next);
+                        await HesBrain.instance.setAutoOrder(next);
+                      },
+                    ),
+            ),
+        ],
         if (_source == BrainSource.cli)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 0, 8),

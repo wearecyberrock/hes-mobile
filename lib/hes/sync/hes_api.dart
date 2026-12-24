@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+import '../../assimilis/links/hermes_link.dart';
 import '../native/hes_native.dart';
 import '../signals/phone_signals.dart';
 import '../wahgwan/laptop_link.dart';
@@ -46,7 +47,7 @@ class HesPairing {
     return u.replaceAll(RegExp(r'/+$'), '');
   }
 
-  List<String> get urls => {serverUrl, fallbackUrl}.where((u) => u.isNotEmpty).toList();
+  List<String> get urls => {serverUrl, fallbackUrl}.where((u) => u.isNotEmpty && !HermesLink.isGone(u)).toList();
 
   Map<String, String> toJson() => {'server_url': serverUrl, 'fallback_url': fallbackUrl, 'device_id': deviceId, 'token': token, 'hmac_secret': hmacSecret};
 }
@@ -84,7 +85,12 @@ class HesApi {
     try {
       final raw = await _secure.read(key: _kPairing);
       if (raw == null || raw.isEmpty) return null;
-      return _cached = HesPairing.parse(raw);
+      final p = HesPairing.parse(raw);
+      if (p.urls.isEmpty) {
+        await unpair(); // it only knew a server that no longer exists
+        return null;
+      }
+      return _cached = p;
     } catch (_) {
       return null; // no secure storage (tests) or a damaged entry: unpaired
     }

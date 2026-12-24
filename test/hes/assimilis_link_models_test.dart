@@ -11,7 +11,7 @@ import 'package:http/testing.dart';
 void main() {
   final bundle = {
     'server_url': 'http://192.168.1.20:8787',
-    'fallback_url': 'https://elevedenbot.tech',
+    'fallback_url': 'https://hes.example.com',
     'device_id': 'dev-abc',
     'token': 'hes_${'a' * 43}',
     'hmac_secret': 'f' * 64,
@@ -52,7 +52,7 @@ void main() {
       return http.Response(jsonEncode({'object': 'list', 'data': [{'id': 'assimilis'}, {'id': 'ollama/llama3'}]}), 200);
     });
     expect(await HesApi.instance.linkModels(), ['assimilis', 'ollama/llama3']);
-    expect(tried, ['192.168.1.20', 'elevedenbot.tech']);
+    expect(tried, ['192.168.1.20', 'hes.example.com']);
   });
 
   test('a removed device and a refused model give readable errors', () async {
