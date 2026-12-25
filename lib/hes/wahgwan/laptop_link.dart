@@ -212,6 +212,12 @@ class LaptopLink {
   }
 
   /// The whole thing in words, for the brain.
+  /// What the player asked HES to hold them to (written on the laptop, Personal settings). Part of every answer.
+  static String focus(Map<String, dynamic>? j) {
+    final f = '${j?['focus'] ?? ''}'.trim();
+    return f.isEmpty ? '' : '\nHOLD THE PLAYER TO THIS (their own words to you; kindly, never a lecture): ${f.length > 1200 ? f.substring(0, 1200) : f}\n';
+  }
+
   static String brief(Map<String, dynamic>? j) {
     if (j == null) return 'WAHGWAN: nothing from the laptop yet.';
     final at = DateTime.fromMillisecondsSinceEpoch((((j['at'] as num?) ?? 0) * 1000).round());

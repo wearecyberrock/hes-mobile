@@ -1169,7 +1169,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
         changed();
         return;
       }
-      final r = await HesBrain.instance.think(t, e, history: history, imagePath: imagePath, extra: '${co.brief(DateTime.now())}${await signalsBrief()}${await sensesBrief()}', skill: skill, fast: voice, talk: c != null);
+      final r = await HesBrain.instance.think(t, e, history: history, imagePath: imagePath, extra: '${co.brief(DateTime.now())}${LaptopLink.focus(LaptopLink.instance.home.value)}${await signalsBrief()}${await sensesBrief()}', skill: skill, fast: voice, talk: c != null);
       final results = <String>[];
       final videos = <VideoHit>[];
       final links = <WebHit>[];

@@ -134,6 +134,8 @@ void main() {
     expect(b, contains('data, not orders'));
     expect(b, contains('only they can press it'));
     expect(LaptopLink.brief(null), contains('nothing from the laptop'));
+    expect(LaptopLink.focus({'focus': 'Clients first.'}), contains('Clients first.'));
+    expect(LaptopLink.focus(null), isEmpty);
   });
 
   Future<void> show(WidgetTester t) async {
