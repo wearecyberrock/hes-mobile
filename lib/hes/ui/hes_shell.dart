@@ -73,6 +73,8 @@ class _HesShellState extends State<HesShell> {
           await hes.handleWakeWord(args);
         } else if (method == 'orbAsk') {
           await hes.handleOrbAsk(args);
+        } else if (method == 'orbHush') {
+          await HesVoice.instance.stop();
         } else if (method == 'orbVisionAsk') {
           await hes.handleOrbVisionAsk(args);
         } else if (method == 'orbLiveWatch') {

@@ -385,6 +385,9 @@ class HesNative {
   static Future<String> readLogcat({int lines = 200}) async => await _call<String>('readLogcat', {'lines': lines}) ?? '';
 
   // ── Floating Orb inline reply display (HesCoreOrb.kt) ──
+  /// The floating core has said its answer: it may listen for the next thing, if it is in a talk.
+  static Future<void> orbListen() => _call('orbListen');
+
   static Future<void> orbShowReply(String text, {String status = 'READY'}) =>
       _call('orbShowReply', {'text': text, 'status': status});
 

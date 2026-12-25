@@ -319,6 +319,10 @@ object HesChannel {
                         if (on) result.success(HesCoreOrb.show(ctx))
                         else { HesCoreOrb.hide(ctx); result.success(null) }
                     }
+                    "orbListen" -> {
+                        HesCoreOrb.listenAgain(ctx)
+                        result.success(true)
+                    }
                     "orbShowReply" -> {
                         HesCoreOrb.showReply(
                             ctx,

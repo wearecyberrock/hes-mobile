@@ -1,15 +1,22 @@
 package com.assimilis.hes
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -32,7 +39,7 @@ import kotlin.math.abs
  * Floating translucent HES "Core Orb" + Gemini-style Live Screen-Vision Mini-Sheet over any Android app.
  * - Drag anywhere along the screen edge; auto-hides while HES itself is foregrounded.
  * - Tap once -> expands translucent Manhwa HUD mini-sheet over the active app (no app switch!)
- *   with ASK SCREEN, LIVE WATCH, OCR DRAFT, and OPEN CORE.
+ *   with TALK (back and forth by voice), ASK SCREEN, LIVE WATCH, OCR DRAFT, and OPEN CORE.
  * - Long-press -> instant ASK SCREEN capture & reply right over the current app.
  * - Privacy Vault check: refuses screenshots on sensitive/blocked apps (password managers, authenticators, banking).
  */
@@ -40,7 +47,13 @@ object HesCoreOrb {
     private val main = Handler(Looper.getMainLooper())
     private var orbView: View? = null
     private var sheetView: View? = null
-    private var borderView: View? = null
+    private var frame: HesWatchFrame? = null
+    private var talkButton: Button? = null
+    private var ear: SpeechRecognizer? = null
+    @Volatile private var talkOn = false
+    private var quiet = 0
+    private val LISTEN = Any()
+    private val enough = setOf("stop", "stop talking", "stop listening", "that's all", "that is all", "goodbye", "bye")
     private var replyTextView: TextView? = null
     private var statusTextView: TextView? = null
     private var promptInputView: EditText? = null
@@ -49,6 +62,9 @@ object HesCoreOrb {
     private var asked = ""
     private var askedAt = 0L
     private var askPhase = ""
+
+    /** True while a talk is going on, so "Hey HES" keeps its own ear closed. */
+    val talking: Boolean get() = talkOn
 
     val isShowing: Boolean get() = userEnabled || orbView != null
 
@@ -68,6 +84,7 @@ object HesCoreOrb {
         if (!userEnabled) return
         main.post {
             if (visible) {
+                stopTalk(ctx)
                 hideSheetInternal(ctx)
                 hideInternal(ctx)
             } else if (orbView == null) {
@@ -103,7 +120,9 @@ object HesCoreOrb {
             statusTextView?.setTextColor(Color.parseColor(if (bad) "#F87171" else if (status.equals("ANSWERED", true)) "#34D399" else "#A06BF2"))
             statusTextView?.text = "[ HES // ${status.uppercase()} ]"
             replyTextView?.text = (if (q.isEmpty()) "" else "You: $q\n\n") + text.ifBlank { "Ready. Type a question, or tap ASK SCREEN." }
-            if (bad && q.isNotEmpty() && promptInputView?.text.isNullOrBlank()) promptInputView?.setText(q)
+            if (bad && !talkOn && q.isNotEmpty() && promptInputView?.text.isNullOrBlank()) promptInputView?.setText(q)
+            if (talkOn && status.equals("ANSWERED", true)) say("SPEAKING", "#E879F9")
+            refreshFrame(ctx)
         }
     }
 
@@ -273,6 +292,20 @@ object HesCoreOrb {
                         enter
                     }
                 }
+                setOnTouchListener { _, ev ->
+                    if (ev.action == MotionEvent.ACTION_DOWN) {
+                        if (talkOn) stopTalk(ctx)
+                        sheetFocus(ctx, true)
+                    }
+                    if (ev.action == MotionEvent.ACTION_UP) {
+                        val box = this
+                        main.postDelayed({
+                            box.requestFocus()
+                            (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(box, InputMethodManager.SHOW_IMPLICIT)
+                        }, 120)
+                    }
+                    false
+                }
                 setPadding(dp(10), dp(8), dp(10), dp(8))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#111827"))
@@ -302,7 +335,6 @@ object HesCoreOrb {
                 addView(sendBtn)
             })
 
-            // Action row 1: ASK SCREEN + LIVE WATCH
             val row1 = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -326,6 +358,13 @@ object HesCoreOrb {
                 setOnClickListener { onClick() }
             }
 
+            val talk = makeBtn("●  TALK", "#7C3AED", "#FFFFFF") { toggleTalk(ctx) }
+            talk.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply { topMargin = dp(8) }
+            talkButton = talk
+            paintTalk()
+            root.addView(talk)
+
+            // Action row 1: ASK SCREEN + LIVE WATCH
             row1.addView(makeBtn("ASK SCREEN", "#0284C7", "#FFFFFF") {
                 val q = promptInputView?.text?.toString()?.trim().orEmpty()
                 triggerVisionAsk(ctx, q.ifEmpty { "What is on my screen right now? Summarize or help me." })
@@ -374,7 +413,7 @@ object HesCoreOrb {
                 maxW,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 overlayWindowType(),
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
@@ -389,7 +428,7 @@ object HesCoreOrb {
 
     // ── Asking: one question at a time, and the sheet always says where it is ──
 
-    /** Done / Send: asks HES what was typed, without the screen. HES may also act on it, as in the Core tab. */
+    /** Done / Send: asks HES what was typed. */
     private fun sendTyped(ctx: Context) {
         if (askedAt != 0L) return // some keyboards send Done twice
         val q = promptInputView?.text?.toString()?.trim().orEmpty()
@@ -397,8 +436,20 @@ object HesCoreOrb {
             showReply(ctx, "Type something first, or tap ASK SCREEN.", "READY")
             return
         }
+        ask(ctx, q, false)
+    }
+
+    /** Asks HES, which may also act on it, as in the Core tab. While LIVE WATCH is on it gets the words on the screen too. */
+    private fun ask(ctx: Context, q: String, spoken: Boolean) {
+        val svc = AgentAccessibilityService.instance
         if (!begin(ctx, q, "SENDING")) return
-        deliver(ctx, "orbAsk", mapOf("prompt" to q))
+        val send = { ocr: String, pkg: String -> deliver(ctx, "orbAsk", mapOf("prompt" to q, "ocr" to ocr, "pkg" to pkg, "spoken" to spoken)) }
+        if (!liveWatchOn || svc == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return send("", "")
+        main.postDelayed({ // the sheet has let go of the keyboard by now, so this is the app behind it
+            val pkg = svc.rootInActiveWindow?.packageName?.toString().orEmpty()
+            if (askedAt == 0L) return@postDelayed
+            if (pkg.isEmpty() || isProtectedApp(pkg)) send("", "") else look(ctx, svc) { _, ocr, _ -> send(ocr, pkg) }
+        }, 120)
     }
 
     /** False when an earlier question is still being answered. */
@@ -415,7 +466,9 @@ object HesCoreOrb {
             v.clearFocus()
             (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(v.windowToken, 0)
         }
+        sheetFocus(ctx, false)
         orbView?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        refreshFrame(ctx)
         replyTextView?.text = "You: $question"
         main.removeCallbacks(ticker)
         main.post(ticker)
@@ -455,6 +508,7 @@ object HesCoreOrb {
     private fun fail(why: String) {
         val q = asked
         settle()
+        sheetView?.context?.let { stopTalk(it) }
         statusTextView?.setTextColor(Color.parseColor("#F87171"))
         statusTextView?.text = "[ HES // NOT SENT ]"
         replyTextView?.text = why
@@ -470,9 +524,10 @@ object HesCoreOrb {
         main.removeCallbacks(ticker)
         sheetView?.visibility = View.VISIBLE
         orbView?.visibility = View.VISIBLE
+        sheetView?.context?.let { refreshFrame(it) }
     }
 
-    /** Takes one picture of the screen (hiding the sheet for a moment), reads its words, enforces the Privacy Vault, and asks HES. */
+    /** Takes one picture of the screen, reads its words, enforces the Privacy Vault, and asks HES. */
     private fun triggerVisionAsk(ctx: Context, prompt: String) {
         val svc = AgentAccessibilityService.instance
         val fgPkg = svc?.rootInActiveWindow?.packageName?.toString().orEmpty()
@@ -485,14 +540,21 @@ object HesCoreOrb {
             return
         }
         if (!begin(ctx, prompt, "LOOKING")) return
-        val mine = askedAt
-        sheetView?.visibility = View.INVISIBLE
-        orbView?.visibility = View.INVISIBLE
-        val back = Runnable {
-            sheetView?.visibility = View.VISIBLE
-            orbView?.visibility = View.VISIBLE
+        look(ctx, svc) { path, ocr, why ->
+            if (path == null) fail(why) else deliver(ctx, "orbVisionAsk", mapOf("prompt" to prompt, "ocr" to ocr, "path" to path, "pkg" to fgPkg))
         }
-        main.postDelayed(back, 2500) // whatever happens to the capture, the sheet comes back
+    }
+
+    /**
+     * One picture of the screen without HES in it: the saved file and its words, or null and why.
+     * The sheet always comes back, and nothing is answered for a question that already ended.
+     */
+    private fun look(ctx: Context, svc: AgentAccessibilityService, seen: (path: String?, ocr: String, why: String) -> Unit) {
+        val mine = askedAt
+        val hidden = listOfNotNull(sheetView, orbView, frame)
+        hidden.forEach { it.visibility = View.INVISIBLE }
+        val back = Runnable { hidden.forEach { it.visibility = View.VISIBLE } }
+        main.postDelayed(back, 2500)
         main.postDelayed({
             runCatching {
                 svc.takeScreenshot { b64 ->
@@ -501,86 +563,250 @@ object HesCoreOrb {
                         back.run()
                         if (askedAt != mine) return@post
                         if (b64.isNullOrEmpty()) {
-                            fail("Android did not allow a picture of this screen. Some apps block it. Type your question and press Send instead.")
+                            seen(null, "", "Android did not allow a picture of this screen. Some apps block it. Type your question and press Send instead.")
                             return@post
                         }
-                        var savedPath: String? = null
+                        var saved: String? = null
                         runCatching {
                             val dir = File(ctx.cacheDir, "hes_media").apply { mkdirs() }
                             val f = File(dir, "orb_vision_${System.currentTimeMillis()}.jpg")
                             f.writeBytes(android.util.Base64.decode(b64, android.util.Base64.DEFAULT))
-                            savedPath = f.absolutePath
+                            saved = f.absolutePath
                         }
                         HesOcr.ocrBase64(b64) { ocr ->
-                            main.post {
-                                if (askedAt == mine) {
-                                    deliver(ctx, "orbVisionAsk", mapOf("prompt" to prompt, "ocr" to (ocr["text"] as? String).orEmpty().trim(), "path" to savedPath, "pkg" to fgPkg))
-                                }
-                            }
+                            main.post { if (askedAt == mine) seen(saved, (ocr["text"] as? String).orEmpty().trim(), "The picture could not be saved.") }
                         }
                     }
                 }
             }.onFailure {
                 main.removeCallbacks(back)
-                fail("The screen could not be captured: ${it.message ?: "unknown reason"}")
+                back.run()
+                if (askedAt == mine) seen(null, "", "The screen could not be captured: ${it.message ?: "unknown reason"}")
             }
         }, 180)
+    }
+
+    // ── Talking: you speak, HES answers and acts, then it listens again, until you say stop ──
+
+    private fun toggleTalk(ctx: Context) {
+        if (talkOn) stopTalk(ctx, "Stopped listening. Tap TALK to go again.") else startTalk(ctx)
+    }
+
+    private fun startTalk(ctx: Context, first: String = "") {
+        val c = ctx.applicationContext
+        if (c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            showReply(ctx, "HES needs the microphone to hear you. Tap OPEN CORE and press the mic once to allow it.", "NO MIC")
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(c)) {
+            showReply(ctx, "This phone has no speech recognition. You can type instead.", "NO MIC")
+            return
+        }
+        if (HesChannel.channel == null) {
+            showReply(ctx, "HES is asleep. Tap OPEN CORE once, then try again.", "ASLEEP")
+            return
+        }
+        if (sheetView == null) showSheetInternal(ctx)
+        talkOn = true
+        quiet = 0
+        HesWakeWord.setPaused(true) // one ear at a time
+        HesChannel.channel?.invokeMethod("orbHush", null)
+        paintTalk()
+        refreshFrame(ctx)
+        if (first.isNotEmpty()) ask(ctx, first, true) else if (askedAt == 0L) listen(ctx)
+    }
+
+    private fun stopTalk(ctx: Context, why: String = "") {
+        if (!talkOn) return
+        talkOn = false
+        main.removeCallbacksAndMessages(LISTEN)
+        closeEar()
+        HesChannel.channel?.invokeMethod("orbHush", null)
+        HesWakeWord.setPaused(false)
+        paintTalk()
+        refreshFrame(ctx)
+        if (askedAt == 0L) say("READY", "#A06BF2")
+        if (why.isNotEmpty()) replyTextView?.text = why
+    }
+
+    /** HES has finished speaking (or the answer was silent): listen for the next thing. */
+    fun listenAgain(ctx: Context) {
+        main.post { if (talkOn && ear == null && askedAt == 0L) listen(ctx) }
+    }
+
+    private fun listen(ctx: Context) {
+        closeEar()
+        say("LISTENING", "#34D399")
+        val sr = runCatching { SpeechRecognizer.createSpeechRecognizer(ctx.applicationContext) }.getOrNull()
+        if (sr == null) {
+            stopTalk(ctx, "The microphone could not start. Try again.")
+            return
+        }
+        ear = sr
+        refreshFrame(ctx)
+        sr.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+
+            override fun onRmsChanged(rmsdB: Float) {
+                frame?.level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                if (ear !== sr) return
+                words(partialResults)?.let { replyTextView?.text = "You: $it" }
+            }
+
+            override fun onResults(results: Bundle?) {
+                if (ear !== sr) return
+                closeEar()
+                heard(ctx, words(results).orEmpty())
+            }
+
+            override fun onError(error: Int) {
+                if (ear !== sr) return
+                closeEar()
+                when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> heard(ctx, "")
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                        stopTalk(ctx, "Android did not let HES use the microphone from here. Turn on HES Phone Control, or tap OPEN CORE and talk there.")
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER ->
+                        stopTalk(ctx, "Speech recognition has no connection right now. You can still type.")
+                    else -> if (++quiet >= 3) stopTalk(ctx, "The microphone is busy in another app. Try again in a moment.") else again(ctx, 700)
+                }
+            }
+        })
+        runCatching {
+            sr.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+            })
+        }.onFailure { stopTalk(ctx, "The microphone could not start: ${it.message ?: "unknown reason"}") }
+    }
+
+    private fun words(b: Bundle?): String? =
+        b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun heard(ctx: Context, text: String) {
+        if (!talkOn) return
+        if (text.isEmpty()) {
+            if (++quiet >= 2) stopTalk(ctx, "I did not hear anything, so I stopped listening. Tap TALK to go again.") else again(ctx, 300)
+            return
+        }
+        quiet = 0
+        if (text.lowercase().trim(' ', '.', '!') in enough) {
+            stopTalk(ctx, "Okay. Tap TALK when you need me.")
+            return
+        }
+        ask(ctx, text, true)
+    }
+
+    private fun again(ctx: Context, ms: Long) {
+        main.postAtTime({ if (talkOn && askedAt == 0L) listen(ctx) }, LISTEN, SystemClock.uptimeMillis() + ms)
+    }
+
+    private fun closeEar() {
+        val e = ear ?: return
+        ear = null
+        frame?.level = 0f
+        runCatching { e.cancel() }
+        runCatching { e.destroy() }
+    }
+
+    /** "Hey HES" while it watches: talk right here instead of opening the app. False when the app should open as usual. */
+    fun heardWake(ctx: Context, command: String): Boolean {
+        if (!liveWatchOn || HesPopupWatch.appVisible) return false
+        main.post { if (!talkOn) startTalk(ctx, command) }
+        return true
+    }
+
+    private fun say(status: String, hex: String) {
+        statusTextView?.setTextColor(Color.parseColor(hex))
+        statusTextView?.text = "[ HES // $status ]"
+    }
+
+    private fun paintTalk() {
+        talkButton?.text = if (talkOn) "■  STOP TALKING" else "●  TALK"
+        (talkButton?.background as? GradientDrawable)?.setColor(Color.parseColor(if (talkOn) "#B91C1C" else "#7C3AED"))
     }
 
     private fun toggleLiveWatch(ctx: Context) {
         liveWatchOn = !liveWatchOn
         if (liveWatchOn) {
-            showLiveBorder(ctx)
-            showReply(ctx, "Live Screen Watch ON. Speak or tap ASK SCREEN anytime.", "LIVE")
+            refreshFrame(ctx)
+            showReply(ctx, "Watching. Say \"Hey HES\", tap TALK or type: HES reads the screen with every question. Banking and password apps stay private.", "LIVE")
         } else {
-            hideLiveBorder(ctx)
+            refreshFrame(ctx)
             showReply(ctx, "Live Screen Watch OFF.", "READY")
         }
         HesChannel.channel?.invokeMethod("orbLiveWatch", mapOf("on" to liveWatchOn))
         if (orbView != null) showInternal(ctx)
     }
 
-    private fun showLiveBorder(ctx: Context) {
-        hideLiveBorder(ctx)
-        if (!HesWebOverlay.canDraw(ctx)) return
-        runCatching {
-            val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            val d = ctx.resources.displayMetrics.density
-            val v = View(ctx).apply {
-                background = GradientDrawable().apply {
-                    setColor(Color.TRANSPARENT)
-                    setStroke((3 * d).toInt(), Color.parseColor("#88A06BF2"))
+    /** The outline shows while HES watches or talks, and moves the way HES is busy. */
+    private fun refreshFrame(ctx: Context) {
+        if (!liveWatchOn && !talkOn) {
+            val v = frame ?: return
+            frame = null
+            runCatching { (ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v) }
+            return
+        }
+        if (frame == null && HesWebOverlay.canDraw(ctx)) {
+            runCatching {
+                val v = HesWatchFrame(ctx)
+                val p = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    overlayWindowType(),
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                        WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                    PixelFormat.TRANSLUCENT,
+                ).apply {
+                    // Android 12+ blocks taps on the app below when a cover like this is more than 80% solid.
+                    alpha = 0.79f
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
                 }
+                (ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(v, p)
+                frame = v
             }
-            val p = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
-                overlayWindowType(),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT,
-            )
-            wm.addView(v, p)
-            borderView = v
+        }
+        frame?.mood = when {
+            askedAt != 0L -> HesWatchFrame.Mood.THINKING
+            ear != null -> HesWatchFrame.Mood.LISTENING
+            talkOn -> HesWatchFrame.Mood.SPEAKING
+            else -> HesWatchFrame.Mood.WATCHING
         }
     }
 
-    private fun hideLiveBorder(ctx: Context) {
-        val v = borderView ?: return
-        borderView = null
-        runCatching {
-            val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            wm.removeView(v)
-        }
+    /** The sheet holds the keyboard only while you type; otherwise HES could not press Send in the app behind it. */
+    private fun sheetFocus(ctx: Context, on: Boolean) {
+        val v = sheetView ?: return
+        val p = v.layoutParams as? WindowManager.LayoutParams ?: return
+        val f = if (on) p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv() else p.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        if (f == p.flags) return
+        p.flags = f
+        runCatching { (ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager).updateViewLayout(v, p) }
     }
 
     private fun hideSheetInternal(ctx: Context) {
+        stopTalk(ctx) // HES never listens with nothing on screen saying so
         val v = sheetView ?: return
         sheetView = null
         replyTextView = null
         statusTextView = null
         promptInputView = null
+        talkButton = null
         runCatching {
             val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             wm.removeView(v)
@@ -589,10 +815,12 @@ object HesCoreOrb {
 
     fun hide(ctx: Context) {
         userEnabled = false
+        if (liveWatchOn) HesChannel.channel?.invokeMethod("orbLiveWatch", mapOf("on" to false))
         liveWatchOn = false
         main.post {
+            stopTalk(ctx)
             hideSheetInternal(ctx)
-            hideLiveBorder(ctx)
+            refreshFrame(ctx)
             hideInternal(ctx)
         }
     }

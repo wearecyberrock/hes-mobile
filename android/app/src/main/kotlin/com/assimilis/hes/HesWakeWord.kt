@@ -149,7 +149,7 @@ object HesWakeWord {
 
     private fun startListeningInternal() {
         val c = appCtx ?: return
-        if (!enabled || paused) return
+        if (!enabled || paused || HesCoreOrb.talking) return
         destroyInternal()
         runCatching {
             val sr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(c)) {
@@ -235,6 +235,7 @@ object HesWakeWord {
 
             lastTriggerMs = now
             pulseConfirm()
+            if (appCtx?.let { HesCoreOrb.heardWake(it, after) } == true) return
             bringToFront()
             // Pause wake listener briefly so Core mic / TTS can take the audio stream cleanly.
             setPaused(true)
