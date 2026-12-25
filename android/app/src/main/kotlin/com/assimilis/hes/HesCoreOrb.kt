@@ -49,9 +49,11 @@ object HesCoreOrb {
     private var sheetView: View? = null
     private var frame: HesWatchFrame? = null
     private var talkButton: Button? = null
+    private var liveButton: Button? = null
     private var ear: SpeechRecognizer? = null
     @Volatile private var talkOn = false
     private var quiet = 0
+    private const val KEEP = "core_orb_on"
     private val LISTEN = Any()
     private val enough = setOf("stop", "stop talking", "stop listening", "that's all", "that is all", "goodbye", "bye")
     private var replyTextView: TextView? = null
@@ -93,10 +95,16 @@ object HesCoreOrb {
         }
     }
 
+    /** The switch survives an update or a restart: the floating core comes back when HES starts. */
+    fun restore(ctx: Context) {
+        if (!userEnabled && HesGuard.prefs(ctx).getBoolean(KEEP, false)) show(ctx)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     fun show(ctx: Context): String? {
         if (!HesWebOverlay.canDraw(ctx)) return "Allow \"Display over other apps\" for HES in Android Settings first."
         userEnabled = true
+        HesGuard.prefs(ctx).edit().putBoolean(KEEP, true).apply()
         main.post {
             if (HesPopupWatch.appVisible) {
                 hideInternal(ctx)
@@ -369,9 +377,9 @@ object HesCoreOrb {
                 val q = promptInputView?.text?.toString()?.trim().orEmpty()
                 triggerVisionAsk(ctx, q.ifEmpty { "What is on my screen right now? Summarize or help me." })
             })
-            val liveBtn = makeBtn(if (liveWatchOn) "LIVE: ON" else "LIVE WATCH", if (liveWatchOn) "#059669" else "#111827", "#E6EDF3") {
-                toggleLiveWatch(ctx)
-            }
+            val liveBtn = makeBtn("LIVE WATCH", "#111827", "#E6EDF3") { toggleLiveWatch(ctx) }
+            liveButton = liveBtn
+            paintLive()
             (liveBtn.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
             row1.addView(liveBtn)
             root.addView(row1)
@@ -574,7 +582,7 @@ object HesCoreOrb {
                             saved = f.absolutePath
                         }
                         HesOcr.ocrBase64(b64) { ocr ->
-                            main.post { if (askedAt == mine) seen(saved, (ocr["text"] as? String).orEmpty().trim(), "The picture could not be saved.") }
+                            main.post { if (askedAt == mine) seen(saved, screenWords(ctx, svc, ocr), "The picture could not be saved.") }
                         }
                     }
                 }
@@ -584,6 +592,28 @@ object HesCoreOrb {
                 if (askedAt == mine) seen(null, "", "The screen could not be captured: ${it.message ?: "unknown reason"}")
             }
         }, 180)
+    }
+
+    /**
+     * What the app shows: its own words first, then anything only the picture has.
+     * The phone's top and bottom bars are left out, or the battery level reads like part of the app.
+     */
+    private fun screenWords(ctx: Context, svc: AgentAccessibilityService, ocr: Map<String, Any?>): String {
+        val app = runCatching { svc.appWords() }.getOrDefault(emptyList())
+        val top = barHeight(ctx, "status_bar_height")
+        val bottom = ((ocr["height"] as? Int) ?: Int.MAX_VALUE) - barHeight(ctx, "navigation_bar_height")
+        val all = app.joinToString("\n")
+        val seen = (ocr["blocks"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+            .filter { ((it["bottom"] as? Int) ?: 0) > top && ((it["top"] as? Int) ?: 0) >= top / 2 && ((it["top"] as? Int) ?: 0) < bottom }
+            .mapNotNull { it["text"] as? String }
+            .filter { it.isNotBlank() && !all.contains(it.trim()) }
+        return (app + seen).joinToString("\n").trim()
+    }
+
+    @SuppressLint("DiscouragedApi", "InternalInsetResource")
+    private fun barHeight(ctx: Context, name: String): Int {
+        val id = ctx.resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) ctx.resources.getDimensionPixelSize(id) else 0
     }
 
     // ── Talking: you speak, HES answers and acts, then it listens again, until you say stop ──
@@ -694,7 +724,7 @@ object HesCoreOrb {
     private fun heard(ctx: Context, text: String) {
         if (!talkOn) return
         if (text.isEmpty()) {
-            if (++quiet >= 2) stopTalk(ctx, "I did not hear anything, so I stopped listening. Tap TALK to go again.") else again(ctx, 300)
+            if (++quiet >= 3) stopTalk(ctx, "I did not hear anything, so I stopped listening. Tap TALK to go again.") else again(ctx, 300)
             return
         }
         quiet = 0
@@ -734,8 +764,14 @@ object HesCoreOrb {
         (talkButton?.background as? GradientDrawable)?.setColor(Color.parseColor(if (talkOn) "#B91C1C" else "#7C3AED"))
     }
 
+    private fun paintLive() {
+        liveButton?.text = if (liveWatchOn) "LIVE: ON" else "LIVE WATCH"
+        (liveButton?.background as? GradientDrawable)?.setColor(Color.parseColor(if (liveWatchOn) "#059669" else "#111827"))
+    }
+
     private fun toggleLiveWatch(ctx: Context) {
         liveWatchOn = !liveWatchOn
+        paintLive()
         if (liveWatchOn) {
             refreshFrame(ctx)
             showReply(ctx, "Watching. Say \"Hey HES\", tap TALK or type: HES reads the screen with every question. Banking and password apps stay private.", "LIVE")
@@ -771,6 +807,7 @@ object HesCoreOrb {
                 ).apply {
                     // Android 12+ blocks taps on the app below when a cover like this is more than 80% solid.
                     alpha = 0.79f
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fitInsetsTypes = 0 // round the whole screen, bars too
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                     } else {
@@ -807,6 +844,7 @@ object HesCoreOrb {
         statusTextView = null
         promptInputView = null
         talkButton = null
+        liveButton = null
         runCatching {
             val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             wm.removeView(v)
@@ -815,6 +853,7 @@ object HesCoreOrb {
 
     fun hide(ctx: Context) {
         userEnabled = false
+        HesGuard.prefs(ctx).edit().putBoolean(KEEP, false).apply()
         if (liveWatchOn) HesChannel.channel?.invokeMethod("orbLiveWatch", mapOf("on" to false))
         liveWatchOn = false
         main.post {

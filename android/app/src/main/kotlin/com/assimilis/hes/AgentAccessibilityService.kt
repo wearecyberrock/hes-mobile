@@ -226,6 +226,23 @@ class AgentAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** The words of the app in front, as the app itself gives them: exact, and without the status bar. Never a password. */
+    fun appWords(): List<String> {
+        val root = rootInActiveWindow ?: return emptyList()
+        if (root.packageName?.toString() == ownPackageName) return emptyList()
+        val out = LinkedHashSet<String>()
+        fun walk(n: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 40 || out.size >= 150) return
+            if (n.isVisibleToUser && !n.isPassword) {
+                val t = (n.text ?: n.contentDescription)?.toString()?.trim().orEmpty()
+                if (t.isNotEmpty()) out.add(t.take(300))
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1) }
+        }
+        walk(root, 0)
+        return out.toList()
+    }
+
     /** Capture screenshot as Base64 string */
     @RequiresApi(Build.VERSION_CODES.R)
     fun takeScreenshot(callback: (String?) -> Unit) {

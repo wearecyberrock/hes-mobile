@@ -30,6 +30,7 @@ object HesChannel {
         val ctx = activity.applicationContext
         val ch = MethodChannel(engine.dartExecutor.binaryMessenger, NAME)
         channel = ch
+        HesCoreOrb.restore(ctx)
         ch.setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
