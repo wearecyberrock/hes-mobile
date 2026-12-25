@@ -12,14 +12,19 @@ import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import kotlin.math.abs
 
@@ -41,6 +46,9 @@ object HesCoreOrb {
     private var promptInputView: EditText? = null
     @Volatile private var userEnabled = false
     @Volatile private var liveWatchOn = false
+    private var asked = ""
+    private var askedAt = 0L
+    private var askPhase = ""
 
     val isShowing: Boolean get() = userEnabled || orbView != null
 
@@ -88,8 +96,14 @@ object HesCoreOrb {
             if (sheetView == null && !HesPopupWatch.appVisible && HesWebOverlay.canDraw(ctx)) {
                 showSheetInternal(ctx)
             }
-            statusTextView?.text = "[ HES LIVE VISION // ${status.uppercase()} ]"
-            replyTextView?.text = text.ifBlank { "Ready. Tap ASK SCREEN to inspect what is on screen." }
+            if (status.equals("THINKING", true)) return@post // the ticker already says so, with the seconds
+            val q = asked
+            if (askedAt != 0L) settle()
+            val bad = status.equals("ERROR", true)
+            statusTextView?.setTextColor(Color.parseColor(if (bad) "#F87171" else if (status.equals("ANSWERED", true)) "#34D399" else "#A06BF2"))
+            statusTextView?.text = "[ HES // ${status.uppercase()} ]"
+            replyTextView?.text = (if (q.isEmpty()) "" else "You: $q\n\n") + text.ifBlank { "Ready. Type a question, or tap ASK SCREEN." }
+            if (bad && q.isNotEmpty() && promptInputView?.text.isNullOrBlank()) promptInputView?.setText(q)
         }
     }
 
@@ -116,12 +130,12 @@ object HesCoreOrb {
             val orb = TextView(ctx).apply {
                 text = "◈"
                 gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#00E5FF"))
+                setTextColor(Color.parseColor("#A06BF2"))
                 textSize = 20f
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(Color.parseColor("#D9070A12"))
-                    setStroke((2 * density).toInt(), Color.parseColor(if (liveWatchOn) "#34D399" else "#00E5FF"))
+                    setStroke((2 * density).toInt(), Color.parseColor(if (liveWatchOn) "#34D399" else "#A06BF2"))
                 }
                 elevation = 10 * density
             }
@@ -209,7 +223,7 @@ object HesCoreOrb {
                 gravity = Gravity.CENTER_VERTICAL
             }
             val statusTv = TextView(ctx).apply {
-                text = "[ HES LIVE VISION // READY ]"
+                text = "[ HES // READY ]"
                 setTextColor(Color.parseColor("#A06BF2"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 typeface = Typeface.MONOSPACE
@@ -229,12 +243,12 @@ object HesCoreOrb {
 
             // Reply display area
             val scroll = ScrollView(ctx).apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(96)).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(140)).apply {
                     topMargin = dp(8)
                 }
             }
             val replyTv = TextView(ctx).apply {
-                text = "Tap ASK SCREEN to read & answer about the active app without switching away."
+                text = "Type a question and press Send. ASK SCREEN also shows HES what is on your screen."
                 setTextColor(Color.parseColor("#E6EDF3"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             }
@@ -242,25 +256,51 @@ object HesCoreOrb {
             scroll.addView(replyTv)
             root.addView(scroll)
 
-            // Optional short question input
+            // The question: Done on the keyboard or the arrow sends it
             val input = EditText(ctx).apply {
-                hint = "Optional question about this screen…"
+                hint = "Ask HES anything…"
                 setHintTextColor(Color.parseColor("#64748B"))
                 setTextColor(Color.parseColor("#E6EDF3"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setSingleLine(true)
+                imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                setOnEditorActionListener { _, action, ev ->
+                    val enter = ev != null && ev.keyCode == KeyEvent.KEYCODE_ENTER
+                    if (action == EditorInfo.IME_ACTION_SEND || action == EditorInfo.IME_ACTION_DONE || action == EditorInfo.IME_ACTION_GO || (enter && ev?.action == KeyEvent.ACTION_DOWN)) {
+                        sendTyped(ctx)
+                        true
+                    } else {
+                        enter
+                    }
+                }
                 setPadding(dp(10), dp(8), dp(10), dp(8))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#111827"))
                     setStroke(dp(1), Color.parseColor("#1F2937"))
                     cornerRadius = dp(6).toFloat()
                 }
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(8)
-                }
+                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
             }
             promptInputView = input
-            root.addView(input)
+            val sendBtn = TextView(ctx).apply {
+                text = "➤"
+                contentDescription = "Send"
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#7C3AED"))
+                    cornerRadius = dp(6).toFloat()
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(42)).apply { marginStart = dp(6) }
+                setOnClickListener { sendTyped(ctx) }
+            }
+            root.addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+                addView(input)
+                addView(sendBtn)
+            })
 
             // Action row 1: ASK SCREEN + LIVE WATCH
             val row1 = LinearLayout(ctx).apply {
@@ -288,7 +328,6 @@ object HesCoreOrb {
 
             row1.addView(makeBtn("ASK SCREEN", "#0284C7", "#FFFFFF") {
                 val q = promptInputView?.text?.toString()?.trim().orEmpty()
-                promptInputView?.setText("")
                 triggerVisionAsk(ctx, q.ifEmpty { "What is on my screen right now? Summarize or help me." })
             })
             val liveBtn = makeBtn(if (liveWatchOn) "LIVE: ON" else "LIVE WATCH", if (liveWatchOn) "#059669" else "#111827", "#E6EDF3") {
@@ -348,67 +387,142 @@ object HesCoreOrb {
         }
     }
 
-    /** Captures live screen + OCR cleanly (hiding the sheet momentarily), enforces Privacy Vault, and sends to Core. */
+    // ── Asking: one question at a time, and the sheet always says where it is ──
+
+    /** Done / Send: asks HES what was typed, without the screen. HES may also act on it, as in the Core tab. */
+    private fun sendTyped(ctx: Context) {
+        if (askedAt != 0L) return // some keyboards send Done twice
+        val q = promptInputView?.text?.toString()?.trim().orEmpty()
+        if (q.isEmpty()) {
+            showReply(ctx, "Type something first, or tap ASK SCREEN.", "READY")
+            return
+        }
+        if (!begin(ctx, q, "SENDING")) return
+        deliver(ctx, "orbAsk", mapOf("prompt" to q))
+    }
+
+    /** False when an earlier question is still being answered. */
+    private fun begin(ctx: Context, question: String, phase: String): Boolean {
+        if (askedAt != 0L) {
+            replyTextView?.text = "Still on your last question. One moment…"
+            return false
+        }
+        asked = question
+        askedAt = System.currentTimeMillis()
+        askPhase = phase
+        promptInputView?.let { v ->
+            v.setText("")
+            v.clearFocus()
+            (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(v.windowToken, 0)
+        }
+        orbView?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        replyTextView?.text = "You: $question"
+        main.removeCallbacks(ticker)
+        main.post(ticker)
+        return true
+    }
+
+    /** Counts the seconds while HES works, so silence never looks like a dead button. */
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (askedAt == 0L) return
+            val sec = (System.currentTimeMillis() - askedAt) / 1000
+            statusTextView?.setTextColor(Color.parseColor("#FBBF24"))
+            statusTextView?.text = "[ HES // $askPhase${".".repeat((sec % 3).toInt() + 1)} ${sec}s ]"
+            if (sec >= 90) {
+                fail("No answer after 90 seconds. Open the Core to see if it is still working, or try again.")
+                return
+            }
+            main.postDelayed(this, 500)
+        }
+    }
+
+    private fun deliver(ctx: Context, method: String, args: Map<String, Any?>) {
+        val ch = HesChannel.channel
+        if (ch == null) {
+            fail("HES is asleep. Tap OPEN CORE once, then ask again.")
+            return
+        }
+        askPhase = "THINKING"
+        ch.invokeMethod(method, args, object : MethodChannel.Result {
+            override fun success(result: Any?) {}
+            override fun error(code: String, message: String?, details: Any?) = fail("HES could not take that: ${message ?: code}")
+            override fun notImplemented() = fail("HES is still starting. Tap OPEN CORE once, then ask again.")
+        })
+    }
+
+    /** Says what went wrong and puts the question back, ready to send again. */
+    private fun fail(why: String) {
+        val q = asked
+        settle()
+        statusTextView?.setTextColor(Color.parseColor("#F87171"))
+        statusTextView?.text = "[ HES // NOT SENT ]"
+        replyTextView?.text = why
+        if (promptInputView?.text.isNullOrBlank() && q.isNotEmpty()) {
+            promptInputView?.setText(q)
+            promptInputView?.setSelection(q.length)
+        }
+    }
+
+    private fun settle() {
+        askedAt = 0L
+        asked = ""
+        main.removeCallbacks(ticker)
+        sheetView?.visibility = View.VISIBLE
+        orbView?.visibility = View.VISIBLE
+    }
+
+    /** Takes one picture of the screen (hiding the sheet for a moment), reads its words, enforces the Privacy Vault, and asks HES. */
     private fun triggerVisionAsk(ctx: Context, prompt: String) {
-        val fgPkg = AgentAccessibilityService.instance?.rootInActiveWindow?.packageName?.toString().orEmpty()
+        val svc = AgentAccessibilityService.instance
+        val fgPkg = svc?.rootInActiveWindow?.packageName?.toString().orEmpty()
         if (isProtectedApp(fgPkg)) {
             showReply(ctx, "[PRIVACY VAULT: SCREEN PROTECTED]\nHES never captures screenshots of banking, wallet, authenticator, or password manager apps.", "PROTECTED")
             return
         }
-        statusTextView?.text = "[ HES LIVE VISION // CAPTURING… ]"
-        replyTextView?.text = "Capturing active screen…"
+        if (svc == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            showReply(ctx, "HES cannot see the screen yet. Turn on HES Phone Control: open HES, System, Permissions. You can still type a question and press Send.", "NO SCREEN")
+            return
+        }
+        if (!begin(ctx, prompt, "LOOKING")) return
+        val mine = askedAt
         sheetView?.visibility = View.INVISIBLE
         orbView?.visibility = View.INVISIBLE
-
+        val back = Runnable {
+            sheetView?.visibility = View.VISIBLE
+            orbView?.visibility = View.VISIBLE
+        }
+        main.postDelayed(back, 2500) // whatever happens to the capture, the sheet comes back
         main.postDelayed({
-            HesOcr.ocrScreen { ocrRes ->
-                val ocrText = (ocrRes["text"] as? String).orEmpty().trim()
-                val svc = AgentAccessibilityService.instance
-                if (svc != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    svc.takeScreenshot { b64 ->
+            runCatching {
+                svc.takeScreenshot { b64 ->
+                    main.post {
+                        main.removeCallbacks(back)
+                        back.run()
+                        if (askedAt != mine) return@post
+                        if (b64.isNullOrEmpty()) {
+                            fail("Android did not allow a picture of this screen. Some apps block it. Type your question and press Send instead.")
+                            return@post
+                        }
                         var savedPath: String? = null
-                        if (!b64.isNullOrEmpty()) {
-                            runCatching {
-                                val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
-                                val dir = File(ctx.cacheDir, "hes_media").apply { mkdirs() }
-                                val f = File(dir, "orb_vision_${System.currentTimeMillis()}.jpg")
-                                f.writeBytes(bytes)
-                                savedPath = f.absolutePath
+                        runCatching {
+                            val dir = File(ctx.cacheDir, "hes_media").apply { mkdirs() }
+                            val f = File(dir, "orb_vision_${System.currentTimeMillis()}.jpg")
+                            f.writeBytes(android.util.Base64.decode(b64, android.util.Base64.DEFAULT))
+                            savedPath = f.absolutePath
+                        }
+                        HesOcr.ocrBase64(b64) { ocr ->
+                            main.post {
+                                if (askedAt == mine) {
+                                    deliver(ctx, "orbVisionAsk", mapOf("prompt" to prompt, "ocr" to (ocr["text"] as? String).orEmpty().trim(), "path" to savedPath, "pkg" to fgPkg))
+                                }
                             }
                         }
-                        main.post {
-                            sheetView?.visibility = View.VISIBLE
-                            orbView?.visibility = View.VISIBLE
-                            statusTextView?.text = "[ HES LIVE VISION // THINKING… ]"
-                            replyTextView?.text = "Analyzing screen with HES Core…"
-                            HesChannel.channel?.invokeMethod(
-                                "orbVisionAsk",
-                                mapOf(
-                                    "prompt" to prompt,
-                                    "ocr" to ocrText,
-                                    "path" to savedPath,
-                                    "pkg" to fgPkg,
-                                ),
-                            )
-                        }
-                    }
-                } else {
-                    main.post {
-                        sheetView?.visibility = View.VISIBLE
-                        orbView?.visibility = View.VISIBLE
-                        statusTextView?.text = "[ HES LIVE VISION // THINKING… ]"
-                        replyTextView?.text = "Analyzing screen text with HES Core…"
-                        HesChannel.channel?.invokeMethod(
-                            "orbVisionAsk",
-                            mapOf(
-                                "prompt" to prompt,
-                                "ocr" to ocrText,
-                                "path" to null,
-                                "pkg" to fgPkg,
-                            ),
-                        )
                     }
                 }
+            }.onFailure {
+                main.removeCallbacks(back)
+                fail("The screen could not be captured: ${it.message ?: "unknown reason"}")
             }
         }, 180)
     }
@@ -435,7 +549,7 @@ object HesCoreOrb {
             val v = View(ctx).apply {
                 background = GradientDrawable().apply {
                     setColor(Color.TRANSPARENT)
-                    setStroke((3 * d).toInt(), Color.parseColor("#8800E5FF"))
+                    setStroke((3 * d).toInt(), Color.parseColor("#88A06BF2"))
                 }
             }
             val p = WindowManager.LayoutParams(

@@ -49,6 +49,22 @@ void main() {
   bool blocked() => hes.state.settings.blockedSites.contains('reddit.com');
   const unblock = {'type': 'unblock_site', 'site': 'reddit.com'}, agree = {'type': 'council', 'do': 'agree', 'why': 'coursework thread'};
 
+  test('the floating core sends what was typed, does it, and always shows an answer', () async {
+    final shown = <Map>[];
+    messenger.setMockMethodCallHandler(const MethodChannel('com.assimilis.hes/system'), (c) async {
+      if (c.method == 'orbShowReply') shown.add(c.arguments as Map);
+      return null;
+    });
+    await hes.handleOrbAsk({'prompt': 'block example.com'});
+    expect(hes.state.settings.blockedSites, contains('example.com'));
+    expect(shown.last['status'], 'ANSWERED');
+    expect(shown.last['text'], contains('example.com'));
+    hes.busy.value = true;
+    await hes.handleOrbAsk({'prompt': 'hello'});
+    expect(shown.last['status'], 'ERROR');
+    hes.busy.value = false;
+  });
+
   test('unblocking a site: asked why, reasoned, tapped, then done', () async {
     model = [act('GUARD: ok. HEART: ok.', agree)];
     await hes.send('unblock reddit.com');

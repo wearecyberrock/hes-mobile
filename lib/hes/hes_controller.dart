@@ -3527,6 +3527,25 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
   String? _lastGeneratedImagePath;
   final orbLiveWatch = false.obs;
 
+  /// A question typed in the floating core: the same as typing it in the Core tab, with the answer shown on the sheet.
+  Future<void> handleOrbAsk(Map<String, dynamic> args) async {
+    final q = '${args['prompt'] ?? ''}'.trim();
+    if (q.isEmpty) return;
+    if (busy.value) {
+      await HesNative.orbShowReply('HES is still answering in the Core. Try again in a moment.', status: 'ERROR');
+      return;
+    }
+    final before = chat.length;
+    try {
+      await send(q, voice: true);
+      final said = chat.skip(before).where((c) => !c.fromPlayer).lastOrNull;
+      await HesNative.orbShowReply(said?.text ?? 'Done.', status: said?.source == 'error' ? 'ERROR' : 'ANSWERED');
+    } catch (err) {
+      SelfDebugger.instance.record('orb_ask', err);
+      await HesNative.orbShowReply('That did not work: ${_plainError(err)}', status: 'ERROR');
+    }
+  }
+
   /// Handles Gemini-style floating Core Orb Live Screen-Vision requests without forcing an app switch.
   Future<void> handleOrbVisionAsk(Map<String, dynamic> args) async {
     final prompt = '${args['prompt'] ?? 'What is on my screen right now?'}'.trim();
@@ -3549,7 +3568,7 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
       final res = await HesBrain.instance.think(
         contextPrompt.toString().trim(),
         e,
-        history: chat.map((c) => {'role': c.fromPlayer ? 'user' : 'assistant', 'content': c.text}).toList(),
+        history: chat.skip(chat.length > 8 ? chat.length - 8 : 0).map((c) => {'role': c.fromPlayer ? 'user' : 'assistant', 'content': c.text}).toList(),
         imagePath: path.isNotEmpty && File(path).existsSync() ? path : null,
         fast: true,
       );

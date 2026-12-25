@@ -71,6 +71,8 @@ class _HesShellState extends State<HesShell> {
           _home.value = false;
           _tab.value = 2; // Core tab
           await hes.handleWakeWord(args);
+        } else if (method == 'orbAsk') {
+          await hes.handleOrbAsk(args);
         } else if (method == 'orbVisionAsk') {
           await hes.handleOrbVisionAsk(args);
         } else if (method == 'orbLiveWatch') {
