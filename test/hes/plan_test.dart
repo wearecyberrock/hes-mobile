@@ -9,6 +9,7 @@ import 'package:hes/hes/engine/models.dart';
 import 'package:hes/hes/engine/plan.dart';
 import 'package:hes/hes/engine/progression.dart';
 import 'package:hes/hes/engine/real_class.dart';
+import 'package:hes/hes/sync/plan_share.dart';
 import 'package:hes/hes/sync/snapshot.dart';
 import 'package:hes/hes/ui/plan_view.dart' show parseExercise;
 import 'package:hes/hes/wahgwan/laptop_shield.dart';
@@ -304,6 +305,69 @@ void main() {
       expect(ids.where((id) => '$id'.startsWith('p-')), hasLength(5));
       shield.take({'done': [ids.first], 'events': [], 'at': 1});
       expect(e.s.quests.firstWhere((q) => q.id == ids.first).completed, isTrue);
+    });
+  });
+
+  group('dates and the shared copy', () {
+    const term = {'name': 'Semester 2', 'from': '2027-01-18', 'to': '2027-04-09', 'week': {'1': 'school', '2': 'school', '3': 'school', '4': 'school', '5': 'school'}};
+    setUp(() => install({...Plan.starter(), 'week': {for (var d = 1; d <= 7; d++) '$d': 'normal'}, 'seasons': [term]}));
+
+    test('the mode changes by itself on the first day and after the last', () {
+      for (final (day, mode) in [(DateTime(2027, 1, 15, 9), 'normal'), (DateTime(2027, 1, 18, 3), 'normal'), (DateTime(2027, 1, 18, 5), 'school'), (DateTime(2027, 1, 23, 9), 'normal'), (DateTime(2027, 4, 9, 9), 'school'), (DateTime(2027, 4, 12, 9), 'normal')]) {
+        clock.t = day;
+        expect(p.mode, mode, reason: '$day');
+      }
+    });
+
+    test('alarms follow the coming week, and are stale once it changes', () {
+      clock.t = DateTime(2027, 1, 11, 9);
+      p.syncAlarms();
+      expect(p.alarmsStale, isFalse);
+      clock.t = DateTime(2027, 1, 16, 9); // Saturday: the next Monday is in the term
+      expect(p.defaultMode(1), 'school');
+      expect(p.alarmsStale, isTrue);
+      p.syncAlarms();
+      expect(p.alarmsStale, isFalse);
+    });
+
+    test('a changed weekday lands in the term it is in', () {
+      clock.t = DateTime(2027, 2, 1, 9);
+      p.setDefaultMode(4, 'normal');
+      expect(p.defaultMode(4), 'normal');
+      expect(p.seasons.single.week['3'], 'school');
+      clock.t = DateTime(2027, 5, 3, 9);
+      expect(p.defaultMode(3), 'normal');
+    });
+
+    test('bad dates are refused, and a term can be added and dropped', () {
+      expect(p.saveSeason('X', '2027-02-31', '2027-04-01', {'1': 'work'}), isNotNull);
+      expect(p.saveSeason('X', '2027-05-01', '2027-04-01', {'1': 'work'}), isNotNull);
+      expect(p.saveSeason('X', '2027-06-01', '2027-07-01', {'1': 'nope'}), isNotNull);
+      expect(p.saveSeason('Summer', '2027-06-01', '2027-07-01', {'1': 'work'}), isNull);
+      expect(p.seasons, hasLength(2));
+      expect(p.dropSeason('summer'), isTrue);
+      expect(p.seasons.single.name, 'Semester 2');
+    });
+
+    test('the shared note comes back the same, with today\'s mode', () {
+      p.setMode('wrong');
+      final note = '---\ntitle: HES plan\ntags: []\n---\n\n${jsonEncode(p.shared())}';
+      final other = Plan(HesEngine(HesEngine.newPlayer(paths: [MaxPath.mindmax], clock: clock), clock: clock)..rollover());
+      expect(other.importShared(PlanShare.parse(note)!), isNull);
+      expect(other.mode, 'wrong');
+      expect(PlanShare.mark(PlanShare.parse(note)), PlanShare.mark(p.shared()));
+      expect(PlanShare.parse('---\na: 1\n---\nhello'), isNull);
+    });
+
+    test('whoever changed it last is followed', () {
+      PlanMove go(String c, String l, String sc, String sl) => PlanShare.decide(cloud: c, local: l, seenCloud: sc, seenLocal: sl);
+      expect(go('a', 'a', '', ''), PlanMove.none);
+      expect(go('new', 'mine', '', ''), PlanMove.pull);
+      expect(go('', 'mine', '', ''), PlanMove.push);
+      expect(go('a', 'b', 'a', 'a'), PlanMove.push);
+      expect(go('c', 'b', 'a', 'a'), PlanMove.pull);
+      expect(go('a', 'b', 'a', 'b'), PlanMove.none);
+      expect(go('a', '', 'a', 'x'), PlanMove.none); // deleted on the phone: stays deleted
     });
   });
 }

@@ -64,7 +64,7 @@ class BrainAction {
     'app_lock', // {app, lock: true|false}  or {app, seal_days: 7}  locks an app behind the HES PIN / seals it
     'lock_phone', // {}  locks the screen now
     'edit', // {what, match? | id?, set?:{...}, remove?:true, undo?:true}  changes or removes anything the player keeps (engine/editor.dart)
-    'plan', // {do: mode|now|theme|block|lift|install|alarms|pause|resume|default_mode|rename_mode|undo, ...}  the player's timetable, modes, skills and gym (engine/plan.dart)
+    'plan', // {do: mode|now|theme|block|lift|install|alarms|pause|resume|default_mode|season|rename_mode|undo, ...}  the player's timetable, modes, skills and gym (engine/plan.dart)
     'profile', // {name?, aim? (real-life aim: the class comes from it), class?, subclass?, title?, remove_title?, bio?, paths?, why?}  the player's own profile change
     'achievement', // {title, desc}  marks a real-life milestone the player reported (max 3 a day)
     'voice_note', // {to, text, app?: whatsapp}  says the text in the owner's Fish voice and sends it as a voice message

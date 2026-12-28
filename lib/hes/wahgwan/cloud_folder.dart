@@ -31,6 +31,19 @@ class CloudFolder {
     }
   }
 
+  /// The whole text of one saved note, or null when there is none. Unlike [read] it is never cut and never hides an error.
+  static Future<String?> note(String title) async {
+    try {
+      return '${(await _ask({'do': 'read', 'name': 'memory/${title.replaceAll(' ', '-')}.md'}))['text'] ?? ''}';
+    } on LaptopError catch (e) {
+      if (e.message.contains('not found')) return null;
+      rethrow;
+    }
+  }
+
+  /// Saves a note now or not at all (it never waits on the phone, where it could go out later over a newer one).
+  static Future<bool> put(String title, String text) async => (await _ask({'do': 'save', 'title': title, 'text': text}))['error'] == null;
+
   static Future<String> addFile(String path, {String name = ''}) async {
     final f = File(path);
     if (path.isEmpty || !await f.exists()) return 'That file was not found on this phone.';

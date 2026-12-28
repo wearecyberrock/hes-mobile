@@ -353,6 +353,7 @@ class _PlanViewState extends State<PlanView> {
           ),
       ]),
       ..._rows(d, m),
+      if (p.seasonLine.isNotEmpty) Text('${p.seasonLine}. Your week changes by itself.', style: AssimilisBrand.label(10)),
       Text('Tap a line to change it. Hold a mode to rename it.', style: AssimilisBrand.label(9)),
     ];
   }

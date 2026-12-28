@@ -84,6 +84,7 @@ import 'security/security_center.dart';
 import 'signals/phone_signals.dart';
 import 'sync/hes_api.dart';
 import 'sync/hes_update.dart';
+import 'sync/plan_share.dart';
 import 'sync/snapshot.dart';
 import 'tools/search_tools.dart';
 import 'tools/serp.dart';
@@ -655,9 +656,26 @@ class HesController extends GetxService with WidgetsBindingObserver {
     _wahgwanAt = nowMs;
     final fresh = await LaptopLink.instance.refresh();
     if (!LaptopLink.instance.away.value) unawaited(CloudFolder.flush().catchError((_) => 0));
+    if (!LaptopLink.instance.away.value) unawaited(_planTick().catchError((_) {}));
     await _billsDue();
     if (fresh.isEmpty) return;
     announce([SystemNotice('WAHGWAN', fresh.length == 1 ? 'WAITING FOR YOUR YES' : '${fresh.length} WAITING FOR YOUR YES', fresh.take(3).join(' · '), NoticeLevel.gold)], speak: false);
+  }
+
+  bool _planBusy = false;
+
+  /// Follows the plan in the shared Drive folder, and sends this phone's changes there.
+  Future<void> _planTick() async {
+    if (_planBusy || !await LaptopLink.instance.paired) return;
+    _planBusy = true;
+    try {
+      final p = Plan(e);
+      if (!await PlanShare.sync(p)) return;
+      await planChanged();
+      announce([SystemNotice('PLAN', 'YOUR PLAN IS UP TO DATE', p.seasonLine.isEmpty ? 'It came from the shared folder. Say "undo my plan" to go back.' : '${p.seasonLine}. Say "undo my plan" to go back.', NoticeLevel.gold)], speak: false);
+    } finally {
+      _planBusy = false;
+    }
   }
 
   /// Says once that a household bill is close, also when the laptop is off: the last screenful is kept on the phone.
@@ -691,6 +709,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
       pushGuard();
       announce(out);
     }
+    if (Plan(e).alarmsStale) unawaited(syncPlanAlarms().catchError((_) {})); // a term began or ended
     final h = DateTime.now().hour;
     if (DateTime.now().minute == 0 && h == state.settings.nightlyBriefHour) briefing(evening: true);
     final fired = Addons(e).runRules('daily');
@@ -964,6 +983,20 @@ class HesController extends GetxService with WidgetsBindingObserver {
         p.setDefaultMode(day, id);
         await planChanged();
         return '${Plan.dayNames[day - 1]} is normally a ${p.modeName(id)} day now.';
+      case 'season':
+        final name = a.str('name', 'Term');
+        if (a.args['remove'] == true) {
+          if (!p.dropSeason(name)) return 'Your plan has no dates called "$name".';
+          await planChanged();
+          return '$name is out of your plan.';
+        }
+        final id = p.findMode(a.str('mode', 'school'));
+        if (id == null) return 'Your plan has: ${p.modes.map((m) => m.name).join(', ')}.';
+        final days = a.args['days'] is List ? a.args['days'] as List : const [1, 2, 3, 4, 5];
+        final err = p.saveSeason(name, a.str('from'), a.str('to'), {for (final d in days) if (d is num) '${d.toInt()}': id});
+        if (err != null) return err;
+        await planChanged();
+        return 'Done. ${p.seasonLine}.';
       case 'rename_mode':
         final id = p.findMode(a.str('mode'));
         if (id == null || a.str('name').trim().isEmpty) return 'Tell me which mode and its new name.';

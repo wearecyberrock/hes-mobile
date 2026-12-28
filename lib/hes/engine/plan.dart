@@ -123,14 +123,87 @@ class Plan {
   List<({String id, String name})> get modes => [for (final m in _list(_p['modes'])) if (m is Map) (id: '${m['id']}', name: '${m['name']}')];
   String modeName(String id) => modes.where((m) => m.id == id).firstOrNull?.name ?? id;
 
-  /// The mode a weekday normally runs in.
+  // ── Dates: a part of the year with its own usual week (a school term, exams, a summer job) ──
+
+  static const maxSeasons = 12;
+  static final _date = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+  /// Name, first day, last day (both counted) and the week it runs. Soonest first.
+  List<({String name, String from, String to, Map<String, dynamic> week})> get seasons => [
+        for (final x in _list(_p['seasons'])) if (x is Map) (name: '${x['name']}', from: '${x['from']}', to: '${x['to']}', week: _map(x['week'])),
+      ];
+
+  static List<Map<String, dynamic>> _seasons(Object? raw, Set<String> ids) => ([
+        for (final x in _list(raw).take(maxSeasons))
+          if (x is Map && _isDate(x['from']) && _isDate(x['to']) && '${x['from']}'.compareTo('${x['to']}') <= 0)
+            {
+              'name': _cut(x['name'], 40).isEmpty ? 'Term' : _cut(x['name'], 40),
+              'from': '${x['from']}',
+              'to': '${x['to']}',
+              'week': {for (var d = 1; d <= 7; d++) if (ids.contains(_slug(_map(x['week'])['$d']))) '$d': _slug(_map(x['week'])['$d'])},
+            },
+      ]..sort((a, b) => '${a['from']}'.compareTo('${b['from']}')));
+
+  static bool _isDate(Object? v) {
+    final t = '${v ?? ''}', d = _date.hasMatch(t) ? DateTime.tryParse(t) : null;
+    return d != null && _key(d) == t; // 2027-02-31 is not a day
+  }
+
+  static String _key(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// The date a weekday falls on next, today included. The week screen and the alarms look ahead with it.
+  String dateOf(int day) {
+    final t = HesClock.dayStart(e.today);
+    return _key(DateTime(t.year, t.month, t.day + (day - weekday) % 7));
+  }
+
+  /// Which season a date is in; when two overlap, the one that began last.
+  int _seasonAt(String date) => seasons.lastIndexWhere((x) => x.from.compareTo(date) <= 0 && date.compareTo(x.to) <= 0);
+
+  /// "Semester 2 until 9 April", "Semester 2 starts 18 January", or nothing.
+  String get seasonLine {
+    String nice(String d) => '${int.parse(d.substring(8))} ${const ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][int.parse(d.substring(5, 7)) - 1]}';
+    final i = _seasonAt(e.today);
+    if (i >= 0) return '${seasons[i].name} until ${nice(seasons[i].to)}';
+    final next = seasons.where((x) => x.from.compareTo(e.today) > 0).firstOrNull;
+    return next == null ? '' : '${next.name} starts ${nice(next.from)}';
+  }
+
+  /// Adds a season, or changes the one with the same name. Returns an error, or null.
+  String? saveSeason(String name, String from, String to, Map<String, dynamic> week) {
+    final made = _seasons([{'name': name, 'from': from, 'to': to, 'week': week}], {for (final m in modes) m.id});
+    if (made.isEmpty) return 'Give it a first and a last day, like 2027-01-18.';
+    if ((made.first['week'] as Map).isEmpty) return 'Say which mode it runs in.';
+    final rest = [for (final x in _list(_p['seasons'])) if (x is Map && _slug(x['name']) != _slug(name)) x];
+    if (rest.length >= maxSeasons) return 'That is too many. Remove an old one first.';
+    _put({'seasons': [...rest, ...made]..sort((a, b) => '${a['from']}'.compareTo('${b['from']}'))});
+    return null;
+  }
+
+  bool dropSeason(String name) {
+    final all = _list(_p['seasons']), rest = [for (final x in all) if (x is Map && _slug(x['name']) != _slug(name)) x];
+    _put({'seasons': rest});
+    return rest.length < all.length;
+  }
+
+  /// The mode a weekday normally runs in: the season its next date falls in decides first, then the usual week.
   String defaultMode(int day) {
-    final v = '${_map(_p['week'])['$day'] ?? ''}';
-    return modes.any((m) => m.id == v) ? v : (modes.firstOrNull?.id ?? '');
+    final i = _seasonAt(dateOf(day));
+    for (final v in [if (i >= 0) '${seasons[i].week['$day'] ?? ''}', '${_map(_p['week'])['$day'] ?? ''}']) {
+      if (modes.any((m) => m.id == v)) return v;
+    }
+    return modes.firstOrNull?.id ?? '';
   }
 
   void setDefaultMode(int day, String mode) {
-    if (modes.any((m) => m.id == mode)) _put({'week': {..._map(_p['week']), '$day': mode}});
+    if (!modes.any((m) => m.id == mode)) return;
+    final i = _seasonAt(dateOf(day));
+    if (i < 0) return _put({'week': {..._map(_p['week']), '$day': mode}});
+    _put({
+      'seasons': [
+        for (final (n, x) in seasons.indexed) {'name': x.name, 'from': x.from, 'to': x.to, 'week': {...x.week, if (n == i) '$day': mode}},
+      ],
+    });
   }
 
   void renameMode(String id, String name) {
@@ -290,9 +363,14 @@ class Plan {
       if (on)
         for (final a in alarms()) e.addAlarm(a.minute ~/ 60, a.minute % 60, weekdays: a.days, label: a.label, wakeQuest: a.wake).id,
     ];
-    if (exists) _put({'alarmIds': ids});
+    if (exists) _put({'alarmIds': ids, 'alarmWeek': _alarmWeek});
     return old.toList();
   }
+
+  String get _alarmWeek => [for (var d = 1; d <= 7; d++) defaultMode(d)].join(',');
+
+  /// A season began or ended since the alarms were set, so they ring for the wrong week.
+  bool get alarmsStale => on && alarmsOn && _p['alarmWeek'] != _alarmWeek;
 
   List<String> clearAlarms() {
     final old = [for (final x in _list(_p['alarmIds'])) '$x'];
@@ -477,12 +555,27 @@ class Plan {
         'version': 1,
         'modes': [for (final m in modes) {'id': m.id, 'name': m.name}],
         'week': _map(_p['week']),
+        if (seasons.isNotEmpty) 'seasons': _list(_p['seasons']),
         'themes': _map(_p['themes']),
         'blocks': [for (final b in blocks) b.toJson()],
         'skills': [for (final k in s.skills) {'name': k.name, 'stat': k.stat.name, ...(skillPlan(k.id)..remove('done'))}],
         'gym': _map(_p['gym']),
         'criteria': [for (final c in criteria) c.text],
       };
+
+  /// The copy both HES apps keep in the shared Drive folder: the design, and the mode today was switched to.
+  Map<String, dynamic> shared() => {
+        ...shareable(),
+        if (_map(_p['today'])['day'] == e.today) 'today': {'day': e.today, 'mode': mode},
+      };
+
+  /// Puts the shared copy in place, with the mode another device switched today to. Returns an error, or null.
+  String? importShared(Map raw) {
+    final err = importMap(raw);
+    final t = _map(raw['today']), m = findMode('${t['mode'] ?? ''}');
+    if (err == null && t['day'] == e.today && m != null) setMode(m);
+    return err;
+  }
 
   String exportText() => const JsonEncoder.withIndent('  ').convert(shareable());
 
@@ -526,6 +619,7 @@ class Plan {
       'on': true,
       'modes': modes,
       'week': {for (var d = 1; d <= 7; d++) '$d': ids.contains(_slug(week['$d'])) ? _slug(week['$d']) : modes.first['id']},
+      'seasons': _seasons(raw['seasons'], ids),
       'themes': {for (var d = 1; d <= 7; d++) if (_cut(themes['$d'], 40).isNotEmpty) '$d': _cut(themes['$d'], 40)},
       'blocks': [for (final b in out) b.toJson()],
       'gym': {
