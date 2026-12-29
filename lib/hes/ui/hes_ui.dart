@@ -244,7 +244,7 @@ Map<String, dynamic> coreGraph(HesState s, {String brain = 'auto', bool assimili
         {'id': 'agent:guard', 'label': 'Focus Shield'},
         {'id': 'agent:search', 'label': 'Search'},
       ],
-      'memory': [for (final e in s.events.reversed.take(18)) {'id': 'ev:${e.id}', 'label': e.summary, 'sub': e.kind}],
+      'memory': [for (final e in s.events.take(18)) {'id': 'ev:${e.id}', 'label': e.summary, 'sub': e.kind}],
       'skills': [for (final k in s.skills) {'id': 'sk:${k.id}', 'label': k.name}],
       'tools': [for (final a in s.addons.take(10)) {'id': 'ad:${a['id']}', 'label': '${a['name']}'}],
       'records': [for (final st in StatId.values) {'id': 'st:${st.name}', 'label': '${st.name} ${(s.stats[st] ?? 10).toStringAsFixed(1)}'}],

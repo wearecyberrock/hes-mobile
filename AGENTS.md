@@ -49,6 +49,10 @@ Before making architectural, UI or feature changes, **read [`FOUNDER_VISION_AND_
 | `lib/hes/sync/snapshot.dart` + `HermesLink.uploadToWorkspace` | Dated folder snapshot, saved locally and uploaded to the Assimilis workspace. |
 | `lib/hes/sync/hes_api.dart` | Assimilis HES API client (`/assimilis-api/v1/hes/…`, Bearer `hes_` device token from the pairing JSON): telemetry in the server's `organelle/hes/telemetry.py` shape, sent once per finished day (cursors `apiSentThrough` / `apiSleepThrough`), and HMAC-verified popups (`canonical` must match `popups.py`). Run from `HesController.apiSync`. |
 | `lib/hes/sync/hes_update.dart` | Self-update from GitHub releases (`build-N`, versionCode 1000+N), signer check, install; backup/restore lives in `HesController` |
+| `lib/hes/voice/talk_loop.dart` | The talking loop: listen, send, speak, listen again. Its rules are pure and tested in `test/hes/talk_loop_test.dart`. |
+| `lib/hes/engine/diagram.dart` + `lib/hes/ui/diagram_view.dart` + `assets/skills/diagram.md` | Diagrams in chat, from a card, from mermaid in an answer, or from the plan (`/diagram`). |
+| `lib/hes/engine/self_updates.dart` + `assets/whats_new.md` | HES remembers each update to itself (`/updates`, `MY UPDATES` in its manual). Add what a person will notice to the top of `whats_new.md` in the same commit as the feature. |
+| `lib/hes/ui/work_view.dart` | The Work page: search, projects, running, scheduled, library (`/work`). |
 | `lib/hes/voice/hes_voice.dart` | Fish Audio, then the Assimilis voice, then the phone voice. |
 | `lib/hes/tools/search_tools.dart` | YouTube and DuckDuckGo search without keys. |
 | `lib/hes/ui/` | Manhwa UI: `hes_shell.dart` (5 tabs, notices, alarm ring, home routing), `core_view.dart` (the Core in a web view: `assets/core/core.html`), tabs, Guard, Brain, System pages, `launcher_view.dart` (home screen + app drawer), onboarding. |

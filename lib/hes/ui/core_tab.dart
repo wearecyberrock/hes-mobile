@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -6,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../controllers/server_controller.dart';
@@ -20,11 +20,14 @@ import '../phone/undo_window.dart';
 import '../sync/hes_api.dart';
 import '../tools/document_reader.dart';
 import '../voice/hes_voice.dart';
+import '../voice/talk_loop.dart';
 import 'addon_view.dart';
 import 'brain_view.dart';
 import 'core_view.dart';
 import 'cards.dart';
+import 'diagram_view.dart';
 import 'hes_ui.dart';
+import 'self_pages.dart';
 
 /// CORE: talk to the System. Voice, text, clipboard image paste, camera scan, PDFs, or live screen OCR.
 class CoreTab extends StatefulWidget {
@@ -37,13 +40,24 @@ class CoreTab extends StatefulWidget {
 class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
   final _input = TextEditingController();
   final _scroll = ScrollController();
-  final _speech = stt.SpeechToText();
-  final listening = false.obs;
+  late final TalkLoop _voice = TalkLoop(
+    ear: PhoneEar(),
+    onSend: (t) => _send(t, null, true), // spoken: answer from the faster sources
+    onHeard: (t) {
+      _input.text = t;
+      _input.selection = TextSelection.collapsed(offset: t.length);
+    },
+    quiet: _spokenAll,
+    hush: HesVoice.instance.stop,
+    onOff: (why) => unawaited(_voiceOff(why)),
+  );
+  RxBool get listening => _voice.listening;
+  final _typed = false.obs;
   final _attachedPath = ''.obs;
   final _attachedLabel = ''.obs;
-  bool _speechReady = false;
   late final Worker _chatWorker;
   late final Worker _wakeWorker;
+  late final Worker _askWorker;
   final _awayFromBottom = false.obs; // shows the jump-to-latest button
   final _unread = 0.obs; // replies that arrived while scrolled up
   final _slash = ''.obs; // what follows "/" in the box, for command suggestions
@@ -59,11 +73,18 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
     _seen = hes.chat.length;
     _chatWorker = ever(hes.chat, (_) => _onChat());
     _wakeWorker = ever(hes.wakeWordPulse, (_) {
-      if (mounted && !listening.value) _mic();
+      if (mounted && _voice.use.value == VoiceUse.off) _listen(VoiceUse.ask);
+    });
+    _askWorker = ever(hes.coreAsk, (a) {
+      final d = a?.draft ?? '';
+      if (!mounted || d.isEmpty) return;
+      _input.text = d;
+      _input.selection = TextSelection.collapsed(offset: d.length);
     });
     _scroll.addListener(_onScroll);
     _input.addListener(() {
       final t = _input.text;
+      _typed.value = t.trim().isNotEmpty;
       _slash.value = t.startsWith('/') && !t.contains(' ') ? t.substring(1).toLowerCase() : '';
     });
     _loadSkills();
@@ -161,7 +182,8 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _chatWorker.dispose();
     _wakeWorker.dispose();
-    _speech.cancel();
+    _askWorker.dispose();
+    _voice.dispose();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -183,8 +205,7 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
 
   void _chats() => Get.bottomSheet(Theme(data: Hes.theme(), child: const _ChatList()), backgroundColor: AssimilisBrand.panel, isScrollControlled: true);
 
-  final _handsFree = false.obs;
-
+  /// The message box keeps its words when something spoken is sent: they may be a draft.
   Future<void> _send([String? text, String? image, bool voice = false]) async {
     final staged = _attachedPath.value;
     final attach = image ?? (staged.isNotEmpty ? staged : null);
@@ -193,34 +214,41 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
     if (t.isEmpty && attach != null) {
       t = DocumentReader.isImage(attach) ? 'Read and analyze this image. If it is food, log the meal with calories and protein.' : 'Read and summarize this document.';
     }
-    _input.clear();
+    if (_voice.use.value == VoiceUse.dictate) await _voice.stop();
+    _input.text = voice ? _draft : '';
     _clearAttachment();
-    await hes.send(t, imagePath: attach, voice: voice);
-    // Hands-Free Walk / Commute mode or Wake-Word resume: wait for FIFO voice queue to finish cleanly.
-    if ((_handsFree.value || hes.wakeWordOn.value) && mounted) {
-      while (mounted && (HesVoice.instance.speaking.value || HesVoice.instance.queued.value > 0)) {
-        await Future.delayed(const Duration(milliseconds: 250));
-      }
-      if (mounted && _handsFree.value && !listening.value) {
-        await Future.delayed(const Duration(milliseconds: 350));
-        if (mounted && _handsFree.value && !listening.value) await _mic();
-      } else if (mounted && hes.wakeWordOn.value && !listening.value) {
-        await HesNative.pauseWakeWord(false);
-      }
+    await hes.send(t, imagePath: attach, voice: voice, aloud: voice && _voice.talking);
+  }
+
+  String _draft = '';
+
+  Future<void> _spokenAll() async {
+    final v = HesVoice.instance;
+    while (mounted && (v.speaking.value || v.queued.value > 0)) {
+      await Future.delayed(const Duration(milliseconds: 150));
     }
   }
 
-  Future<void> _toggleHandsFree() async {
-    _handsFree.value = !_handsFree.value;
-    if (_handsFree.value) {
-      Hes.toast('Hands-Free Voice Loop ON — talk naturally; tap headset again to stop.');
-      if (!listening.value) await _mic();
-    } else {
-      await _speech.stop();
-      listening.value = false;
-      if (hes.wakeWordOn.value) await HesNative.pauseWakeWord(false);
-      Hes.toast('Hands-Free Voice Loop OFF.');
+  Future<void> _listen(VoiceUse use) async {
+    _draft = _input.text;
+    if (hes.wakeWordOn.value) await HesNative.pauseWakeWord(true);
+    await _voice.start(use, already: _input.text);
+  }
+
+  Future<void> _voiceOff(String why) async {
+    if (why.isNotEmpty) Hes.toast(why);
+    if (!hes.wakeWordOn.value) return;
+    await _spokenAll(); // the wake word must not hear HES itself
+    if (_voice.use.value == VoiceUse.off) await HesNative.pauseWakeWord(false);
+  }
+
+  /// Back and forth: HES listens, answers out loud, and listens again until you end it.
+  Future<void> _toggleTalk() async {
+    if (_voice.talking) {
+      await _voice.stop();
+      return;
     }
+    await _listen(VoiceUse.talk);
   }
 
   Future<void> _toggleWakeWord() async {
@@ -233,40 +261,17 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
     }
   }
 
+  /// The microphone writes what you say into the box, through pauses, until you tap it again. In a talk it cuts in.
   Future<void> _mic() async {
-    if (listening.value) {
-      await _speech.stop();
-      listening.value = false;
-      if (hes.wakeWordOn.value) await HesNative.pauseWakeWord(false);
-      return;
+    switch (_voice.use.value) {
+      case VoiceUse.off:
+        await _listen(VoiceUse.dictate);
+      case VoiceUse.talk:
+        if (hes.busy.value && !listening.value) hes.stopAnswer();
+        await _voice.nudge();
+      default:
+        await _voice.stop();
     }
-    if (hes.wakeWordOn.value) await HesNative.pauseWakeWord(true);
-    await HesVoice.instance.stop();
-    _speechReady = _speechReady || await _speech.initialize(onStatus: (s) {
-      if (s == 'done' || s == 'notListening') {
-        listening.value = false;
-        if (hes.wakeWordOn.value && !_handsFree.value) HesNative.pauseWakeWord(false);
-      }
-    }, onError: (_) {
-      listening.value = false;
-      if (hes.wakeWordOn.value && !_handsFree.value) HesNative.pauseWakeWord(false);
-    });
-    if (!_speechReady) {
-      _handsFree.value = false;
-      Hes.toast('Speech recognition is not available. Allow the microphone for HES.');
-      return;
-    }
-    listening.value = true;
-    await _speech.listen(
-      onResult: (r) {
-        _input.text = r.recognizedWords;
-        if (r.finalResult) {
-          listening.value = false;
-          _send(r.recognizedWords, null, true); // spoken: answer from the faster sources
-        }
-      },
-      listenOptions: stt.SpeechListenOptions(partialResults: true, cancelOnError: true, pauseFor: const Duration(seconds: 3)),
-    );
   }
 
   Future<void> _pasteClipboardImage() async {
@@ -298,9 +303,9 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
             ListTile(leading: const Icon(Icons.document_scanner_outlined, color: Hes.green), title: const Text('Ask About Screen (3s countdown)'), subtitle: const Text('Switch to any app — captures OCR into editable draft'), onTap: () => Get.back(result: 'ocr_screen')),
             ListTile(leading: const Icon(Icons.auto_awesome, color: Hes.purple), title: const Text('Generate Image'), subtitle: const Text('Cloud API → Local Stable Diffusion → Offline Graphic Forge'), onTap: () => Get.back(result: 'gen_image')),
             ListTile(
-              leading: Icon(_handsFree.value ? Icons.headset_mic : Icons.headset_mic_outlined, color: _handsFree.value ? Hes.green : Hes.sysSoft),
-              title: Text(_handsFree.value ? 'Stop Hands-Free Walk Loop' : 'Hands-Free Walk Loop'),
-              subtitle: const Text('Continuous voice conversation while walking or driving'),
+              leading: Icon(_voice.talking ? Icons.headset_mic : Icons.headset_mic_outlined, color: _voice.talking ? Hes.green : Hes.sysSoft),
+              title: Text(_voice.talking ? 'End the talk' : 'Talk with HES'),
+              subtitle: const Text('Back and forth out loud, hands-free, until you end it'),
               onTap: () => Get.back(result: 'hands_free'),
             ),
           ]),
@@ -370,7 +375,7 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
         }
         return;
       case 'hands_free':
-        await _toggleHandsFree();
+        await _toggleTalk();
         return;
     }
   }
@@ -646,8 +651,7 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
               );
             }),
           ),
-          if (_handsFree.value)
-            Text('● HANDS-FREE', style: AssimilisBrand.label(8, color: Hes.green)),
+          Obx(() => _voice.talking ? Text('● TALKING', style: AssimilisBrand.label(8, color: Hes.green)) : const SizedBox.shrink()),
         ]),
       );
 
@@ -672,7 +676,7 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
               controller: _scroll,
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
               itemCount: lines.length + (hes.busy.value ? 1 : 0),
-              itemBuilder: (_, i) => i >= lines.length ? _thinking() : _Bubble(lines[i], last: i == lines.length - 1),
+              itemBuilder: (_, i) => i >= lines.length ? _thinking() : _Bubble(lines[i], last: i == lines.length - 1, waiting: hes.waiting.contains(lines[i])),
             );
           }),
           Positioned(
@@ -720,6 +724,7 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
                 TextButton(onPressed: UndoWindow.undoAll, child: const Text('UNDO')),
               ]),
             )),
+      _voiceStrip(),
       Obx(() => hes.syncStatus.value.isEmpty || !hes.busy.value
           ? const SizedBox.shrink()
           : Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Text(hes.syncStatus.value, style: AssimilisBrand.label(9), maxLines: 1, overflow: TextOverflow.ellipsis))),
@@ -788,17 +793,22 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
             ),
             Obx(() => IconButton(
                   onPressed: _mic,
-                  tooltip: _handsFree.value ? 'Hands-Free Walk Loop active (tap to speak)' : 'Talk',
-                  icon: Icon(
-                    listening.value ? Icons.graphic_eq : (_handsFree.value ? Icons.headset_mic : Icons.mic_none),
-                    color: listening.value ? Hes.red : (_handsFree.value ? Hes.green : Hes.sysSoft),
-                  ),
+                  tooltip: _voice.talking ? 'Cut in' : 'Speak instead of typing',
+                  icon: Icon(listening.value ? Icons.graphic_eq : Icons.mic_none, color: listening.value ? Hes.red : Hes.sysSoft),
                 )),
-            Obx(() => IconButton(
-                  onPressed: hes.busy.value ? null : _send,
-                  tooltip: 'Send',
-                  icon: const Icon(Icons.send_rounded, color: Hes.sys),
-                )),
+            Obx(() {
+              if ((_typed.value && !_voice.talking) || _attachedPath.value.isNotEmpty) {
+                return IconButton(onPressed: _send, tooltip: hes.busy.value ? 'Send (answered next)' : 'Send', icon: const Icon(Icons.send_rounded, color: Hes.sys));
+              }
+              if (hes.busy.value && !_voice.talking) {
+                return IconButton(onPressed: hes.stopAnswer, tooltip: 'Stop the answer', icon: const Icon(Icons.stop_circle_outlined, color: Hes.gold));
+              }
+              return IconButton(
+                onPressed: _toggleTalk,
+                tooltip: _voice.talking ? 'End the talk' : 'Talk with HES',
+                icon: Icon(_voice.talking ? Icons.headset_off : Icons.headset_mic_outlined, color: _voice.talking ? Hes.red : Hes.sysSoft),
+              );
+            }),
           ]),
         ),
       ),
@@ -812,10 +822,36 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
           const SizedBox(width: 10),
           Obx(() {
             final w = HesBrain.instance.thinkingWith.value;
-            return Text(w.isEmpty ? 'PROCESSING…' : 'thinking with $w…', style: AssimilisBrand.label(10, color: Hes.sysSoft));
+            return Expanded(child: Text(w.isEmpty ? 'PROCESSING…' : 'thinking with $w…', maxLines: 1, overflow: TextOverflow.ellipsis, style: AssimilisBrand.label(10, color: Hes.sysSoft)));
           }),
+          TextButton(onPressed: hes.stopAnswer, child: const Text('STOP')),
         ]),
       );
+
+  /// What the microphone is doing, and what a tap does now.
+  Widget _voiceStrip() => Obx(() {
+        final use = _voice.use.value, hears = listening.value;
+        if (use == VoiceUse.off) return const SizedBox.shrink();
+        final text = switch (use) {
+          VoiceUse.dictate => 'WRITING WHAT YOU SAY · TAP THE MIC WHEN DONE',
+          VoiceUse.ask => 'LISTENING…',
+          _ => hears
+              ? 'LISTENING · JUST TALK'
+              : hes.busy.value
+                  ? 'THINKING · TAP THE MIC TO STOP IT'
+                  : 'SPEAKING · TAP THE MIC TO CUT IN',
+        };
+        return Padding(
+          key: const ValueKey('voice_strip'),
+          padding: const EdgeInsets.fromLTRB(14, 2, 14, 0),
+          child: Row(children: [
+            Icon(hears ? Icons.graphic_eq : Icons.more_horiz, size: 14, color: hears ? Hes.green : Hes.gold),
+            const SizedBox(width: 6),
+            Expanded(child: Text(text, style: AssimilisBrand.label(9), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            TextButton(onPressed: _voice.stop, child: Text(use == VoiceUse.talk ? 'END TALK' : 'DONE')),
+          ]),
+        );
+      });
 
   Widget _hints() {
     const ideas = [
@@ -872,6 +908,21 @@ class _ChatListState extends State<_ChatList> {
     if (t != null) await hes.renameChat(id, t);
   }
 
+  Future<void> _project(String id, String now) async {
+    final c = TextEditingController(text: now);
+    final names = hes.sessions?.projects.keys.where((n) => n != now).take(12) ?? const <String>[];
+    final t = await Get.dialog<String>(AlertDialog(
+      title: const Text('Project'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        TextField(controller: c, autofocus: true, decoration: const InputDecoration(hintText: 'Name. Empty takes it out')),
+        const SizedBox(height: 8),
+        Wrap(spacing: 6, children: [for (final n in names) ActionChip(label: Text(n), onPressed: () => Get.back(result: n))]),
+      ]),
+      actions: [TextButton(onPressed: Get.back, child: const Text('CANCEL')), TextButton(onPressed: () => Get.back(result: c.text), child: const Text('SAVE'))],
+    ));
+    if (t != null) await hes.setProject(id, t);
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
@@ -882,6 +933,14 @@ class _ChatListState extends State<_ChatList> {
             padding: const EdgeInsets.fromLTRB(14, 12, 8, 4),
             child: Row(children: [
               Expanded(child: Text('[ CHATS ]', style: AssimilisBrand.label(12, color: Hes.sysSoft))),
+              TextButton.icon(
+                onPressed: () {
+                  Get.back();
+                  SelfPages.open('work');
+                },
+                icon: const Icon(Icons.grid_view, size: 16),
+                label: const Text('WORK'),
+              ),
               TextButton.icon(
                 onPressed: () async {
                   Get.back();
@@ -920,11 +979,13 @@ class _ChatListState extends State<_ChatList> {
                         icon: const Icon(Icons.more_vert, size: 18),
                         onSelected: (v) async {
                           if (v == 'rename') await _rename(s.id, s.title);
+                          if (v == 'project') await _project(s.id, s.project);
                           if (v == 'pin') await hes.pinChat(s.id);
                           if (v == 'delete') await hes.deleteChat(s.id);
                         },
                         itemBuilder: (_) => [
                           const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                          PopupMenuItem(value: 'project', child: Text(s.project.isEmpty ? 'Project' : 'Project: ${s.project}')),
                           PopupMenuItem(value: 'pin', child: Text(s.pinned ? 'Unpin' : 'Pin to top')),
                           const PopupMenuItem(value: 'delete', child: Text('Delete')),
                         ],
@@ -948,7 +1009,8 @@ class _ChatListState extends State<_ChatList> {
 class _Bubble extends StatelessWidget {
   final ChatLine l;
   final bool last;
-  const _Bubble(this.l, {this.last = false});
+  final bool waiting;
+  const _Bubble(this.l, {this.last = false, this.waiting = false});
 
   static Widget _tiny(IconData i, String tip, VoidCallback onTap) => InkWell(
         onTap: onTap,
@@ -995,11 +1057,21 @@ class _Bubble extends StatelessWidget {
               ),
             ),
           SelectableText(l.text, style: AssimilisBrand.body(14, color: l.source == 'error' ? Hes.red : AssimilisBrand.text)),
+          if (waiting)
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.schedule, size: 12, color: Hes.gold),
+              const SizedBox(width: 4),
+              Text('ANSWERED NEXT', style: AssimilisBrand.label(8, color: Hes.gold)),
+              const SizedBox(width: 10),
+              InkWell(onTap: () => hes.takeBack(l), child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('TAKE BACK', style: AssimilisBrand.label(8, color: Hes.red)))),
+            ]),
           for (final c in l.cards)
             c['template'] == 'addon'
                 ? _addonCard(c)
                 : c['template'] == 'object'
                     ? ChatObjectView(c)
+                    : c['template'] == 'diagram'
+                        ? DiagramCard(c)
                     : HesCard(c),
           for (final v in l.videos.take(5))
             InkWell(

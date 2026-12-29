@@ -108,6 +108,7 @@ flutter:
   assets:
     - assets/
     - assets/webgpu_engine.html
+    - assets/whats_new.md
     - assets/icons/
     - assets/brand/
     - assets/core/

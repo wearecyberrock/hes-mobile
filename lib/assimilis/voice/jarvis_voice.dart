@@ -34,6 +34,7 @@ class JarvisVoice {
   final _cache = <String, Uint8List>{};
   bool _ttsReady = false;
   Completer<void>? _speaking;
+  int _said = 0; // bumped by stop and by each new line, so an audio file that arrives late is not played
 
   /// Emits true while speaking (drives the arc-reactor animation).
   final speakingStream = StreamController<bool>.broadcast();
@@ -65,14 +66,16 @@ class JarvisVoice {
   String randomBeat() => beats[Random().nextInt(beats.length)];
 
   Future<void> stop() async {
+    _said++;
     if (_used) {
       try {
         await _player?.stop();
         await _tts?.stop();
       } catch (_) {}
     }
-    _speaking?.complete();
+    final s = _speaking;
     _speaking = null;
+    if (s != null && !s.isCompleted) s.complete();
     speakingStream.add(false);
   }
 
@@ -81,6 +84,7 @@ class JarvisVoice {
     final clean = _speechText(text);
     if (clean.isEmpty) return;
     await stop();
+    final me = _said;
     _used = true;
     final s = await AssimilisSettings.get();
     final p = personas[s.persona] ?? personas['jarvis']!;
@@ -91,6 +95,7 @@ class JarvisVoice {
         try {
           final key = 'core|$clean';
           final bytes = _cache[key] ?? await HermesLink.instance.speak(clean, persona: s.persona);
+          if (me != _said) return;
           if (bytes != null && bytes.isNotEmpty) {
             _cache[key] = bytes;
             await _play(bytes);
@@ -106,18 +111,20 @@ class JarvisVoice {
               await EdgeTts.synthesize(clean, voice: p.voice, ratePercent: p.rate, pitchHz: p.pitch);
           if (_cache.length > 40) _cache.remove(_cache.keys.first);
           _cache[key] = bytes;
+          if (me != _said) return;
           await _play(bytes);
           return;
         } catch (_) {
           // Offline or Edge changed its handshake: fall through to the phone voice.
         }
       }
+      if (me != _said) return;
       final tts = await _ensureTts(p.locale, p.rate, p.pitch);
       await tts.speak(clean);
     } catch (_) {
       _ttsReady = false;
     } finally {
-      speakingStream.add(false);
+      if (me == _said) speakingStream.add(false);
     }
   }
 
@@ -130,8 +137,12 @@ class JarvisVoice {
       if (!c.isCompleted) c.complete();
       sub.cancel();
     });
-    await player.play(BytesSource(bytes, mimeType: 'audio/mpeg'));
-    await c.future;
+    try {
+      await player.play(BytesSource(bytes, mimeType: 'audio/mpeg'));
+      await c.future.timeout(const Duration(minutes: 2), onTimeout: () {});
+    } finally {
+      await sub.cancel();
+    }
   }
 
   /// Same idea as the desktop's SpeechText filter: don't read out code, URLs or markdown.

@@ -430,7 +430,7 @@ class IcmMemory {
       final s = rankText('${ep.title} ${ep.summary} ${ep.tags.join(' ')}', ep.at, boost: 1.0);
       if (s > 0) scored.add((kind: 'episode:${ep.dayKey}', text: '${ep.title}: ${ep.summary}', score: s, at: ep.at));
     }
-    for (final ev in state.events.reversed.take(120)) {
+    for (final ev in state.events.take(120)) {
       final s = rankText('${ev.kind} ${ev.summary}', ev.at, boost: 0.75);
       if (s > 0) scored.add((kind: 'event:${ev.kind}', text: ev.summary, score: s, at: ev.at));
     }

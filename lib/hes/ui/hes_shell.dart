@@ -34,9 +34,21 @@ class _HesShellState extends State<HesShell> {
 
   HesController get hes => HesController.to;
 
+  late final Worker _coreAsk;
+
+  @override
+  void dispose() {
+    _coreAsk.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    _coreAsk = ever(hes.coreAsk, (_) {
+      _home.value = false;
+      _tab.value = 2; // Core tab
+    });
     HesNative.launchedAsHome().then((v) => _home.value = v);
     HesNative.listen(
       (m) async {

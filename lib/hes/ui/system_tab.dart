@@ -43,6 +43,7 @@ import 'plan_view.dart';
 import 'script_studio_view.dart';
 import 'system_health_view.dart';
 import 'upgrades_view.dart';
+import 'work_view.dart';
 import 'linux_view.dart';
 import 'self_pages.dart';
 
@@ -125,6 +126,8 @@ class SystemTab extends StatelessWidget {
           Expanded(child: bento(Icons.monitor_heart_outlined, 'Health & Orb', hes.wakeWordOn.value ? 'HEY HES ON · HUD' : 'Orb · Wake · Debug', Hes.sysSoft, () => const SystemHealthView())),
         ]),
 
+        const SizedBox(height: 8),
+        tile(Icons.grid_view, 'Work', 'Search · projects · running · scheduled · library · explore', () => const WorkView(), color: Hes.sys),
         const SysHeader('AI, brains & connections', color: Hes.purple),
         tile(Icons.psychology_outlined, 'Brain & Voice', 'Unified model router · Assimilis, ChatGPT, CLIs, Local GGUF & Lending, Fish voice', () => const BrainView(), color: Hes.sys),
         tile(Icons.hub_outlined, 'Connected apps', 'Embedded Composio 1-tap OAuth · Gmail, Drive, GitHub, Slack, Notion (250+)', () => const ConnectorsView(), color: Hes.green),
@@ -508,7 +511,7 @@ class LogView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hes = HesController.to;
-    final ev = hes.state.events.reversed.take(300).toList();
+    final ev = hes.state.events.take(300).toList();
     return HesPage(
       title: 'Log',
       body: ListView.builder(

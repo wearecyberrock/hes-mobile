@@ -9,10 +9,11 @@ class ChatSession {
   final int createdAt;
   int updatedAt;
   bool pinned;
+  String project; // '' = none
   int tokens; // estimated tokens this chat has used
   List<Map<String, dynamic>> lines;
 
-  ChatSession({required this.id, this.title = 'New chat', required this.createdAt, int? updatedAt, this.pinned = false, this.tokens = 0, List<Map<String, dynamic>>? lines})
+  ChatSession({required this.id, this.title = 'New chat', required this.createdAt, int? updatedAt, this.pinned = false, this.project = '', this.tokens = 0, List<Map<String, dynamic>>? lines})
       : updatedAt = updatedAt ?? createdAt,
         lines = lines ?? [];
 
@@ -25,7 +26,7 @@ class ChatSession {
     return t.length > 80 ? '${t.substring(0, 80)}…' : t;
   }
 
-  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'createdAt': createdAt, 'updatedAt': updatedAt, 'pinned': pinned, 'tokens': tokens, 'lines': lines};
+  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'createdAt': createdAt, 'updatedAt': updatedAt, 'pinned': pinned, if (project.isNotEmpty) 'project': project, 'tokens': tokens, 'lines': lines};
 
   factory ChatSession.fromJson(Map<String, dynamic> j) => ChatSession(
         id: '${j['id']}',
@@ -33,6 +34,7 @@ class ChatSession {
         createdAt: (j['createdAt'] as num?)?.toInt() ?? 0,
         updatedAt: (j['updatedAt'] as num?)?.toInt(),
         pinned: j['pinned'] == true,
+        project: '${j['project'] ?? ''}',
         tokens: (j['tokens'] as num?)?.toInt() ?? 0,
         lines: [for (final l in (j['lines'] as List? ?? const [])) if (l is Map) l.cast<String, dynamic>()],
       );
@@ -119,11 +121,17 @@ class ChatSessions {
     }
   }
 
+  /// The chats of each project, by name.
+  Map<String, List<ChatSession>> get projects {
+    final names = {for (final s in all) if (s.project.isNotEmpty) s.project}.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return {for (final n in names) n: all.where((s) => s.project == n).toList()};
+  }
+
   /// Chats whose title or words contain [q].
   List<ChatSession> search(String q) {
     final t = q.toLowerCase().trim();
     if (t.isEmpty) return List.of(all);
-    return all.where((s) => s.title.toLowerCase().contains(t) || s.lines.any((l) => '${l['text'] ?? ''}'.toLowerCase().contains(t))).toList();
+    return all.where((s) => s.title.toLowerCase().contains(t) || s.project.toLowerCase().contains(t) || s.lines.any((l) => '${l['text'] ?? ''}'.toLowerCase().contains(t))).toList();
   }
 
   Map<String, dynamic> toJson() => {'current': currentId, 'sessions': all.map((s) => s.toJson()).toList()};

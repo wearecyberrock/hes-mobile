@@ -59,10 +59,12 @@ void main() {
     expect(hes.state.settings.blockedSites, contains('example.com'));
     expect(shown.last['status'], 'ANSWERED');
     expect(shown.last['text'], contains('example.com'));
-    hes.busy.value = true;
-    await hes.handleOrbAsk({'prompt': 'hello'});
-    expect(shown.last['status'], 'ERROR');
-    hes.busy.value = false;
+    // While another answer is being written it waits its turn instead of being refused.
+    final other = hes.send('block example.org');
+    await hes.handleOrbAsk({'prompt': 'block example.net'});
+    await other;
+    expect(shown.last['status'], 'ANSWERED');
+    expect(hes.state.settings.blockedSites, containsAll(['example.org', 'example.net']));
   });
 
   test('the floating core reads the watched screen as information, and listens again after each answer', () async {

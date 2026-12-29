@@ -38,6 +38,7 @@ class HesVoice {
   final _queue = <_SpeechItem>[];
   bool _draining = false;
   int _generation = 0;
+  Completer<void> _hushed = Completer<void>(); // completes when stop is pressed: a line cut off never holds up the next
 
   /// For tests: replaces actual audio synthesis/playback while exercising the FIFO queue.
   @visibleForTesting
@@ -77,6 +78,9 @@ class HesVoice {
     }
     _queue.clear();
     queued.value = 0;
+    final cut = _hushed;
+    _hushed = Completer<void>();
+    if (!cut.isCompleted) cut.complete();
     try {
       await _player?.stop();
     } catch (_) {}
@@ -113,14 +117,14 @@ class HesVoice {
   Future<void> _drain() async {
     if (_draining) return;
     _draining = true;
-    final gen = _generation;
     try {
-      while (_queue.isNotEmpty && gen == _generation) {
+      while (_queue.isNotEmpty) {
+        final gen = _generation;
         final item = _queue.removeAt(0);
         queued.value = _queue.length;
         speaking.value = true;
         try {
-          await _speakOnce(item.text, gen);
+          await Future.any([_speakOnce(item.text, gen), _hushed.future]);
         } catch (e) {
           debugPrint('[HES voice] speak error: $e');
         } finally {
