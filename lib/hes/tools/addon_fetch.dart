@@ -192,6 +192,9 @@ class AddonIo {
   /// Popups for an add-on: [cap] is alert | alert_cancel | alert_bump | alerts (HesController does the work).
   final Future<Map<String, dynamic>> Function(Map<String, dynamic> addon, String cap, Map<String, dynamic> m)? popup;
 
+  /// HES's own powers for an add-on: [cap] is one of [AddonCapabilities.powers] (HesAddonGlue does the work).
+  final Future<Map<String, dynamic>> Function(Map<String, dynamic> addon, String cap, Map<String, dynamic> m)? power;
+
   const AddonIo({
     required this.location,
     required this.tile,
@@ -203,6 +206,7 @@ class AddonIo {
     required this.consent,
     this.peer,
     this.popup,
+    this.power,
   });
 }
 
@@ -237,6 +241,19 @@ class AddonCapabilities {
     'alert_cancel': 'alerts',
     'alert_bump': 'alerts',
     'alerts': 'alerts',
+    ...powers,
+  };
+
+  /// The bridge messages that reach HES itself.
+  static const powers = {
+    'calendar': 'calendar',
+    'do': 'actions',
+    'later': 'actions',
+    'read': 'my_data',
+    'drive_save': 'drive',
+    'drive_read': 'drive',
+    'home': 'home',
+    'background': 'background',
   };
 
   /// Makes sure the owner decided on [perm]; asks once when they have not. Returns null when it may go on.
@@ -262,7 +279,8 @@ class AddonCapabilities {
     }
   }
 
-  Future<Map<String, dynamic>> handle(Map<String, dynamic> addon, Map<String, dynamic> m) async {
+  /// [silent]: the add-on runs while closed, so nothing may be asked: what was not approved before is refused.
+  Future<Map<String, dynamic>> handle(Map<String, dynamic> addon, Map<String, dynamic> m, {bool silent = false}) async {
     final cap = '${m['cap'] ?? ''}';
     final perm = capPerm[cap];
     if (perm == null) return {'error': 'unknown capability "$cap"'};
@@ -273,6 +291,9 @@ class AddonCapabilities {
       'file' || 'files' => '${m['accept'] ?? 'any'}',
       'alert' => '${(m['spec'] is Map ? (m['spec'] as Map)['title'] : null) ?? ''}',
       'alert_cancel' || 'alert_bump' => '${m['alert'] ?? ''}',
+      'do' || 'later' => '${(m['action'] is Map ? (m['action'] as Map)['type'] : null) ?? cap}',
+      'read' => '${m['what'] ?? ''}',
+      'home' => '${m['text'] ?? ''}',
       _ => cap,
     };
     // Cheap checks first, so a bad request never bothers the owner.
@@ -291,14 +312,18 @@ class AddonCapabilities {
       gate.log(addon, p, what, ok: false, result: bad);
       return {'error': bad};
     }
-    final refused = await _approved(addon, p) ?? gate.take(addon, p);
+    final refused = (silent && AddonPerms.status(addon, p) == 'ask' ? '${AddonPerms.labels[p]} was not approved yet: open the add-on once' : await _approved(addon, p)) ?? gate.take(addon, p);
     if (refused != null) {
       gate.log(addon, p, what, ok: false, result: refused);
       changed();
       return {'error': refused};
     }
     try {
-      final out = perm == 'alerts' ? await _popup(addon, cap, m) : await _run(cap, m, what, p);
+      final out = powers.containsKey(cap)
+          ? await (io.power ?? (throw Exception('that is not available here')))(addon, cap, {...m, if (silent) 'silent': true})
+          : perm == 'alerts'
+              ? await _popup(addon, cap, m)
+              : await _run(cap, m, what, p);
       final bytes = (out['bytes'] as num?)?.toInt() ?? 0;
       gate.log(addon, p, what, ok: true, result: '${out['cached'] == true ? 'from the cache' : 'ok'}', bytes: bytes);
       changed();

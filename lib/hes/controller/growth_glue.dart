@@ -56,6 +56,8 @@ extension HesGrowthGlue on HesController {
         openCore(draft: 'A payment on my account was not me. Tell me what to do right now to stop it: ');
       case 'place' when button == 'name':
         SelfView.open(const PlacesView());
+      case 'addon' when button.isNotEmpty:
+        PopupsView.openAddon(button);
       case 'birthday' || 'promise' || 'quiet' || 'check_back' || 'letter' || 'write_letter' || 'agent_note':
         await _lifePopup(kind, button);
       case 'evening' when button == 'talk':
@@ -133,6 +135,7 @@ extension HesGrowthGlue on HesController {
     final p = pulse;
     if (now.hour >= 9 && now.hour < 21) {
       if (p.state == PulseState.slipping && state.ext['once_slip'] != day) {
+        if (once('slipfire')) unawaited(HesNative.fireTrigger('slipping'));
         final no = await nudge('slip', 'You are slipping a little', '${p.signs.firstOrNull ?? 'You do less than your normal.'} Want the short list for today?', buttons: const [{'label': 'SHORT LIST', 'as': 'done', 'id': 'rescue'}, {'label': 'I AM FINE', 'as': 'ignore'}]);
         if (no == null) once('slip');
       }

@@ -19,7 +19,7 @@ kotlin/HesMedia.kt | Media for messages and posts: voice notes and files handed 
 kotlin/HesNotificationListener.kt | HES reads notifications (with the owner's Notification Access): a rolling log for the brain and addons, WhatsApp and other chat auto-replies through … | HesNotificationListener
 kotlin/HesOcr.kt | Offline on-device OCR powered by Google ML Kit Text Recognition (runs locally in ~80ms, zero network/tokens). | HesOcr
 kotlin/HesPeerBridge.kt | Offline-first peer-to-peer multiplayer bridge for HES forged addons (`window.hesPeer`). | HesPeerBridge
-kotlin/HesPlaces.kt | Where the phone is, kept on the phone only (lib/hes/engine/places.dart learns from it). | HesPlaces, PlaceRules, HesPlaceReceiver, HesTriggers, HesWalk
+kotlin/HesPlaces.kt | Where the phone is, kept on the phone only (lib/hes/engine/places.dart learns from it). | HesPlaces, PlaceRules, TriggerRules, HesPlaceReceiver, HesTriggers, HesWalk
 kotlin/HesPopupWatch.kt | Assimilis popups while HES is closed. | HesPopupWatch, HesPopupJob
 kotlin/HesSecurity.kt | HES Security: app locks with the owner's PIN (drawn by the accessibility service, so they hold while HES is closed), sealed locks that cannot be lift… | HesSecurity, HesAdmin
 kotlin/HesSensors.kt | Everything the phone can sense, for HES and its addons: every hardware sensor (listed, and a short sample of the useful ones), steps today, how the p… | HesSensors
@@ -44,6 +44,7 @@ lib/hes/brain/icm_subagent.dart | Focused ICM Subagent runner: instead of juggli
 lib/hes/brain/skills.dart | A skill is a plain-text playbook in `assets/skills/*.md`: a role, the steps to think through, the action to log and the card to show. | BrainSkill
 lib/hes/brain/token_meter.dart | Visible token usage: every call HES makes to a brain adds to today's total, the current chat's total and a per-brain split. | TokenMeter
 lib/hes/chat/chat_sessions.dart | One conversation with the Core. | ChatSession, ChatSessions
+lib/hes/controller/addon_glue.dart | What an add-on can have HES do: read the plan, act, keep a Drive note, sit on the home page, run while it is closed, and talk to other add-ons. | HesAddonGlue
 lib/hes/controller/growth_glue.dart | Following through: day records, slipping, weak hours, the evening talk, the Sunday review, and stats with reasons. | HesGrowthGlue
 lib/hes/controller/hands_glue.dart | Phone jobs with a plan, research, watchers and missions: the things HES does with its own hands. | HesHandsGlue
 lib/hes/controller/home_glue.dart | The home page's own needs: what happened while they were away, and what the big button does. | HesHomeGlue
@@ -52,6 +53,7 @@ lib/hes/controller/life_glue.dart | People, decisions, letters from past them, a
 lib/hes/controller/money_glue.dart | Money (counted, never moved) and the vault (names only on this side; values stay in the phone's security chip). | HesMoneyGlue
 lib/hes/controller/places_glue.dart | Where the player is, what is around, how long their ways take, and the rooms at home. | HesPlacesGlue
 lib/hes/controller/team_glue.dart | The team at work: asking a mind, the court, the night shift, the exam, and taking back what a mind did. | HesTeamGlue
+lib/hes/controller/terminal_glue.dart | Whole jobs for an agent CLI in HES's own Linux: "in the terminal, build me …". | HesTerminalGlue
 lib/hes/engine/addon_builder.dart | The addon builder: turns "make me chess", "a card game", "a maths helper that teaches me fractions step by step" into a working app inside HES. | AddonBuilder
 lib/hes/engine/addon_live.dart | One thing that happened inside an add-on: a user action ("move", "tap", "answer") or a state change. | AddonEvent, AddonLive, AddonWatcher, AddonCommentary
 lib/hes/engine/addon_perms.dart | Add-on permissions: what a forged add-on may reach beyond its sealed web view. | AddonPerms, AddonGate
@@ -87,7 +89,7 @@ lib/hes/engine/script_engine.dart | One atomic step in a HES Automation Script. 
 lib/hes/engine/self_updates.dart | HES's memory of its own growth: every build it was updated to, when, and what that build brought. | SelfUpdates
 lib/hes/engine/stat_lab.dart | A test with a number at the end. | StatTest, StatLab
 lib/hes/engine/team.dart | One of HES's minds: a job, a way of talking, and a memory of its own. | Mind, Team, Exam
-lib/hes/engine/triggers.dart | WHAT A POPUP OR A JOB CAN WAIT FOR, besides a time. | Trigger
+lib/hes/engine/triggers.dart | WHAT A POPUP OR A JOB CAN WAIT FOR, besides a time, and the extra rules that must hold at that moment. | Trigger
 lib/hes/engine/upgrades.dart | One line of a diff: ' ' kept, '+' added, '-' removed, '…' a run of unchanged lines left out. | DiffLine, Upgrades
 lib/hes/engine/wake_scan.dart | "Scan to stop": the wake alarm stops when the player scans a code that lives away from the bed (any barcode in the bathroom, or HES's own QR). | WakeScan
 lib/hes/engine/watchers.dart | Something HES keeps an eye on by itself: a price, a page, a search, or a notification. | Watcher, Watchers
@@ -117,6 +119,7 @@ lib/hes/tools/cost_watch.dart | One bill HES knows about. | Bill, CostWatch
 lib/hes/tools/document_reader.dart | Reads documents (PDFs via Syncfusion, images via offline ML Kit OCR, and plain text/Markdown/CSV/JSON files) completely offline so every HES brain (e… | DocumentReader
 lib/hes/tools/image_generator.dart | Unified HES image generation pipeline: 1. | ImageGenerator
 lib/hes/tools/laptop_jobs.dart | PHONE-TO-LAPTOP JOBS: "render this in Carmic", "use my laptop's Claude Code to fix the site". | LaptopJobs
+lib/hes/tools/linux_packs.dart | The toolbox for the agent CLIs in HES's own Linux: named packs of tools they can use, each installed with one tap (or by HES when a terminal job need… | LinuxPack, LinuxPacks, TerminalJobs
 lib/hes/tools/map_search.dart | A shop, office, school… on the map. | Spot, MapSearch
 lib/hes/tools/mcp_bridge.dart | Bridges PocketStrike's live [McpConnectionManager] into unified HES Core chat so Core can discover external MCP server tools and invoke them through … | HesMcpBridge
 lib/hes/tools/phone_toolkit.dart | What the toolkit can do on the phone. | PhoneOps, PhoneToolkit, HesPhoneOps
@@ -129,6 +132,7 @@ lib/hes/tools/serp.dart | One search result, whatever the engine. | SerpHit, Ser
 lib/hes/tools/shadow_upgrade.dart | A shadow agent (Claude Code or Codex in Termux) writing an UPGRADE PROPOSAL: a better version of an add-on, a chat object or a brain skill. | ShadowUpgrader
 lib/hes/tools/termux_cli.dart | The owner's agent CLIs in Termux (Claude Code, Gemini CLI, optionally Codex) as a brain for the shadow agents. | TermuxCli
 lib/hes/tools/unified_tools.dart | Unified HES System, Composio, and SerpApi tools exposed as [AgentTool]s so EVERY brain/model (Assimilis, ChatGPT, API key, Local GGUF, Workstation Re… | HesUnifiedTools
+lib/hes/ui/addon_background.dart | Runs a closed add-on for a few seconds, out of sight: its page loads in the same sealed web view, its `hesOnTick` function is called, and what it sav… | AddonBackground
 lib/hes/ui/addon_browser.dart | The browser add-on (forged from the "browser" seed): a real web view with a URL bar that HES reads and drives through the live bridge (`addon_act` → … | AddonBrowserState
 lib/hes/ui/addon_view.dart | Every addon the AI built, and the ones it suggests. | AddonsView, AddonView, AddonScreen, AddonPlay, AddonCodePage, ChatObjectView
 lib/hes/ui/alarm_ring.dart | The ringing alarm. | AlarmRing, WakeScanView

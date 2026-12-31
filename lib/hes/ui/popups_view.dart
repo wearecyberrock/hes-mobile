@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../engine/alerts.dart';
+import '../engine/nudges.dart';
+import '../engine/plan.dart';
+import '../engine/triggers.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
 import 'addon_view.dart';
@@ -40,6 +43,9 @@ class _PopupsViewState extends State<PopupsView> {
   bool _escalate = true;
   bool _voice = false;
   bool _form = false;
+  String _wait = '';
+  bool _always = false;
+  final _who = TextEditingController();
 
   @override
   void initState() {
@@ -49,7 +55,7 @@ class _PopupsViewState extends State<PopupsView> {
 
   @override
   void dispose() {
-    for (final c in [_title, _body, _at, _every, _window, _watch, _phrase]) {
+    for (final c in [_title, _body, _at, _every, _window, _watch, _phrase, _who]) {
       c.dispose();
     }
     super.dispose();
@@ -70,6 +76,14 @@ class _PopupsViewState extends State<PopupsView> {
       if (_every.text.trim().isNotEmpty) 'every': _every.text.trim(),
       if (_window.text.trim().isNotEmpty) 'window': _window.text.trim(),
       if (_watch.text.trim().isNotEmpty) 'watch': _watch.text.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList(),
+      if (_wait.isNotEmpty) 'when': {
+        'kind': _wait,
+        if (Trigger.needsPlace(_wait)) 'place': _who.text.trim(),
+        if (_wait == 'message') 'from': _who.text.trim(),
+        if (_wait == 'event') 'has': _who.text.trim(),
+        if (_window.text.trim().isNotEmpty) 'if': {'between': _window.text.trim()},
+      },
+      if (_wait.isNotEmpty && _always) 'always': true,
       'style': _style,
       'escalate': _escalate,
       'voice': _voice,
@@ -82,7 +96,7 @@ class _PopupsViewState extends State<PopupsView> {
     final said = await hes.setPopup(raw);
     Hes.toast(said);
     if (said.startsWith('Popup "')) {
-      for (final c in [_title, _body, _at, _every, _window, _watch, _phrase]) {
+      for (final c in [_title, _body, _at, _every, _window, _watch, _phrase, _who]) {
         c.clear();
       }
       setState(() => _form = false);
@@ -100,7 +114,24 @@ class _PopupsViewState extends State<PopupsView> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           _field(_title, 'What it says', hint: 'Drink water'),
           _field(_body, 'More (optional)', hint: 'One full glass'),
-          Row(children: [
+          DropdownButtonFormField<String>(
+            key: const ValueKey('popup_when'),
+            initialValue: _wait,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'When', isDense: true),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('At a time')),
+              for (final k in Trigger.kinds.entries) DropdownMenuItem(value: k.key, child: Text('${k.value[0].toUpperCase()}${k.value.substring(1)}${Trigger.needsPlace(k.key) ? ' …' : ''}')),
+            ],
+            onChanged: (v) => setState(() => _wait = v ?? ''),
+          ),
+          const SizedBox(height: 6),
+          if (Trigger.needsPlace(_wait)) _field(_who, 'Which place', hint: 'school'),
+          if (_wait == 'message') _field(_who, 'From who', hint: 'Mom'),
+          if (_wait == 'event') _field(_who, 'With this word in it (optional)', hint: 'exam'),
+          if (_wait.isNotEmpty)
+            SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text('Every time, not only once', style: AssimilisBrand.label(10)), value: _always, onChanged: (v) => setState(() => _always = v)),
+          if (_wait.isEmpty) Row(children: [
             Expanded(child: _field(_at, 'Time', hint: '14:00 (empty = now)')),
             const SizedBox(width: 8),
             Expanded(child: _field(_every, 'Repeat every', hint: '120 or 2h')),
@@ -220,6 +251,8 @@ class _PopupsViewState extends State<PopupsView> {
             SysHeader('Popups (${list.length})'),
             if (list.isEmpty) Text('None yet. Tap + or ask the Core.', style: AssimilisBrand.label(10)),
             for (final p in list) _card(p),
+            const SysHeader('What I say by myself'),
+            _ownPopups(),
             if (log.isNotEmpty) ...[
               const SysHeader('Lately'),
               for (final m in log.reversed.take(20))
@@ -228,6 +261,64 @@ class _PopupsViewState extends State<PopupsView> {
           ]);
         }),
       ),
+    );
+  }
+
+  static const _kinds = {
+    'slip': 'You are slipping', 'weak_hour': 'A weak hour is coming', 'evening': 'Evening talk', 'budget': 'Budgets', 'payment': 'Payments that look wrong', //
+    'leave': 'Time to leave', 'place': 'Name this place', 'birthday': 'Birthdays', 'promise': 'Promises', 'quiet': 'People you have not talked to', //
+    'check_back': 'Was it right?', 'letter': 'Letters from past you', 'write_letter': 'Write to future you', 'agent_note': 'Notes from other agents', //
+    'mission': 'Missions that need you', 'watcher': 'Things I watch', 'addon': 'Add-ons that need your yes', 'terminal': 'Terminal jobs',
+  };
+
+  /// Quiet hours, how often, and which kinds: the one place for everything HES starts by itself.
+  Widget _ownPopups() {
+    final n = Nudges(hes.state.ext);
+    void set(void Function() f) {
+      f();
+      hes.changed();
+      setState(() {});
+    }
+
+    Future<void> pick(bool from) async {
+      final m = from ? n.from : n.to, t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: m ~/ 60, minute: m % 60));
+      if (t == null) return;
+      set(() => from ? n.setQuiet(t.hour * 60 + t.minute, n.to) : n.setQuiet(n.from, t.hour * 60 + t.minute));
+    }
+
+    Widget step(String label, int v, int by, void Function(int) to) => Row(children: [
+          Expanded(child: Text(label, style: AssimilisBrand.label(10))),
+          IconButton(tooltip: 'Less', visualDensity: VisualDensity.compact, icon: const Icon(Icons.remove, size: 18), onPressed: () => set(() => to(v - by))),
+          Text('$v', style: AssimilisBrand.body(13)),
+          IconButton(tooltip: 'More', visualDensity: VisualDensity.compact, icon: const Icon(Icons.add, size: 18), onPressed: () => set(() => to(v + by))),
+        ]);
+    return SysPanel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Your own reminders and alarms always come. This is for what I bring up myself. Today: ${n.todayCount(DateTime.now())} of ${n.perDay}.', style: AssimilisBrand.label(10)),
+        SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, title: Text('Quiet hours', style: AssimilisBrand.label(11)), value: n.quietOn, onChanged: (v) => set(() => n.quietOn = v)),
+        if (n.quietOn)
+          Wrap(spacing: 8, children: [
+            OutlinedButton(onPressed: () => pick(true), child: Text('FROM ${Plan.hm(n.from)}')),
+            OutlinedButton(onPressed: () => pick(false), child: Text('TO ${Plan.hm(n.to)}')),
+          ]),
+        step('At most a day', n.perDay, 1, (v) => n.perDay = v),
+        step('Minutes between two', n.gapMin, 15, (v) => n.gapMin = v),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: Text('Which kinds${n.muted.isEmpty ? '' : ' (${n.muted.length} off)'}', style: AssimilisBrand.label(11)),
+          children: [
+            for (final k in _kinds.entries)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(k.value, style: AssimilisBrand.label(10)),
+                subtitle: n.closedInARow(k.key) >= 3 ? Text('You closed the last ${n.closedInARow(k.key)}, so I ask less often', style: AssimilisBrand.label(9, color: Hes.gold)) : null,
+                value: !n.muted.contains(k.key),
+                onChanged: (v) => set(() => n.mute(k.key, !v)),
+              ),
+          ],
+        ),
+      ]),
     );
   }
 

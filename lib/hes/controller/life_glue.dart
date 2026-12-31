@@ -86,7 +86,7 @@ extension HesLifeGlue on HesController {
     } on ArgumentError catch (err) {
       return '${err.message}';
     }
-    return null;
+    return _runTerminal(a);
   }
 
   // ── The Drive memory ──

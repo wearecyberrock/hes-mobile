@@ -154,6 +154,23 @@ class DriveMemory {
     return n;
   }
 
+  /// The words of one page HES wrote before, without its header. Empty when there is none yet.
+  Future<String> pageOf(String title) async {
+    final name = fileName(title);
+    String text;
+    if (await direct) {
+      final p = await SharedPreferences.getInstance(), where = await _memory(p);
+      final id = '${(await _find(where, "name = '${_q(name)}'")).where((f) => f['name'] == null || f['name'] == name).firstOrNull?['id'] ?? ''}';
+      if (id.isEmpty) return '';
+      text = await _text(id);
+    } else {
+      final f = (await CloudFolder.files()).where((f) => '${f['id']}'.split('/').last == name).firstOrNull;
+      if (f == null) return '';
+      text = await CloudFolder.text('${f['id']}');
+    }
+    return text.replaceFirst(RegExp(r'^---\n[\s\S]*?\n---\n+'), '');
+  }
+
   /// Notes other agents left for HES: file id, name and words. [seen] are not read again.
   Future<List<({String id, String name, String text})>> inbox(Set<String> seen) async {
     final out = <({String id, String name, String text})>[];

@@ -144,6 +144,8 @@ class HesNative {
       _call('scheduleAlarm', {'id': id, 'at': at.millisecondsSinceEpoch, 'label': label, 'days': weekdays.join(','), 'wake': wake});
 
   // ── Scheduled jobs (HesJobs.kt) ──
+  /// Something Dart noticed that a popup or a job may wait for: event, slipping, wake.
+  static Future<void> fireTrigger(String kind, [Map<String, String> info = const {}]) => _call('fireTrigger', {'kind': kind, 'info': info});
   static Future<void> syncJobs(List<Map<String, dynamic>> jobs) => _call('syncJobs', {'jobs': jsonEncode(jobs)});
   static Future<String?> drainJobs() => _call<String>('drainJobs');
   static Future<void> fireJob(String id) => _call('fireJob', {'id': id});

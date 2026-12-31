@@ -124,6 +124,10 @@ object HesChannel {
                         if (call.argument<Boolean>("on") == true) activity.window.addFlags(f) else activity.window.clearFlags(f)
                         result.success(true)
                     }
+                    "fireTrigger" -> {
+                        HesTriggers.fire(ctx, call.argument<String>("kind") ?: "", "", (call.argument<Map<String, Any?>>("info") ?: emptyMap()).mapValues { "${it.value ?: ""}" })
+                        result.success(true)
+                    }
                     "placesConfig" -> { HesPlaces.configure(ctx, call.argument<Boolean>("on") == true, call.argument<String>("places") ?: "[]"); result.success(true) }
                     "placesDrain" -> result.success(HesPlaces.drain(ctx))
                     "placesWipe" -> { HesPlaces.wipe(ctx); result.success(true) }

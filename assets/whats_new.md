@@ -42,6 +42,12 @@ Add a section here in the same commit as any change the player can notice, in pl
 - Sleep, workouts and steps from your watch through Health Connect.
 - Body and health numbers are now left out of every sync.
 - One Plan page: Today with what is coming, a calendar by the hour, week, month and year, your timetable, and the library. The Work page moved in here.
+- Add-ons can use my real powers now, when you allow it: your calendar, quests, messages, phone jobs, their own note in Google Drive, a tile on the home page, and working while they are closed. Anything that reaches other people still shows you the exact words first.
+- Add-ons can talk to each other, so a study timer can tell your habit tracker you are done. One that reads your private data can not also reach the web.
+- Popups and jobs can wait for more: a message from someone or with a word in it, something in your calendar, a low battery, you slipping, you waking up. And with rules: only between these hours, on these days, at home, while charging, with headphones on.
+- Popups page: quiet hours, how many a day, and which kinds I may bring up, all in one place.
+- Terminal jobs: "in the terminal, build me a website for…". Claude Code, Codex, Antigravity or Gemini works on it alone for up to an hour, then you get the files. "Carry on" works, it leaves notes.
+- Toolbox for the terminal agents: coding tools, a real browser, Word, Excel, PowerPoint and PDF, putting sites online, and ready-made skills. One tap each, or INSTALL ALL.
 
 ## Talk, diagrams, Work and update memory
 - Talking back and forth keeps going when you are quiet, and one cut-off line no longer blocks the next.

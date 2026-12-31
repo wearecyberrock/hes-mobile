@@ -21,6 +21,12 @@ class AddonPerms {
     'files': 'a file you pick (you choose it each time)',
     'multiplayer': 'local Bluetooth & Wi-Fi peer-to-peer multiplayer rooms (offline, no internet)',
     'alerts': 'popups on top of any app at times it sets, even with HES closed (you can remove them in System → Popups)',
+    'calendar': 'your calendar and plan: what is on and when you are free',
+    'actions': 'things HES can do: quests, reminders, plans, messages, phone jobs. Anything that reaches other people or changes something outside HES shows you exactly what, and waits for your yes, every time',
+    'my_data': 'what HES knows: your quests, people, decisions and money totals. Never the vault or where you have been. It cannot use web pictures, YouTube or multiplayer at the same time, so nothing leaks out',
+    'drive': 'its own note in your Google Drive memory folder (it reads and writes only that one)',
+    'home': 'a small tile on your home page',
+    'background': 'running for a few seconds now and then while it is closed (HES has to be running)',
   };
 
   /// Short names for the settings screen.
@@ -33,7 +39,24 @@ class AddonPerms {
     'files': 'Files',
     'multiplayer': 'Local Multiplayer',
     'alerts': 'Popups',
+    'calendar': 'Calendar',
+    'actions': 'HES actions',
+    'my_data': 'Your HES data',
+    'drive': 'Drive note',
+    'home': 'Home tile',
+    'background': 'Works while closed',
   };
+
+  /// An add-on that reads private things may not also use anything that sends words out by itself.
+  static const private = {'my_data', 'calendar'}, leaky = {'web_images', 'youtube', 'multiplayer'};
+
+  /// Why [perm] cannot be used by this add-on, because of what else it may do. Null when it is fine.
+  static String? clash(Map addon, String perm) {
+    final has = ((addon['perms'] as List?) ?? const []).map((x) => '$x').where((p) => status(addon, p) == 'granted').toSet();
+    if (leaky.contains(perm) && has.any(private.contains)) return '${labels[perm]} is off while this add-on can read ${has.where(private.contains).map((p) => labels[p]).join(' and ')}';
+    if (private.contains(perm) && has.any(leaky.contains)) return '${labels[perm]} is off while this add-on can use ${has.where(leaky.contains).map((p) => labels[p]).join(' and ')}';
+    return null;
+  }
 
   /// Per add-on: at most this many uses a minute and a day.
   static const limits = <String, ({int perMinute, int perDay})>{
@@ -45,6 +68,12 @@ class AddonPerms {
     'files': (perMinute: 4, perDay: 40),
     'multiplayer': (perMinute: 1800, perDay: 200000),
     'alerts': (perMinute: 10, perDay: 100),
+    'calendar': (perMinute: 10, perDay: 200),
+    'actions': (perMinute: 4, perDay: 40),
+    'my_data': (perMinute: 10, perDay: 200),
+    'drive': (perMinute: 4, perDay: 60),
+    'home': (perMinute: 10, perDay: 500),
+    'background': (perMinute: 2, perDay: 100),
   };
 
   /// The bridge functions that need each capability (an add-on that calls one needs it, declared or not).
@@ -57,6 +86,12 @@ class AddonPerms {
     'files': ['hesPickFile('],
     'multiplayer': ['hesPeer.'],
     'alerts': ['hesAlert(', 'hesAlertCancel(', 'hesAlertBump(', 'hesAlerts('],
+    'calendar': ['hesCalendar('],
+    'actions': ['hesDo(', 'hesLater('],
+    'my_data': ['hesRead('],
+    'drive': ['hesDriveSave(', 'hesDriveRead('],
+    'home': ['hesHome('],
+    'background': ['hesOnTick(', 'hesBackground('],
   };
 
   static String? norm(Object? p) {
@@ -84,6 +119,17 @@ class AddonPerms {
       'popup': 'alerts',
       'popups': 'alerts',
       'reminders': 'alerts',
+      'plan': 'calendar',
+      'action': 'actions',
+      'do': 'actions',
+      'data': 'my_data',
+      'memory': 'my_data',
+      'google_drive': 'drive',
+      'cloud': 'drive',
+      'tile': 'home',
+      'home_tile': 'home',
+      'widget': 'home',
+      'closed': 'background',
     };
     final k = alias[t] ?? t;
     return all.containsKey(k) ? k : null;
@@ -211,6 +257,8 @@ class AddonGate {
     if (st == 'undeclared') return '${AddonPerms.labels[perm] ?? perm} is not one of this add-on\'s permissions';
     if (st == 'denied') return '${AddonPerms.labels[perm] ?? perm} is turned off for this add-on (its settings can turn it on)';
     if (st == 'ask') return '${AddonPerms.labels[perm] ?? perm} is waiting for the owner\'s approval';
+    final clash = AddonPerms.clash(addon, perm);
+    if (clash != null) return clash;
     final lim = AddonPerms.limits[perm]!;
     final t = now();
     final key = '${_id(addon)}|$perm';

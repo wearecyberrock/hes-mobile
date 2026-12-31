@@ -56,7 +56,7 @@ class PhoneAddonIo {
         AlertDialog(
           title: Text('$name asks for ${AddonPerms.labels[perm] ?? perm}'),
           content: Text('It wants ${AddonPerms.all[perm] ?? perm}.\n\n'
-              '${perm == 'location' || perm == 'camera' || perm == 'files' ? 'Only this add-on gets it, only while it is open.' : 'HES does the download and hands the add-on the result; the add-on itself stays off the internet.'} '
+              '${perm == 'location' || perm == 'camera' || perm == 'files' ? 'Only this add-on gets it, only while it is open.' : const {'web_images', 'youtube', 'map_tiles'}.contains(perm) ? 'HES does the download and hands the add-on the result; the add-on itself stays off the internet.' : 'HES does it for the add-on; the add-on itself stays off the internet.'} '
               'Every use is logged and limited. You can turn it off any time in the add-on\'s settings (PERMISSIONS).'),
           actions: [
             TextButton(onPressed: () => Get.back(result: false), child: const Text('DENY')),
@@ -115,7 +115,7 @@ class PhoneAddonIo {
     }
   }
 
-  static AddonIo build({Future<Map<String, dynamic>> Function(Map<String, dynamic> addon, String cap, Map<String, dynamic> m)? popup}) => AddonIo(
+  static AddonIo build({Future<Map<String, dynamic>> Function(Map<String, dynamic> addon, String cap, Map<String, dynamic> m)? popup, Future<Map<String, dynamic>> Function(Map<String, dynamic> addon, String cap, Map<String, dynamic> m)? power}) => AddonIo(
         location: HesNative.currentLocation,
         tile: (z, x, y) async => (await tiles()).tile(z, x, y),
         image: (url, {allowHost}) => AddonFetch.image(url, allowHost: allowHost),
@@ -126,5 +126,6 @@ class PhoneAddonIo {
         consent: consent,
         peer: peer,
         popup: popup,
+        power: power,
       );
 }

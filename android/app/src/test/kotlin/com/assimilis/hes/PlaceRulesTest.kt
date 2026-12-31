@@ -22,3 +22,28 @@ class PlaceRulesTest {
         assertEquals("b", PlaceRules.inside(all, "a", 18.0, -76.79, 30.0))
     }
 }
+
+class TriggerRulesTest {
+    private val mom = mapOf("from" to "Mom Family", "message" to "Pick up the Car keys", "app" to "WhatsApp")
+
+    @Test fun wordsOfAMessage() {
+        assertEquals(true, TriggerRules.words("mom", "car keys", "whatsapp", mom))
+        assertEquals(true, TriggerRules.words("", "", "", emptyMap()))
+        assertEquals(false, TriggerRules.words("dad", "", "", mom))
+        assertEquals(false, TriggerRules.words("mom", "dinner", "", mom))
+        assertEquals(true, TriggerRules.words("", "exam", "", mapOf("event" to "Maths Exam")))
+    }
+
+    @Test fun hoursAndDays() {
+        assertEquals(true, TriggerRules.time(-1, -1, emptyList(), 600, 3))
+        assertEquals(false, TriggerRules.time(480, 1050, emptyList(), 1050, 3))
+        assertEquals(true, TriggerRules.time(1320, 360, emptyList(), 30, 3)) // over midnight
+        assertEquals(false, TriggerRules.time(-1, -1, listOf(1, 2), 600, 3))
+    }
+
+    @Test fun fillsTheWords() {
+        assertEquals("Mom Family wrote: Pick up the Car keys", TriggerRules.fill("{from} wrote: {message}", mom))
+        assertEquals("Get ready for", TriggerRules.fill("Get ready for {event}", emptyMap()))
+        assertEquals("{else}", TriggerRules.fill("{else}", mom))
+    }
+}

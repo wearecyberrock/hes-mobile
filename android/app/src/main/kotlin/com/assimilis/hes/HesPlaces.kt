@@ -3,6 +3,8 @@ package com.assimilis.hes
 import android.Manifest
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import java.util.Calendar
+import android.os.BatteryManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -65,6 +67,9 @@ object HesPlaces {
         else listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER).filter { it in all }
         for (x in use) runCatching { lm.requestLocationUpdates(x, 2 * 60_000L, 40f, p) }
     }
+
+    /** The id of the known place the phone is in now, or "". */
+    fun inside(c: Context): String = prefs(c).getString("in", "") ?: ""
 
     fun wipe(c: Context) {
         file(c).delete()
@@ -149,6 +154,25 @@ object PlaceRules {
     }
 }
 
+/** The plain part of what a trigger waits for, tested without a phone. */
+object TriggerRules {
+    /** [from], [has] and [app] are lower case and empty when they do not matter. */
+    fun words(from: String, has: String, app: String, info: Map<String, String>): Boolean {
+        fun inside(want: String, vararg keys: String) = want.isEmpty() || keys.any { info[it].orEmpty().lowercase().contains(want) }
+        return inside(from, "from") && inside(has, "message", "event") && inside(app, "app")
+    }
+
+    /** Minutes of the day (-1 = any; may run over midnight) and weekdays 1-7 from Monday (empty = any). */
+    fun time(from: Int, to: Int, days: List<Int>, minute: Int, day: Int): Boolean {
+        if (days.isNotEmpty() && day !in days) return false
+        if (from < 0 || to < 0 || from == to) return true
+        return if (from < to) minute in from until to else minute >= from || minute < to
+    }
+
+    /** Puts what happened into a popup's words: {from}, {message}, {event}, {app}. Unknown ones become nothing. */
+    fun fill(text: String, info: Map<String, String>): String = Regex("\\{(from|message|event|app)\\}").replace(text) { info[it.groupValues[1]].orEmpty() }.trim()
+}
+
 class HesPlaceReceiver : BroadcastReceiver() {
     @Suppress("DEPRECATION")
     override fun onReceive(c: Context, i: Intent) {
@@ -164,24 +188,38 @@ class HesPlaceReceiver : BroadcastReceiver() {
 
 /**
  * Something happened that a popup or a job may be waiting for. Kinds: arrive, leave (value = place id), charge_on,
- * charge_off, headphones_on, headphones_off. The same list is in lib/hes/engine/triggers.dart.
+ * charge_off, headphones_on, headphones_off, battery_low, message ({from, has, app}), event ({has, before}), slipping,
+ * wake. The same list is in lib/hes/engine/triggers.dart. [info] fills {from}, {message} and {event} in a popup's words.
  */
 object HesTriggers {
     private val last = HashMap<String, Long>()
 
-    fun fire(c: Context, kind: String, value: String = "") {
+    fun fire(c: Context, kind: String, value: String = "", info: Map<String, String> = emptyMap()) {
         val now = System.currentTimeMillis()
+        val key = "$kind:$value:${info.values.joinToString("|").hashCode()}"
         synchronized(last) {
-            if (now - (last["$kind:$value"] ?: 0L) < 5 * 60_000L) return // a loose cable or a jumpy signal counts once
-            last["$kind:$value"] = now
+            if (now - (last[key] ?: 0L) < 5 * 60_000L) return // a loose cable or a jumpy signal counts once
+            last[key] = now
+            if (last.size > 300) last.entries.removeAll { now - it.value > 5 * 60_000L }
         }
-        runCatching { HesAlerts.trigger(c, kind, value) }
-        runCatching { HesJobs.trigger(c, kind, value) }
+        runCatching { HesAlerts.trigger(c, kind, value, info) }
+        runCatching { HesJobs.trigger(c, kind, value, info) }
         Handler(Looper.getMainLooper()).post { runCatching { HesChannel.channel?.invokeMethod("trigger", mapOf("kind" to kind, "value" to value)) } }
     }
 
-    fun matches(w: JSONObject?, kind: String, value: String): Boolean =
-        w != null && w.optString("kind") == kind && w.optString("place").let { it.isEmpty() || it == value }
+    fun matches(c: Context, w: JSONObject?, kind: String, value: String, info: Map<String, String> = emptyMap()): Boolean {
+        if (w == null || w.optString("kind") != kind || !w.optString("place").let { it.isEmpty() || it == value }) return false
+        if (!TriggerRules.words(w.optString("from"), w.optString("has"), w.optString("app"), info)) return false
+        if (kind == "event" && w.optInt("before", 15) != (info["before"]?.toIntOrNull() ?: -1)) return false
+        val r = w.optJSONObject("if") ?: return true
+        val days = r.optJSONArray("days")?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: emptyList()
+        val t = Calendar.getInstance()
+        if (!TriggerRules.time(r.optInt("from", -1), r.optInt("to", -1), days, t.get(Calendar.HOUR_OF_DAY) * 60 + t.get(Calendar.MINUTE), (t.get(Calendar.DAY_OF_WEEK) + 5) % 7 + 1)) return false
+        if (r.has("at") && HesPlaces.inside(c) != r.optString("at")) return false
+        if (r.has("charging") && (c.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).isCharging != r.optBoolean("charging")) return false
+        if (r.has("headphones") && (c.getSystemService(Context.AUDIO_SERVICE) as AudioManager).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any(::ears) != r.optBoolean("headphones")) return false
+        return true
+    }
 
     private var power: BroadcastReceiver? = null
     private var audio: AudioDeviceCallback? = null
@@ -190,8 +228,8 @@ object HesTriggers {
     fun start(c: Context) {
         stop(c)
         power = object : BroadcastReceiver() {
-            override fun onReceive(x: Context, i: Intent) = fire(c, if (i.action == Intent.ACTION_POWER_CONNECTED) "charge_on" else "charge_off")
-        }.also { runCatching { c.registerReceiver(it, IntentFilter().apply { addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED) }) } }
+            override fun onReceive(x: Context, i: Intent) = fire(c, when (i.action) { Intent.ACTION_POWER_CONNECTED -> "charge_on"; Intent.ACTION_BATTERY_LOW -> "battery_low"; else -> "charge_off" })
+        }.also { runCatching { c.registerReceiver(it, IntentFilter().apply { addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED); addAction(Intent.ACTION_BATTERY_LOW) }) } }
         val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         var first = true // Android reports what is already there when the callback starts
         audio = object : AudioDeviceCallback() {

@@ -69,6 +69,7 @@ import 'engine/watchers.dart';
 import 'tools/researcher.dart';
 import 'engine/jobs.dart';
 import 'engine/nudges.dart';
+import 'ui/addon_background.dart';
 import 'ui/ask_card.dart';
 import 'engine/engine.dart';
 import 'engine/editor.dart';
@@ -102,6 +103,7 @@ import 'tools/sales.dart';
 import 'tools/post_queue.dart';
 import 'tools/termux_cli.dart';
 import 'tools/builtin_linux.dart';
+import 'tools/linux_packs.dart';
 import 'ui/council_card.dart';
 import 'ui/self_pages.dart';
 import 'ui/life_view.dart';
@@ -130,6 +132,8 @@ part 'controller/money_glue.dart';
 part 'controller/team_glue.dart';
 part 'controller/life_glue.dart';
 part 'controller/home_glue.dart';
+part 'controller/addon_glue.dart';
+part 'controller/terminal_glue.dart';
 
 class ChatLine {
   final bool fromPlayer;
@@ -344,6 +348,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     unawaited(SelfView.load());
     unawaited(noteUpdate());
     unawaited(HesSelf.refresh());
+    TerminalJobs(state.ext).clean(DateTime.now().millisecondsSinceEpoch);
     unawaited(BuiltinLinux.autoSetup().then((said) async {
       await HesSelf.refresh();
       if (said != null) chat.add(ChatLine(false, said, source: 'system'));
@@ -771,7 +776,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   /// HES's own yes/no card, which only the player can tap (tests answer it themselves).
   Future<bool> Function(String title, String body, {String yes}) askYes = askCard;
-  bool _placesBusy = false, _jobsBusy = false, _handsBusy = false, _handsStop = false, _missionBusy = false, _watchersBusy = false, _notesBusy = false, _shiftBusy = false, _cloudBusy = false;
+  bool _placesBusy = false, _jobsBusy = false, _handsBusy = false, _handsStop = false, _missionBusy = false, _watchersBusy = false, _notesBusy = false, _shiftBusy = false, _cloudBusy = false, _addonBusy = false;
 
   int _wahgwanAt = 0;
 
@@ -851,6 +856,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
     unawaited(moneyTick().catchError((_) {}));
     unawaited(teamTick().catchError((_) {}));
     unawaited(lifeTick().catchError((_) {}));
+    unawaited(addonTick().catchError((_) {}));
+    unawaited(triggerTick().catchError((_) {}));
     unawaited(missionsTick().catchError((_) {}));
     unawaited(_phoneWork(full: DateTime.now().minute % 10 == 0));
     if (state.settings.gameMaster) unawaited(review());
@@ -3990,8 +3997,14 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
 
   AddonCapabilities? _caps;
 
+  /// Swapped in tests: runs a closed add-on in a web view nobody sees.
+  Future<void> Function(HesController hes, Map<String, dynamic> addon) addonRunner = AddonBackground.run;
+
+  /// The id of an open add-on that just got a message from another one.
+  final addonMail = StreamController<String>.broadcast();
+
   /// Add-on permissions: the owner's approvals, limits and the fetch log (`state.ext['addonFetchLog']`).
-  AddonCapabilities get addonCaps => _caps ??= AddonCapabilities(AddonGate(() => state.ext), PhoneAddonIo.build(popup: addonPopup), changed: changed);
+  AddonCapabilities get addonCaps => _caps ??= AddonCapabilities(AddonGate(() => state.ext), PhoneAddonIo.build(popup: addonPopup, power: addonPower), changed: changed);
 
   /// An add-on's popups (the "alerts" permission): it can only see and change its own.
   Future<Map<String, dynamic>> addonPopup(Map<String, dynamic> addon, String cap, Map<String, dynamic> m) async {

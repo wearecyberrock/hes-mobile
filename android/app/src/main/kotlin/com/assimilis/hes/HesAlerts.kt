@@ -294,7 +294,10 @@ object HesAlerts {
     /** What the overlay or the notification draws, with the level's style, wait and senses. */
     private fun payload(o: JSONObject, spec: AlertLadder.Spec, level: Int, reason: String): JSONObject {
         val hard = o.optJSONObject("hard") ?: JSONObject()
+        val info = o.optJSONObject("info")?.let { x -> x.keys().asSequence().associateWith { x.optString(it) } } ?: emptyMap()
         return JSONObject(o.toString())
+            .put("title", TriggerRules.fill(o.optString("title"), info))
+            .put("body", TriggerRules.fill(o.optString("body"), info))
             .put("level", level)
             .put("look", AlertLadder.style(spec, level))
             .put("waitNow", AlertLadder.wait(spec, level))
@@ -334,13 +337,16 @@ object HesAlerts {
     }
 
     /** What a popup waited for happened (HesTriggers): it shows now, if its days and hours allow. */
-    fun trigger(c: Context, kind: String, value: String) {
+    fun trigger(c: Context, kind: String, value: String, info: Map<String, String> = emptyMap()) {
         val all = all(c)
         val now = System.currentTimeMillis()
         for (id in all.keys().asSequence().toList()) {
             val o = all.optJSONObject(id) ?: continue
-            if (!HesTriggers.matches(o.optJSONObject("when"), kind, value)) continue
+            if (!HesTriggers.matches(c, o.optJSONObject("when"), kind, value, info)) continue
             if (o.optJSONObject("state")?.optBoolean("showing") == true || !AlertLadder.allowed(ladder(o), now)) continue
+            o.put("info", JSONObject(info as Map<*, *>)) // the words of what happened, for this showing
+            all.put(id, o)
+            save(c, all)
             show(c, id)
         }
     }

@@ -105,11 +105,16 @@ object HesJobs {
         }
     }
 
+    private val answered = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     /** What a job waited for happened. It is due now; Dart is told the moment, so both agree on the run. */
-    fun trigger(c: Context, kind: String, value: String) {
+    fun trigger(c: Context, kind: String, value: String, info: Map<String, String> = emptyMap()) {
         val l = all(c)
         val now = System.currentTimeMillis()
-        val hit = l.keys().asSequence().filter { HesTriggers.matches(l.getJSONObject(it).optJSONObject("when"), kind, value) }.toList()
+        val hit = l.keys().asSequence().filter { HesTriggers.matches(c, l.getJSONObject(it).optJSONObject("when"), kind, value, info) }
+            .filter { kind != "message" || now - (answered[it] ?: 0L) > 15 * 60_000L } // two phones never answer each other in a circle
+            .toList()
+        if (kind == "message") hit.forEach { answered[it] = now }
         for (id in hit) {
             val o = l.getJSONObject(id).put("at", now)
             if (!o.optBoolean("always")) {

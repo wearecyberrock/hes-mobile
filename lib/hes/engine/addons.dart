@@ -31,7 +31,7 @@ class Addons {
   static final _autoRe = RegExp(r'^(app|category):[A-Za-z0-9 ._+&-]{1,60}$');
 
   /// Per addon per day, what its custom screen may do on its own.
-  static const screenLimits = {'quest': 3, 'notify': 5, 'ask': 60};
+  static const screenLimits = {'quest': 3, 'notify': 5, 'ask': 60, 'tell': 60};
   static const ruleQuestsPerDay = 3;
 
   static String? autoSource(Object? v) {
@@ -521,7 +521,7 @@ class Addons {
     if (prior?['declined'] == true && now - ((prior!['at'] as num?)?.toInt() ?? 0) < const Duration(days: 30).inMilliseconds) return null;
     final old = find(name);
     final spec_ = spec(design, old: old, now: now);
-    final clean = {for (final key in spec_.keys) if (!const {'id', 'entries', 'createdAt', 'updatedAt', 'version', 'store', 'use', 'history', 'stats', 'grants', 'permUse'}.contains(key)) key: spec_[key]};
+    final clean = {for (final key in spec_.keys) if (!const {'id', 'entries', 'createdAt', 'updatedAt', 'version', 'store', 'use', 'history', 'stats', 'grants', 'permUse', 'inbox'}.contains(key)) key: spec_[key]};
     if (old != null && !design.keys.any((key) => key != 'name' && key != 'why')) return null;
     final x = <String, dynamic>{'id': 'sug-$now-${s.addonSuggestions.length}', 'design': clean, 'why': _cut(why, 200), 'from': from, 'at': now, if (old != null) 'evolves': old['id']};
     if (prior != null) s.addonSuggestions.remove(prior);
@@ -831,7 +831,7 @@ class Addons {
     final g = goalStatus(addon);
     final fs = ((addon['fields'] as List?) ?? const []).whereType<Map>();
     return {
-      'addon': {for (final k in addon.keys) if (!const {'html', 'entries', 'skill', 'store', 'use', 'history', 'stats', 'grants', 'permUse'}.contains(k)) k: addon[k]},
+      'addon': {for (final k in addon.keys) if (!const {'html', 'entries', 'skill', 'store', 'use', 'history', 'stats', 'grants', 'permUse', 'inbox'}.contains(k)) k: addon[k]},
       'perms': AddonPerms.view(addon),
       'entries': ((addon['entries'] as List?) ?? const []).reversed.take(300).toList().reversed.toList(),
       'today': {for (final f in fs) '${f['key']}': dayTotal(addon, '${f['key']}', e.today)},
@@ -840,6 +840,7 @@ class Addons {
       'streak': streak(addon),
       'player': s.profile.name,
       'store': addon['store'],
+      'inbox': [...((addon['inbox'] as List?) ?? const [])],
       'me': {
         'name': s.profile.name,
         'level': e.level.level,

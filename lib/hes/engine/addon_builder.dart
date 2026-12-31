@@ -81,6 +81,22 @@ PERMISSIONS (only what the app needs; the owner approves each one the first time
               hesAlertBump(id, "why", cb)   your data shows the owner is not doing it: it shows now, one level up.
               hesAlertCancel(id, cb)        remove one.   hesAlerts(cb)  cb({alerts:[{id, title, level, ignored,
                                             next, ...}], events:[{id, kind: shown|done|ignored|snooze|wrong, at}]}).
+  calendar    hesCalendar(days, cb)     cb({events:[{title, kind, start, end, allDay}], free:[{start, end}]}) (times in ms).
+  actions     hesDo({type:"quest", title:"..."}, cb)   HES does it: cb({ok, said}). Types: quest, open_app, brief, stats, research run
+              at once; send_message {app, to, text}, phone_task {goal}, tool, plan, laptop, set_phone_setting, cloud... show
+              the owner exactly what and wait for their yes, every time.
+              hesLater({in:30 (minutes) | at:"ISO time" | when:{kind:"arrive", place:"school"}, always:true}, action, cb)
+              does it later, even with this screen closed.
+  my_data     hesRead("quests"|"people"|"decisions"|"money", cb)   cb({items:[...]}) or cb({text}). An app with my_data or
+              calendar cannot also use web_images, youtube or multiplayer: choose one side.
+  drive       hesDriveSave(text, cb) / hesDriveRead(cb)   this app's own note in the owner's Google Drive (100 KB): cb({text}).
+  home        hesHome("3 of 8 glasses", {accent:"gold"|"green"|"red"|"purple"}, cb)   a small tile on the home page. "" removes it.
+              Keep it current: call it after every save.
+  background  hesBackground(60, cb)     run every 60 minutes while closed (15 at least, 0 stops). Then define what it does:
+              hesOnTick(function(HES){ ...check, hesSave, hesHome, hesAlert... })  (it may return a promise; 25 s at most, no
+              screen, no sensors, nothing that needs a yes).
+              No permission: hesTell("Other add-on", {any:"data"}, cb) sends it a message; hesOnMessage(function(m){ m.from,
+              m.value }) gets them (also the ones that came while closed). This is how add-ons work together.
   hesPermissions(cb)                    cb({location:"granted"|"denied"|"ask", ...}) for the ones this app has.
   Store what the owner adds (saved places, workouts, notes) with hesSave (up to 1 MB).
   Drawings (exercise steps, diagrams, how-tos): draw them yourself as inline SVG (stick figures with joints as
