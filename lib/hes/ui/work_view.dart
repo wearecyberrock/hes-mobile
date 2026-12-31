@@ -5,15 +5,12 @@ import 'package:get/get.dart';
 
 import '../brain/skills.dart';
 import '../engine/diagram.dart';
-import '../engine/plan.dart';
 import '../hes_controller.dart';
 import 'addon_view.dart';
 import 'cards.dart';
 import 'diagram_view.dart';
 import 'hes_ui.dart';
-import 'plan_view.dart';
 import 'self_pages.dart';
-import 'system_tab.dart';
 
 /// Something HES made that can be opened again: a diagram, a card, a picture, an add-on.
 class LibraryItem {
@@ -52,15 +49,14 @@ class LibraryItem {
   }
 }
 
-/// One place for all the work: start something, find anything, see what is running and what is coming, and open what
-/// was made before.
-class WorkView extends StatefulWidget {
-  const WorkView({super.key});
+/// The LIBRARY part of the Plan page: start something, find anything, see what is running, and open what was made before.
+class LibraryBody extends StatefulWidget {
+  const LibraryBody({super.key});
   @override
-  State<WorkView> createState() => _WorkViewState();
+  State<LibraryBody> createState() => _LibraryBodyState();
 }
 
-class _WorkViewState extends State<WorkView> {
+class _LibraryBodyState extends State<LibraryBody> {
   String q = '', kind = '';
   List<BrainSkill> skills = const [];
   HesController get hes => HesController.to;
@@ -137,28 +133,9 @@ class _WorkViewState extends State<WorkView> {
     return out.isEmpty ? [_row(Icons.check_circle_outline, 'Nothing is running', 'Work you hand over shows here until it is done.')] : out;
   }
 
-  List<Widget> _scheduled() {
-    final p = Plan(hes.e), now = DateTime.now();
-    final today = '${now.year}-${'${now.month}'.padLeft(2, '0')}-${'${now.day}'.padLeft(2, '0')}';
-    final next = p.on ? p.now : null;
-    void plan() => SelfView.open(const PlanView());
-    return [
-      if (next?.now != null) _row(Icons.play_circle_outline, p.titleOf(next!.now!, p.weekday), 'Now, until your next block', color: Hes.green, onTap: plan),
-      if (next?.next != null) _row(Icons.schedule, p.titleOf(next!.next!, p.weekday), 'Next, at ${Plan.hm(next.next!.from!)}', onTap: plan),
-      for (final x in p.seasons.where((x) => x.to.compareTo(today) >= 0).take(3))
-        _row(Icons.date_range, x.name, x.from.compareTo(today) <= 0 ? 'On now, until ${x.to}' : 'Starts ${x.from}, ends ${x.to}', color: Hes.purple, onTap: plan),
-      for (final a in hes.state.alarms.where((a) => a.enabled).take(6))
-        _row(Icons.alarm, '${Plan.hm(a.hour * 60 + a.minute)} ${a.label}'.trim(), a.weekdays.isEmpty ? 'Once' : [for (final d in a.weekdays) Plan.dayNames[d - 1].substring(0, 3)].join(' '),
-            onTap: () => SelfView.open(const AlarmsView())),
-      if (!p.on && hes.state.alarms.every((a) => !a.enabled)) _row(Icons.event_available, 'Nothing is scheduled', 'Tap to make your plan.', onTap: plan),
-    ];
-  }
 
   @override
-  Widget build(BuildContext context) => HesPage(
-        title: 'Work',
-        subtitle: 'START · FIND · FOLLOW · OPEN AGAIN',
-        body: Obx(() {
+  Widget build(BuildContext context) => Obx(() {
           hes.rev.value;
           hes.chatsRev.value;
           hes.busy.value;
@@ -197,8 +174,6 @@ class _WorkViewState extends State<WorkView> {
               ]),
               const SysHeader('Running', color: Hes.gold),
               ..._running(),
-              const SysHeader('Scheduled', color: Hes.green),
-              ..._scheduled(),
               const SysHeader('Projects', color: Hes.purple),
               if (projects.isEmpty) _row(Icons.folder_outlined, 'No projects yet', 'In Chats, open a chat\'s menu and choose Project to group it.'),
               for (final p in projects.entries)
@@ -223,6 +198,5 @@ class _WorkViewState extends State<WorkView> {
             const SysHeader('Explore', color: Hes.gold),
             ...explore.take(q.isEmpty ? 14 : 30),
           ]);
-        }),
-      );
+        });
 }

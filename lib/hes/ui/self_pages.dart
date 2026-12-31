@@ -21,15 +21,15 @@ import 'system_health_view.dart';
 import 'popups_view.dart';
 import 'system_tab.dart';
 import 'upgrades_view.dart';
-import 'work_view.dart';
 
 /// HES's own screens by name, so the Core (and agent CLIs) can open them: the `hes_open` action.
 class SelfPages {
   static final Map<String, (String, Widget Function())> pages = {
-    'work': ('Work', () => const WorkView()),
+    'library': ('Library', () => const PlanView(initialTab: PlanView.library)),
+    'calendar': ('Calendar', () => const PlanView(initialTab: PlanView.calendar)),
     'shield': ('Focus Shield', () => const GuardView()),
     'plan': ('Plan', () => const PlanView()),
-    'gym': ('Gym', () => const PlanView(initialTab: 3)),
+    'gym': ('Gym', () => const PlanView(initialTab: PlanView.gym)),
     'alarms': ('Alarms', () => const AlarmsView()),
     'brain': ('Brain & Voice', () => const BrainView()),
     'memory': ('Memory & Soul Vault', () => const MemoryVaultView()),
@@ -59,7 +59,7 @@ class SelfPages {
   };
 
   static const aliases = {
-    'library': 'work', 'projects': 'work', 'scheduled': 'work', 'explore': 'work', 'work panel': 'work', 'timetable': 'plan', 'schedule': 'plan', 'my plan': 'plan', 'four mode': 'plan', 'workout': 'gym', 'focus shield': 'shield', 'guard': 'shield', 'voice': 'brain', 'brain and voice': 'brain', 'brain & voice': 'brain',
+    'work': 'library', 'projects': 'library', 'scheduled': 'plan', 'jobs': 'plan', 'explore': 'library', 'work panel': 'library', 'agenda': 'calendar', 'month': 'calendar', 'timetable': 'plan', 'schedule': 'plan', 'my plan': 'plan', 'four mode': 'plan', 'workout': 'gym', 'focus shield': 'shield', 'guard': 'shield', 'voice': 'brain', 'brain and voice': 'brain', 'brain & voice': 'brain',
     'memory vault': 'memory', 'facts': 'memory', 'icm': 'memory', 'soul': 'soul_body', 'body': 'soul_body', 'soul and body': 'soul_body',
     'code forge': 'overlays', 'paste code': 'overlays', 'notifications code': 'overlays',
     'script': 'scripts', 'macros': 'scripts', 'follow me': 'scripts', 'recorder': 'scripts',

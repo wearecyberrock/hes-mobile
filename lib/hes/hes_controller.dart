@@ -49,6 +49,7 @@ import 'engine/upgrades.dart';
 import 'engine/addons.dart';
 import 'engine/diagram.dart';
 import 'engine/alerts.dart';
+import 'engine/calendar.dart';
 import 'engine/jobs.dart';
 import 'engine/nudges.dart';
 import 'ui/ask_card.dart';
@@ -643,6 +644,20 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'alerts' || 'popups' || 'reminders':
         await refreshPopups();
         return popupsReport();
+      case 'calendar' || 'free':
+        final now = DateTime.now();
+        await refreshPopups();
+        final cal = HesCalendar(state, Plan(e), popups: popups, events: await HesNative.calendarRange(HesCalendar.day(now), now.add(Duration(days: days + 1))));
+        String t(DateTime x) => Plan.hm(x.hour * 60 + x.minute);
+        return [
+          for (var i = 0; i < days; i++)
+            () {
+              final d = DateTime(now.year, now.month, now.day + i), name = '${Plan.dayNames[d.weekday - 1]} ${d.day}/${d.month}';
+              return what == 'free'
+                  ? '$name free: ${cal.free(d).map((x) => '${t(x.$1)}-${t(x.$2)}').join(', ')}'
+                  : '$name: ${cal.on(d).where((x) => x.kind != 'done').map((x) => '${x.allDay ? 'all day' : t(x.start)} ${x.title} [${x.kind}${x.waits ? ', needs their yes' : ''}]').join('; ')}';
+            }(),
+        ].join('\n');
       case 'sensors':
         final s = await HesSenses.instance.read(maxAge: const Duration(seconds: 20));
         if (s != null) HesSenses.keepSteps(state.ext, s, DateTime.now());
@@ -1146,7 +1161,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
     '/build': 'build any app or game: /build chess with an AI',
     '/edit': 'change an addon: /edit Chess: add a timer',
     '/diagram': 'draw anything: /diagram how photosynthesis works (alone: your plan)',
-    '/work': 'the Work page: search, projects, running, scheduled, library',
+    '/calendar': 'your calendar: day, week, month, year',
+    '/library': 'search, projects, what is running, and everything you made',
     '/updates': 'what changed in HES, update by update',
     '/skills': 'what the Core knows how to do',
     '/sensors': 'what the phone senses right now',
@@ -1178,8 +1194,11 @@ class HesController extends GetxService with WidgetsBindingObserver {
           await send('Draw a diagram: $rest', skill: 'diagram', shown: t);
         }
         return true;
-      case 'work':
-        SelfPages.open('work');
+      case 'work' || 'library':
+        SelfPages.open('library');
+        return true;
+      case 'calendar' || 'cal':
+        SelfPages.open('calendar');
         return true;
       case 'updates' || 'whatsnew':
         say(SelfUpdates(state.ext).all.isEmpty ? 'I have no update on record yet.' : SelfUpdates(state.ext).all.reversed.take(5).map(SelfUpdates.line).join('\n\n'));

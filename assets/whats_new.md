@@ -10,6 +10,7 @@ Add a section here in the same commit as any change the player can notice, in pl
 - "At 5pm text mom I'm on my way": I show you the exact words once, then it goes out by itself, even with the phone locked.
 - Popups you did not set wait for quiet hours to end, have a daily limit, and get rarer when you keep closing them.
 - A popup's buttons can only do what you allowed that popup to do.
+- One Plan page: Today with what is coming, a calendar by the hour, week, month and year, your timetable, and the library. The Work page moved in here.
 
 ## Talk, diagrams, Work and update memory
 - Talking back and forth keeps going when you are quiet, and one cut-off line no longer blocks the next.

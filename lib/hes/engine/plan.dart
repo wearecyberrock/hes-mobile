@@ -186,9 +186,14 @@ class Plan {
     return rest.length < all.length;
   }
 
+  /// The mode a date will run in: the season it falls in, then the usual week.
+  String modeOn(DateTime d) => _modeFor(d.weekday, _key(d));
+
   /// The mode a weekday normally runs in: the season its next date falls in decides first, then the usual week.
-  String defaultMode(int day) {
-    final i = _seasonAt(dateOf(day));
+  String defaultMode(int day) => _modeFor(day, dateOf(day));
+
+  String _modeFor(int day, String date) {
+    final i = _seasonAt(date);
     for (final v in [if (i >= 0) '${seasons[i].week['$day'] ?? ''}', '${_map(_p['week'])['$day'] ?? ''}']) {
       if (modes.any((m) => m.id == v)) return v;
     }
@@ -379,6 +384,7 @@ class Plan {
     return old;
   }
 
+  Set<String> get alarmIds => {for (final x in _list(_p['alarmIds'])) '$x'};
   bool get alarmsOn => s.alarms.any((a) => _list(_p['alarmIds']).contains(a.id));
 
   // ── Skills ──

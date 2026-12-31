@@ -8,12 +8,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hes/hes/brain/hes_self.dart';
 import 'package:hes/hes/chat/chat_sessions.dart';
 import 'package:hes/hes/engine/engine.dart';
-import 'package:hes/hes/engine/models.dart';
 import 'package:hes/hes/engine/plan.dart';
 import 'package:hes/hes/engine/self_updates.dart';
 import 'package:hes/hes/hes_controller.dart';
 import 'package:hes/hes/ui/core_tab.dart';
 import 'package:hes/hes/ui/hes_ui.dart';
+import 'package:hes/hes/ui/plan_view.dart';
 import 'package:hes/hes/ui/self_pages.dart';
 import 'package:hes/hes/ui/work_view.dart';
 
@@ -81,8 +81,8 @@ void main() {
       ]),
       ChatSession(id: 'now', createdAt: 2),
     ], 'now');
-    await show(t, const WorkView());
-    expect(SelfPages.keyFor('library'), 'work');
+    await show(t, const PlanView(initialTab: PlanView.library));
+    expect(SelfPages.keyFor('work'), 'library');
     expect(find.text('Chess'), findsOneWidget);
     expect(LibraryItem.all(hes).single.title, 'How rain happens');
     await t.enterText(find.byType(TextField), 'rain');

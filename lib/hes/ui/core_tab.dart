@@ -936,10 +936,10 @@ class _ChatListState extends State<_ChatList> {
               TextButton.icon(
                 onPressed: () {
                   Get.back();
-                  SelfPages.open('work');
+                  SelfPages.open('library');
                 },
                 icon: const Icon(Icons.grid_view, size: 16),
-                label: const Text('WORK'),
+                label: const Text('LIBRARY'),
               ),
               TextButton.icon(
                 onPressed: () async {

@@ -46,7 +46,6 @@ import 'script_studio_view.dart';
 import 'system_health_view.dart';
 import 'popups_view.dart';
 import 'upgrades_view.dart';
-import 'work_view.dart';
 import 'linux_view.dart';
 import 'self_pages.dart';
 
@@ -130,7 +129,7 @@ class SystemTab extends StatelessWidget {
         ]),
 
         const SizedBox(height: 8),
-        tile(Icons.grid_view, 'Work', 'Search · projects · running · scheduled · library · explore', () => const WorkView(), color: Hes.sys),
+        tile(Icons.calendar_month, 'Plan', '${Plan(e).on ? '${Plan(e).modeName(Plan(e).mode)} day · ' : ''}Today · calendar · timetable · skills · gym · library', () => const PlanView(), color: Hes.gold),
         const SysHeader('AI, brains & connections', color: Hes.purple),
         tile(Icons.psychology_outlined, 'Brain & Voice', 'Unified model router · Assimilis, ChatGPT, CLIs, Local GGUF & Lending, Fish voice', () => const BrainView(), color: Hes.sys),
         tile(Icons.hub_outlined, 'Connected apps', 'Embedded Composio 1-tap OAuth · Gmail, Drive, GitHub, Slack, Notion (250+)', () => const ConnectorsView(), color: Hes.green),
@@ -140,7 +139,6 @@ class SystemTab extends StatelessWidget {
         tile(Icons.cloud_sync_outlined, 'Sync to Assimilis', 'Dated ICM snapshots to your Assimilis workspace', () => const SyncView()),
 
         const SysHeader('RPG & discipline', color: Hes.gold),
-        tile(Icons.calendar_view_week, 'Plan', Plan(e).on ? '${Plan(e).modeName(Plan(e).mode)} day · timetable, skills, gym, weekly score' : 'Your timetable, skills, gym and weekly score', () => const PlanView(), color: Hes.gold),
         tile(Icons.shield_outlined, 'Focus Shield', '$shields app${shields == 1 ? '' : 's'} guarded · warnings, closes, Pacts', () => const GuardView(), color: Hes.red),
         tile(Icons.alarm, 'Alarms', alarms == 0 ? 'Wake quests that ring through Do Not Disturb' : '$alarms active', () => const AlarmsView(), color: Hes.sys),
         tile(Icons.storefront_outlined, 'System Shop', '${hes.state.coins} coins', () => const ShopView(), f: HesFeature.shop, color: Hes.gold),

@@ -63,7 +63,7 @@ void main() {
   testWidgets('Focus Shield', (t) => show(t, const GuardView(), scaffold: false));
   testWidgets('Alarms', (t) => show(t, const AlarmsView(), scaffold: false));
   testWidgets('Plan, before there is one', (t) => show(t, const PlanView(), scaffold: false));
-  for (final (i, name) in ['today', 'week', 'skills', 'gym', 'score'].indexed) {
+  for (final (i, name) in ['today', 'calendar', 'week', 'skills', 'gym', 'score', 'library'].indexed) {
     testWidgets('Plan: $name', (t) {
       final p = Plan(hes.e)..importMap(Plan.starter());
       p.setSkillPlan(hes.state.skills.first.id, {'group': 'Languages', 'share': 20, 'steps': ['Sounds', 'First 500 words'], 'make': 'A 5 minute talk'});
@@ -77,7 +77,7 @@ void main() {
   });
   testWidgets('A block opens, and saving it changes the plan', (t) async {
     final p = Plan(hes.e)..importMap(Plan.starter());
-    await show(t, const PlanView(initialTab: 1), scaffold: false);
+    await show(t, const PlanView(initialTab: PlanView.week), scaffold: false);
     await t.tap(find.textContaining('Wake up').first);
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).first, 'Rise and pray');

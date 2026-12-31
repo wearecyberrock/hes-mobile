@@ -168,6 +168,19 @@ class HesNative {
     return (l ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
   }
 
+  /// Every event between two times, with its id and whether it repeats.
+  static Future<List<Map<String, dynamic>>> calendarRange(DateTime from, DateTime to) async {
+    final l = await _call<List>('calendarRange', {'from': from.millisecondsSinceEpoch, 'to': to.millisecondsSinceEpoch});
+    return (l ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+  }
+
+  /// Moves, renames or deletes one calendar event. Null when done, else why not.
+  static Future<String?> changeEvent(String id, {DateTime? start, DateTime? end, String? title, bool delete = false}) async {
+    final n = int.tryParse(id);
+    if (n == null) return 'That event cannot be changed here.';
+    return _call<String>('changeEvent', {'id': n, if (start != null) 'start': start.millisecondsSinceEpoch, if (end != null) 'end': end.millisecondsSinceEpoch, if (title != null) 'title': title, 'delete': delete});
+  }
+
   /// Returns null on success, else why it failed.
   static Future<String?> addCalendarEvent({required String title, required DateTime start, required int minutes, String? description}) =>
       _call<String>('addCalendarEvent', {

@@ -111,6 +111,16 @@ object HesChannel {
                     "takeLaunchAlarm" -> result.success(HesAlarms.takeRinging(ctx))
                     // ── Calendar ──
                     "calendarEvents" -> result.success(events(ctx, call.argument<Int>("days") ?: 7))
+                    "calendarRange" -> {
+                        val a = (call.argument<Number>("from")!!).toLong(); val b = (call.argument<Number>("to")!!).toLong()
+                        background(activity, result) { eventsBetween(ctx, a, b, 1500) }
+                    }
+                    "changeEvent" -> result.success(
+                        changeEvent(
+                            ctx, (call.argument<Number>("id")!!).toLong(), call.argument<Number>("start")?.toLong(), call.argument<Number>("end")?.toLong(),
+                            call.argument<String>("title"), call.argument<Boolean>("delete") == true,
+                        ),
+                    )
                     "addCalendarEvent" -> result.success(
                         addEvent(
                             ctx, call.argument<String>("title") ?: "HES", (call.argument<Number>("start")!!).toLong(),
@@ -572,23 +582,44 @@ object HesChannel {
         c.checkSelfPermission(if (write) android.Manifest.permission.WRITE_CALENDAR else android.Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     private fun events(c: Context, days: Int): List<Map<String, Any?>> {
-        if (!hasCalendar(c, false)) return emptyList()
         val now = System.currentTimeMillis()
+        return eventsBetween(c, now, now + days * 86_400_000L, 60)
+    }
+
+    /** Every calendar event between two times (the calendar page asks for a month or a year). */
+    private fun eventsBetween(c: Context, from: Long, to: Long, max: Int): List<Map<String, Any?>> {
+        if (!hasCalendar(c, false)) return emptyList()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
-            android.content.ContentUris.appendId(it, now)
-            android.content.ContentUris.appendId(it, now + days * 86_400_000L)
+            android.content.ContentUris.appendId(it, from)
+            android.content.ContentUris.appendId(it, to)
         }.build()
         val out = ArrayList<Map<String, Any?>>()
         c.contentResolver.query(
             uri,
-            arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY),
+            arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.RRULE),
             null, null, "${CalendarContract.Instances.BEGIN} ASC",
         )?.use { cur ->
-            while (cur.moveToNext() && out.size < 60) {
-                out.add(mapOf("title" to cur.getString(0), "start" to cur.getLong(1), "end" to cur.getLong(2), "allDay" to (cur.getInt(3) == 1)))
+            while (cur.moveToNext() && out.size < max) {
+                out.add(mapOf(
+                    "title" to cur.getString(0), "start" to cur.getLong(1), "end" to cur.getLong(2), "allDay" to (cur.getInt(3) == 1),
+                    "id" to cur.getLong(4), "repeats" to !cur.getString(5).isNullOrEmpty(),
+                ))
             }
         }
         return out
+    }
+
+    /** Moves one event (a single one: a repeating one would move them all) or deletes it. Null when done, else why not. */
+    private fun changeEvent(c: Context, id: Long, start: Long?, end: Long?, title: String?, delete: Boolean): String? {
+        if (!hasCalendar(c, true)) return "Allow Calendar access for HES first."
+        val uri = android.content.ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
+        if (delete) return if (c.contentResolver.delete(uri, null, null) > 0) null else "The calendar did not let HES delete it."
+        val v = ContentValues().apply {
+            if (start != null) put(CalendarContract.Events.DTSTART, start)
+            if (end != null) put(CalendarContract.Events.DTEND, end)
+            if (title != null) put(CalendarContract.Events.TITLE, title)
+        }
+        return if (c.contentResolver.update(uri, v, null, null) > 0) null else "The calendar did not let HES change it."
     }
 
     /** Returns null on success, else the reason. */
