@@ -34,7 +34,14 @@ class NotificationService {
     return _notificationsAllowed!;
   }
 
+  /// A notification that cannot be shown never breaks the job it tells about.
   Future<void> showTaskCompleteNotification(String title, String body) async {
+    try {
+      await _show(title, body);
+    } catch (_) {}
+  }
+
+  Future<void> _show(String title, String body) async {
     if (!_initialized) await init();
     if (!await requestPermission()) return;
 

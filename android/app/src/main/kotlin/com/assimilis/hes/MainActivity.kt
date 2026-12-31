@@ -755,6 +755,7 @@ class MainActivity : FlutterActivity() {
         if (takeSharedExtras(intent)) {
             HesChannel.channel?.invokeMethod("sharedInput", null)
         }
+        if (intent.action == Intent.ACTION_VOICE_COMMAND) HesChannel.channel?.invokeMethod("earbudTalk", null) // the earbuds' own button
         when (intent.getStringExtra("hes_orb_action")) {
             "open_core" -> {
                 intent.removeExtra("hes_orb_action")

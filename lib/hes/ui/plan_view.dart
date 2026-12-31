@@ -11,8 +11,10 @@ import '../engine/models.dart';
 import '../engine/plan.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
+import 'calendar_view.dart';
 import 'hes_ui.dart';
 import 'self_pages.dart';
+import 'work_view.dart';
 
 Color _kindColor(BlockKind k) => switch (k) {
       BlockKind.gym => Hes.statColor(StatId.STR),
@@ -120,8 +122,10 @@ class PlanStrip extends StatelessWidget {
   }
 }
 
-/// PLAN: the player's own timetable, skills, gym programme and weekly score. All of it is theirs to edit.
+/// PLAN: one page for everything with a time or a place in the work: today, the calendar, the player's own timetable,
+/// skills, gym programme, weekly score, and the library of what was made. All of it is theirs to edit.
 class PlanView extends StatefulWidget {
+  static const calendar = 1, week = 2, gym = 4, library = 6;
   final int initialTab;
   const PlanView({super.key, this.initialTab = 0});
   @override
@@ -129,7 +133,7 @@ class PlanView extends StatefulWidget {
 }
 
 class _PlanViewState extends State<PlanView> {
-  static const _tabs = ['TODAY', 'WEEK', 'SKILLS', 'GYM', 'SCORE'];
+  static const _tabs = ['TODAY', 'CALENDAR', 'WEEK', 'SKILLS', 'GYM', 'SCORE', 'LIBRARY'];
   late int _tab = widget.initialTab;
   int? _day;
   String? _mode;
@@ -145,40 +149,45 @@ class _PlanViewState extends State<PlanView> {
         final has = p.exists;
         return HesPage(
           title: 'Plan',
-          subtitle: has ? 'YOURS TO CHANGE, LINE BY LINE' : 'YOUR TIMETABLE, SKILLS, GYM AND SCORE',
+          subtitle: 'TODAY · CALENDAR · TIMETABLE · LIBRARY',
           actions: [_menu(has)],
-          fab: !has || _tab > 2
+          fab: !has || !const {0, 2, 3}.contains(_tab)
               ? null
               : FloatingActionButton.small(
                   backgroundColor: Hes.gold,
-                  tooltip: _tab == 2 ? 'Add a skill' : 'Add a block',
-                  onPressed: () => _tab == 2 ? _editSkill(null) : _editBlock(null, _tab == 0 ? p.weekday : _day ?? p.weekday, _tab == 0 ? p.mode : _mode ?? p.mode),
+                  tooltip: _tab == 3 ? 'Add a skill' : 'Add a block',
+                  onPressed: () => _tab == 3 ? _editSkill(null) : _editBlock(null, _tab == 0 ? p.weekday : _day ?? p.weekday, _tab == 0 ? p.mode : _mode ?? p.mode),
                   child: const Icon(Icons.add, color: Colors.black),
                 ),
-          body: !has
-              ? _setup()
-              : Column(children: [
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-                    child: Row(children: [
-                      for (final (i, t) in _tabs.indexed)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(label: Text(t), selected: _tab == i, onSelected: (_) => setState(() => _tab = i)),
-                        ),
-                    ]),
+          body: Column(children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+              child: Row(children: [
+                for (final (i, t) in _tabs.indexed)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(label: Text(t), selected: _tab == i, onSelected: (_) => setState(() => _tab = i)),
                   ),
-                  Expanded(
-                    child: ListView(padding: const EdgeInsets.fromLTRB(14, 6, 14, 90), children: switch (_tab) { 0 => _today(), 1 => _week(), 2 => _skills(), 3 => _gym(), _ => _score() }),
-                  ),
-                ]),
+              ]),
+            ),
+            Expanded(
+              child: switch (_tab) {
+                PlanView.calendar => const CalendarBody(),
+                PlanView.library => const LibraryBody(),
+                _ => ListView(padding: const EdgeInsets.fromLTRB(14, 6, 14, 90), children: [
+                    if (_tab == 0) const ComingUp(),
+                    ...has ? switch (_tab) { 0 => _today(), 2 => _week(), 3 => _skills(), 4 => _gym(), _ => _score() } : _setup(),
+                  ]),
+              },
+            ),
+          ]),
         );
       });
 
   // ── First plan ──
 
-  Widget _setup() => ListView(padding: const EdgeInsets.all(16), children: [
+  List<Widget> _setup() => [
         SysPanel(
           accent: Hes.gold,
           child: Text(
@@ -195,7 +204,7 @@ class _PlanViewState extends State<PlanView> {
         OutlinedButton(onPressed: _paste, child: const Text('PASTE A SHARED PLAN')),
         if (p.canUndo) TextButton(onPressed: _undo, child: const Text('BRING BACK MY LAST PLAN')),
         Text('Or tell the Core about your week and ask it to make your plan.', style: AssimilisBrand.label(10)),
-      ]);
+      ];
 
   Future<void> _install(String? err) async {
     if (err != null) return Hes.toast(err);

@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'addons.dart';
+import 'desk.dart';
 import 'engine.dart';
 import 'icm_memory.dart';
+import 'life.dart';
 import 'models.dart';
 import 'overlay_engine.dart';
 import 'plan.dart';
@@ -32,11 +34,11 @@ class HesEditor {
 
   static const maxUndo = 20;
   static const kinds = {
-    'quest', 'daily', 'alarm', 'meal', 'reward', 'skill', 'memory', 'about', 'addon', 'entry', 'popup', 'script', 'log', 'gym', 'score', 'criteria', 'achievement', 'numbers', //
+    'quest', 'daily', 'alarm', 'meal', 'reward', 'skill', 'memory', 'person', 'decision', 'letter', 'client', 'idea', 'note', 'watcher', 'job', 'mission', 'payment', 'about', 'addon', 'entry', 'popup', 'script', 'log', 'gym', 'score', 'criteria', 'achievement', 'numbers', //
   };
   static final _alias = {
     'quests': 'quest', 'dailies': 'daily', 'daily_quest': 'daily', 'alarms': 'alarm', 'meals': 'meal', 'food': 'meal', 'shop': 'reward', 'shop_item': 'reward', 'rewards': 'reward', //
-    'skills': 'skill', 'fact': 'memory', 'facts': 'memory', 'soul': 'about', 'body': 'about', 'addons': 'addon', 'overlay': 'popup', 'overlays': 'popup', 'popups': 'popup', //
+    'people': 'person', 'decisions': 'decision', 'letters': 'letter', 'clients': 'client', 'ideas': 'idea', 'notes': 'note', 'watchers': 'watcher', 'jobs': 'job', 'scheduled': 'job', 'missions': 'mission', 'payments': 'payment', 'money': 'payment', 'skills': 'skill', 'fact': 'memory', 'facts': 'memory', 'soul': 'about', 'body': 'about', 'addons': 'addon', 'overlay': 'popup', 'overlays': 'popup', 'popups': 'popup', //
     'scripts': 'script', 'event': 'log', 'events': 'log', 'workout': 'gym', 'scorecard': 'score', 'achievements': 'achievement', //
     for (final n in ['xp', 'level', 'coins', 'stat', 'stats', 'streak', 'best_streak', 'rank', 'ap', 'momentum']) n: 'numbers',
   };
@@ -99,6 +101,33 @@ class HesEditor {
           if (m.updateFact('${j['id']}', text: '${j['text']}', category: '${j['category']}', pinned: j['pinned'] == true)) return;
           m.remember('${j['text']}', category: '${j['category']}', pinned: j['pinned'] == true, source: '${j['source'] ?? 'ai'}');
         }, (id) => IcmMemory(s).deleteFact(id));
+      case 'person' || 'decision' || 'letter':
+        final key = const {'person': 'people', 'decision': 'decisions', 'letter': 'letters'}[what]!;
+        List<Map<String, dynamic>> all() => [for (final x in (s.ext[key] is List ? s.ext[key] as List : const [])) if (x is Map) x.cast<String, dynamic>()];
+        return _Kind(
+            const {'person': 'name', 'decision': 'what', 'letter': 'text'}[what]!,
+            switch (what) {
+              'person' => {'name': _text(60), 'who': _text(40), 'born': (v) => LifeBook.birthday('$v'), 'every': _num(0, 365, whole: true), 'likes': _list},
+              'decision' => {'what': _text(240), 'why': _text(400), 'expect': _text(240), 'instead': _text(240), 'lesson': _text(240), 'private': _bool},
+              _ => {'text': _text(2000), 'when': (v) => v == 'bad_day' || v == 'rank_up' || DateTime.tryParse('$v') != null ? '$v' : null},
+            },
+            all, (j) => s.ext[key] = [for (final x in all()) if (x['id'] != j['id']) x, j], (id) => s.ext[key] = [for (final x in all()) if (x['id'] != id) x]);
+      case 'client' || 'idea' || 'note' || 'watcher' || 'job' || 'mission' || 'payment':
+        final key = const {'client': 'clients', 'idea': 'ideas', 'note': 'notes', 'watcher': 'watchers', 'job': 'jobs', 'mission': 'missions', 'payment': 'money'}[what]!;
+        List<Map<String, dynamic>> all() => [for (final x in (s.ext[key] is List ? s.ext[key] as List : const [])) if (x is Map) x.cast<String, dynamic>()];
+        return _Kind(
+            const {'client': 'name', 'mission': 'goal', 'payment': 'who'}[what] ?? 'title',
+            switch (what) {
+              'client' => {'name': _text(60), 'what': _text(200), 'price': _num(0, 1e9), 'next': _text(200), 'stage': (v) => Desk.stages.contains(v) ? v : null},
+              'idea' => {'title': _text(140), 'hook': _text(240), 'on': _text(24), 'script': _text(8000), 'views': _num(0, 1e10, whole: true), 'stage': (v) => Desk.ideaStages.contains(v) ? v : null},
+              'note' => {'title': _text(100), 'sum': _text(6000)},
+              'watcher' => {'title': _text(80), 'when': _text(200)},
+              // What a job sends or does was agreed to word for word: only its name changes here. A new wording is a new job.
+              'job' => {'title': _text(80)},
+              'mission' => {'goal': _text(300)},
+              _ => {'who': _text(60)},
+            },
+            all, (j) => s.ext[key] = [for (final x in all()) if (x['id'] != j['id']) x, j], (id) => s.ext[key] = [for (final x in all()) if (x['id'] != id) x]);
       case 'popup':
         final o = OverlayEngine(s.ext);
         return _Kind(

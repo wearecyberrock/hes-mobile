@@ -9,6 +9,9 @@ import 'package:flutter/services.dart';
 class HesNative {
   static const _ch = MethodChannel('com.assimilis.hes/system');
   static final StreamController<Map<String, dynamic>> _peerCtrl = StreamController<Map<String, dynamic>>.broadcast();
+  static final _shareCtrl = StreamController<Map<String, dynamic>>.broadcast();
+  /// near {name, at, paired}, code, offer, progress, done, got {text, files}, error.
+  static Stream<Map<String, dynamic>> get shareEvents => _shareCtrl.stream;
   static Stream<Map<String, dynamic>> get peerEvents => _peerCtrl.stream;
 
   static Future<T?> _call<T>(String m, [Map<String, dynamic>? a]) async {
@@ -36,12 +39,41 @@ class HesNative {
         }
         return null;
       }
+      if (c.method == 'shareEvent' && c.arguments is Map) {
+        _shareCtrl.add((_plain(c.arguments) as Map).cast<String, dynamic>());
+        return null;
+      }
       if (onEvent != null && c.arguments is Map) {
         await onEvent(c.method, (_plain(c.arguments) as Map).cast<String, dynamic>());
       }
       return onCall(c.method);
     });
   }
+
+  // ── Popups (HesAlerts.kt) ──
+  /// Adds or replaces a popup ([spec] from `AlertSpec.clean`). Returns its next time in ms (0 = waits for a watched
+  /// app), or throws with Android's reason.
+  static Future<int> alertSet(Map<String, dynamic> spec) async {
+    if (defaultTargetPlatform != TargetPlatform.android || kIsWeb) throw Exception('popups need the Android app');
+    try {
+      return ((await _ch.invokeMethod<num>('alertSet', {'spec': jsonEncode(spec)})) ?? 0).toInt();
+    } on MissingPluginException {
+      throw Exception('popups need the Android app');
+    } on PlatformException catch (e) {
+      throw Exception(e.message ?? e.code);
+    }
+  }
+
+  static Future<void> alertCancel(String id) => _call('alertCancel', {'id': id});
+  static Future<String?> alertList() => _call<String>('alertList');
+  static Future<bool> alertBump(String id, String why) async => await _call<bool>('alertBump', {'id': id, 'why': why}) ?? false;
+  static Future<void> alertShowNow(String id, {String why = ''}) => _call('alertShowNow', {'id': id, 'why': why});
+  static Future<void> alertReset(String id) => _call('alertReset', {'id': id});
+  static Future<void> alertRespond(String id, {required String button, required String as, int min = 10}) =>
+      _call('alertRespond', {'id': id, 'button': button, 'as': as, 'min': min});
+  static Future<String?> alertDrain() => _call<String>('alertDrain');
+  static Future<String?> alertShowing() => _call<String>('alertShowing');
+  static Future<bool> alertOverlayOn() async => await _call<bool>('alertOverlayOn') ?? false;
 
   // ── Guard ──
   /// Pushes the Focus Shield rules + whether today's dailies are cleared to the native guard.
@@ -52,11 +84,13 @@ class HesNative {
           required String persona,
           required bool penaltyZone,
           bool blockAdultSites = true,
+          bool askWhy = true,
           List<String> blockedSites = const []}) =>
       _call('pushGuard', {
         'config': jsonEncode({
           'web': {'adult': blockAdultSites, 'sites': blockedSites},
           'rules': rules,
+          'askWhy': askWhy,
           'dailiesCleared': dailiesCleared,
           'passesUntil': passesUntil,
           'persona': persona,
@@ -113,8 +147,16 @@ class HesNative {
   // ── Alarms ──
   static Future<bool> canExactAlarm() async => await _call<bool>('canExactAlarm') ?? true;
   static Future<void> openExactAlarmSettings() => _call('openExactAlarmSettings');
-  static Future<void> scheduleAlarm({required String id, required DateTime at, required String label, List<int> weekdays = const []}) =>
-      _call('scheduleAlarm', {'id': id, 'at': at.millisecondsSinceEpoch, 'label': label, 'days': weekdays.join(',')});
+  static Future<void> scheduleAlarm({required String id, required DateTime at, required String label, List<int> weekdays = const [], bool wake = true}) =>
+      _call('scheduleAlarm', {'id': id, 'at': at.millisecondsSinceEpoch, 'label': label, 'days': weekdays.join(','), 'wake': wake});
+
+  // ── Scheduled jobs (HesJobs.kt) ──
+  /// Something Dart noticed that a popup or a job may wait for: event, slipping, wake.
+  static Future<void> fireTrigger(String kind, [Map<String, String> info = const {}]) => _call('fireTrigger', {'kind': kind, 'info': info});
+  static Future<void> syncJobs(List<Map<String, dynamic>> jobs) => _call('syncJobs', {'jobs': jsonEncode(jobs)});
+  static Future<String?> drainJobs() => _call<String>('drainJobs');
+  static Future<void> fireJob(String id) => _call('fireJob', {'id': id});
+  static Future<bool> phoneLocked() async => await _call<bool>('phoneLocked') ?? false;
   static Future<void> cancelAlarm(String id) => _call('cancelAlarm', {'id': id});
 
   // ── Assimilis popups while HES is closed (HesPopupWatch.kt) ──
@@ -135,6 +177,71 @@ class HesNative {
   static Future<List<Map<String, dynamic>>> calendarEvents({int days = 7}) async {
     final l = await _call<List>('calendarEvents', {'days': days});
     return (l ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+  }
+
+  // ── Places (HesPlaces.kt) ──
+  static Future<void> placesConfig({required bool on, required List<Map<String, dynamic>> places}) => _call('placesConfig', {'on': on, 'places': jsonEncode(places)});
+  static Future<List<Map>> placesDrain() async {
+    try {
+      final j = jsonDecode(await _call<String>('placesDrain') ?? '[]');
+      return [for (final x in (j is List ? j : const [])) if (x is Map) x];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  // ── The vault (HesVault.kt). Values only pass through here for the vault page. ──
+  static Future<({bool lock, List<({String id, String name, String kind, List<String> fields})> items})> vaultState() async {
+    final r = await _call<Map>('vaultState') ?? const {};
+    Object? l;
+    try {
+      l = jsonDecode('${r['items'] ?? '[]'}');
+    } catch (_) {}
+    return (lock: r['lock'] == true, items: [for (final x in (l is List ? l : const [])) if (x is Map) (id: '${x['id']}', name: '${x['name']}', kind: '${x['kind']}', fields: [for (final f in (x['fields'] as List? ?? const [])) '$f'])]);
+  }
+
+  static Future<String?> vaultPut({String id = '', required String name, required String kind, required Map<String, String> fields}) async => _vaultSaid(await _call<String>('vaultPut', {'item': jsonEncode({'id': id, 'name': name, 'kind': kind, 'fields': fields})}));
+
+  /// No answer is never taken for "done".
+  static String? _vaultSaid(String? r) => r == 'ok' ? null : r ?? 'The vault did not answer.';
+  static Future<({Map<String, String>? fields, String? why})> vaultShow(String id) async {
+    final r = await _call<Map>('vaultShow', {'id': id}) ?? const {};
+    return (fields: (r['fields'] as Map?)?.map((k, v) => MapEntry('$k', '$v')), why: r['fields'] == null ? '${r['why'] ?? 'The vault did not answer.'}' : null);
+  }
+
+  static Future<String?> vaultRemove(String id) async => _vaultSaid(await _call<String>('vaultRemove', {'id': id}));
+  static Future<void> vaultReset() => _call('vaultReset');
+  static Future<String?> vaultFill(String id, String field, int x, int y) async => _vaultSaid(await _call<String>('vaultFill', {'id': id, 'field': field, 'x': x, 'y': y}));
+  static Future<void> secureScreen(bool on) => _call('secureScreen', {'on': on});
+
+  static Future<void> placesWipe() => _call('placesWipe');
+  static Future<Map<String, int>> wifiPrint() async => {for (final e in (await _call<Map>('wifiPrint') ?? const {}).entries) if (e.value is num) '${e.key}': (e.value as num).toInt()};
+
+  /// Null when counting started, else why not.
+  static Future<String?> walkStart() => _call<String>('walkStart');
+  static Future<int> walkCount() async => await _call<int>('walkCount') ?? 0;
+  static Future<Map<String, dynamic>> walkStop() async => (await _call<Map>('walkStop'))?.cast<String, dynamic>() ?? const {};
+
+  /// Opens the Health Connect permission page. Null when it opened, else why not.
+  static Future<String?> healthAsk() => _call<String>('healthAsk');
+
+  /// {ok, why?, days: [{date, sleep, steps, heart, workoutMin}], workouts: [{id, name, min, at}]}.
+  static Future<Map<String, dynamic>> healthRead({int days = 14}) async => (await _call<Map>('healthRead', {'days': days}))?.cast<String, dynamic>() ?? const {};
+
+  /// The "HES is working" notification with a STOP button (null takes it away). STOP comes back as 'stopTask'.
+  static Future<void> liveTask(String? title, [String text = '']) => _call('liveTask', {'title': title, 'text': text});
+
+  /// Every event between two times, with its id and whether it repeats.
+  static Future<List<Map<String, dynamic>>> calendarRange(DateTime from, DateTime to) async {
+    final l = await _call<List>('calendarRange', {'from': from.millisecondsSinceEpoch, 'to': to.millisecondsSinceEpoch});
+    return (l ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+  }
+
+  /// Moves, renames or deletes one calendar event. Null when done, else why not.
+  static Future<String?> changeEvent(String id, {DateTime? start, DateTime? end, String? title, bool delete = false}) async {
+    final n = int.tryParse(id);
+    if (n == null) return 'That event cannot be changed here.';
+    return _call<String>('changeEvent', {'id': n, if (start != null) 'start': start.millisecondsSinceEpoch, if (end != null) 'end': end.millisecondsSinceEpoch, if (title != null) 'title': title, 'delete': delete});
   }
 
   /// Returns null on success, else why it failed.
@@ -426,4 +533,23 @@ class HesNative {
       await _call<bool>('peerSend', {'json': jsonEncode(payload)}) ?? false;
 
   static Future<void> peerLeave() => _call('peerLeave');
+
+  // ── Sharing with another HES close by (HesShare.kt) ──
+  static Future<Map<String, dynamic>> shareReceive(String name) async {
+    final raw = await _call<String>('shareReceive', {'name': name});
+    return raw == null ? {'ok': false, 'error': 'Sharing needs the Android app.'} : (jsonDecode(raw) as Map).cast<String, dynamic>();
+  }
+
+  static Future<bool> shareVisible() async => await _call<bool>('shareVisible') ?? false;
+  static Future<void> shareScan() => _call('shareScan');
+  static Future<void> shareSend(String at, String manifest, List<String> paths) => _call('shareSend', {'at': at, 'manifest': manifest, 'paths': paths});
+  static Future<void> shareReply(bool yes) => _call('shareReply', {'yes': yes});
+  static Future<void> shareStop() => _call('shareStop');
+  static Future<String?> apkPath() => _call<String>('apkPath');
+  // ── Unwanted calls (HesCallGuard.kt) ──
+  static Future<bool> callGuardReady({bool ask = false}) async => await _call<bool>('callGuardReady', {'ask': ask}) ?? false;
+  static Future<void> callRules(Map<String, dynamic> r) => _call('callRules', {'rules': jsonEncode(r)});
+  static Future<List<Map<String, dynamic>>> callLogBlocked() async => [for (final x in jsonDecode(await _call<String>('callLogBlocked') ?? '[]') as List) (x as Map).cast<String, dynamic>()];
+  static Future<bool> earsOn() async => await _call<bool>('earsOn') ?? false;
+  static Future<bool> castSettings() async => await _call<bool>('castSettings') ?? false;
 }

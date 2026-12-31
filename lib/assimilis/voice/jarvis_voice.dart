@@ -79,6 +79,21 @@ class JarvisVoice {
     speakingStream.add(false);
   }
 
+  /// Says [text] with the phone's voice for [locale] ("es-ES"), for talking across languages. False when it has none.
+  Future<bool> speakIn(String text, String locale) async {
+    await stop();
+    _used = true;
+    final tts = _tts ??= FlutterTts();
+    _ttsReady = false; // the core's own voice is set again next time
+    if (await tts.isLanguageAvailable(locale) != true) return false;
+    await tts.setLanguage(locale);
+    await tts.setSpeechRate(0.45);
+    await tts.setPitch(1);
+    await tts.awaitSpeakCompletion(true);
+    await tts.speak(text);
+    return true;
+  }
+
   /// Speak and wait until finished.
   Future<void> speak(String text) async {
     final clean = _speechText(text);

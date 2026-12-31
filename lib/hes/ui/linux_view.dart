@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:xterm/xterm.dart';
 
@@ -11,6 +12,7 @@ import '../brain/hes_self.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
 import '../tools/builtin_linux.dart';
+import '../tools/linux_packs.dart';
 import 'hes_ui.dart';
 import 'self_pages.dart';
 
@@ -26,6 +28,7 @@ class _LinuxViewState extends State<LinuxView> {
   Map<String, Object?> _s = const {};
   bool _base = false;
   bool _powerPack = false;
+  Set<String> _packs = const {};
   bool _builtin = false;
   Map<String, bool> _clis = const {};
   bool _claudeToken = false;
@@ -63,6 +66,7 @@ class _LinuxViewState extends State<LinuxView> {
   Future<void> _refresh({bool light = false}) async {
     final s = await BuiltinLinux.status();
     final base = await BuiltinLinux.baseReady();
+    final packs = base ? await BuiltinLinux.packs() : <String>{};
     final pack = base ? await BuiltinLinux.powerPackReady() : false;
     final builtin = await BuiltinLinux.selected();
     final clis = light || !base || BuiltinLinux.autoRunning ? _clis : await BuiltinLinux.installed();
@@ -76,6 +80,7 @@ class _LinuxViewState extends State<LinuxView> {
       _s = s;
       _base = base;
       _powerPack = pack;
+      _packs = packs;
       _builtin = builtin;
       _clis = clis;
       _claudeToken = ct;
@@ -102,6 +107,96 @@ class _LinuxViewState extends State<LinuxView> {
       await _refresh();
       unawaited(HesSelf.refresh());
     }
+  }
+
+  /// The packs, and the jobs the agents did here with what they made.
+  List<Widget> _toolbox() {
+    final hes = HesController.to, jobs = hes.terminal.all.reversed.take(5).toList();
+    return [
+      const SysHeader('Toolbox for the agents'),
+      for (final p in LinuxPacks.all)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: SysPanel(
+            accent: _packs.contains(p.id) ? Hes.green : Hes.sys,
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(p.name, style: AssimilisBrand.body(13, w: FontWeight.w600)),
+                  Text('${p.what}. About ${p.mb} MB.', style: AssimilisBrand.label(9)),
+                ]),
+              ),
+              TextButton(
+                onPressed: _busy.isNotEmpty ? null : () => _work('Installing ${p.name}', () => BuiltinLinux.installPack(p.id)),
+                child: Text(_packs.contains(p.id) ? 'UPDATE' : 'INSTALL'),
+              ),
+            ]),
+          ),
+        ),
+      if (LinuxPacks.all.any((p) => !_packs.contains(p.id)))
+        OutlinedButton(
+          onPressed: _busy.isNotEmpty
+              ? null
+              : () => _work('Installing the whole toolbox', () async {
+                    final said = <String>[];
+                    for (final p in LinuxPacks.all.where((p) => !_packs.contains(p.id))) {
+                      if (mounted) setState(() => _busy = 'Installing ${p.name}');
+                      try {
+                        await BuiltinLinux.installPack(p.id);
+                        said.add('${p.name}: in');
+                      } catch (err) {
+                        said.add('$err'.replaceFirst('Exception: ', ''));
+                      }
+                    }
+                    return said.join('\n');
+                  }),
+          child: const Text('INSTALL ALL'),
+        ),
+      const SysHeader('Terminal jobs'),
+      Text('Say "in the terminal, build me …". An agent works on it by itself for up to an hour and leaves notes, so "carry on" works later.', style: AssimilisBrand.label(9)),
+      const SizedBox(height: 6),
+      for (final j in jobs)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: SysPanel(
+            accent: j['status'] == 'running' ? Hes.gold : j['status'] == 'done' ? Hes.green : Hes.red,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('${j['task']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: AssimilisBrand.body(12)),
+              Text('${j['status']} · ${HesBrain.brainClis[j['cli']] ?? j['cli']} · ${j['folder']}', style: AssimilisBrand.label(9)),
+              if (j['result'] != null) Text('${j['result']}', maxLines: 4, overflow: TextOverflow.ellipsis, style: AssimilisBrand.label(10, color: Hes.sysSoft)),
+              Wrap(spacing: 8, children: [
+                if (j['status'] == 'running') TextButton(onPressed: () => BuiltinLinux.stopJob(), child: const Text('STOP')),
+                if (j['status'] != 'running') TextButton(onPressed: () => _files('${j['folder']}'), child: const Text('FILES')),
+                TextButton(
+                  onPressed: () => SelfView.open(LinuxTerminalView(command: 'mkdir -p /root/work/${j['folder']}; cd /root/work/${j['folder']}; exec bash', title: '${j['folder']}')),
+                  child: const Text('TERMINAL'),
+                ),
+              ]),
+            ]),
+          ),
+        ),
+    ];
+  }
+
+  /// What a job made. Tap one to share it or open it in another app.
+  Future<void> _files(String folder) async {
+    final l = await BuiltinLinux.jobFiles(folder);
+    if (l.isEmpty) return Hes.toast('It made no files.');
+    await Get.dialog<void>(AlertDialog(
+      title: const Text('Files'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: ListView(shrinkWrap: true, children: [
+          for (final f in l)
+            ListTile(
+              dense: true,
+              title: Text(f.path.split('/work/$folder/').last),
+              subtitle: Text('${(f.lengthSync() / 1024).ceil()} KB'),
+              onTap: () => SharePlus.instance.share(ShareParams(files: [XFile(f.path)])),
+            ),
+        ]),
+      ),
+    ));
   }
 
   String get _stateLine {
@@ -283,6 +378,7 @@ class _LinuxViewState extends State<LinuxView> {
               ]),
             ),
           ],
+          if (_base) ..._toolbox(),
           const SysHeader('Agent CLIs'),
           for (final e in BuiltinLinux.engines.values) _engine(e),
           const SysHeader('Where the CLIs run'),

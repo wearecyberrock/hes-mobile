@@ -115,6 +115,8 @@ class HesNotificationListener : NotificationListenerService() {
 
         if (theftCommand(n.key, text)) return
         autoReply(entry, n.key, sender, text, isGroup)
+        if (replyAction != null || notif.category == Notification.CATEGORY_MESSAGE)
+            HesTriggers.fire(applicationContext, "message", "", mapOf("from" to (if (isGroup) "$sender $title" else sender).take(80), "message" to text.take(200), "app" to app))
         main.post { HesChannel.channel?.invokeMethod("notificationPosted", n.packageName) }
     }
 

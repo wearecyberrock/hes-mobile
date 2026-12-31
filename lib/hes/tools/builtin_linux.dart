@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'linux_packs.dart';
 import 'phone_toolkit.dart';
 
 /// One agent CLI HES can install in its own Linux.
@@ -193,6 +194,22 @@ echo "HESPOWERPACK ready ffmpeg=$(command -v ffmpeg || echo none) gh=$(command -
     return RegExp(r'HESPOWERPACK (.*)').firstMatch(r.stdout)?.group(1) ?? 'installed';
   }
 
+  /// The packs that are in ([LinuxPacks]).
+  static Future<Set<String>> packs() async {
+    final root = await rootfs();
+    return root.isEmpty ? {} : {for (final p in LinuxPacks.all) if (_marker(root, 'pack-${p.id}').existsSync()) p.id};
+  }
+
+  static Future<String> installPack(String id) async {
+    final p = LinuxPacks.byId(id);
+    if (p == null) throw Exception('There is no pack called "$id".');
+    if (!await baseReady()) throw Exception('Install the built-in Linux first.');
+    final r = await sh(p.script, timeoutSec: 3600);
+    if (r.code != 0) throw Exception('${p.name} did not install: ${_tail(r.stderr.isNotEmpty ? r.stderr : r.stdout)}');
+    await linkToolkit();
+    return '${p.name} is in. The agents know about it.';
+  }
+
   static Future<String> setupBase() async {
     final r = await sh(baseScript, timeoutSec: 3600);
     if (r.code != 0) throw Exception('Setting up the Linux failed${r.timedOut ? ' (took over an hour)' : ''}: ${_tail(r.stderr.isNotEmpty ? r.stderr : r.stdout)}');
@@ -343,7 +360,17 @@ echo "HESPOWERPACK ready ffmpeg=$(command -v ffmpeg || echo none) gh=$(command -
     }
 
     merge('$root/root/.gemini/settings.json', trust: true);
-    merge('$root/root/.gemini/antigravity/mcp_config.json');
+    for (final at in const ['antigravity', 'antigravity-cli', 'config']) {
+      merge('$root/root/.gemini/$at/mcp_config.json'); // its versions look in different places
+    }
+    final codex = File('$root/root/.codex/config.toml')..parent.createSync(recursive: true);
+    codex.writeAsStringSync(LinuxPacks.codexConfig(codex.existsSync() ? codex.readAsStringSync() : ''));
+    // What is here and how to work, for every CLI. A file the owner wrote themselves is left alone.
+    final guide = LinuxPacks.guideFile(await packs(), media: _marker(root, 'powerpack-ok').existsSync());
+    for (final at in const ['.claude/CLAUDE.md', '.codex/AGENTS.md', '.gemini/GEMINI.md', 'work/AGENTS.md']) {
+      final f = File('$root/root/$at')..parent.createSync(recursive: true);
+      if (!f.existsSync() || f.readAsStringSync().startsWith(LinuxPacks.mark)) f.writeAsStringSync(guide);
+    }
   }
 
   // ── Running an agent ──
@@ -368,6 +395,51 @@ echo "HESPOWERPACK ready ffmpeg=$(command -v ffmpeg || echo none) gh=$(command -
       _ => 'echo "Unknown CLI: $cli" >&2; exit 2',
     };
     return '$prelude$body\n';
+  }
+
+  /// The bash for a whole job in [folder]: the CLI may use the terminal, files and the web in there, not only answer.
+  static String jobScript(String cli, String folder) {
+    const argPrompt = r'P="$(cat)"' '\n';
+    final body = switch (cli) {
+      'claude' => 'exec claude -p --mcp-config /root/.hes/mcp.json --allowedTools "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Task,TodoWrite,Skill,mcp__hes-android" --output-format text',
+      'codex' => 'exec codex exec --skip-git-repo-check --sandbox danger-full-access -',
+      'gemini' => 'exec gemini --yolo',
+      // Its flag for "do not ask" changed between versions: use the one this version has.
+      _ => '${argPrompt}F="\$(agy --help 2>&1 | grep -oE -- "--(dangerously-skip-permissions|yolo)" | head -1)"\nexec agy -p "\$P" \$F --output-format text',
+    };
+    return 'mkdir -p /root/work/$folder\ncd /root/work/$folder\ncp -n /root/work/AGENTS.md . 2>/dev/null || true\n'
+        'export PATH="/root/.local/bin:\$PATH"\necho \$\$ > /root/.hes/job.pid\n$body\n';
+  }
+
+  /// Gives [cli] a whole job. Up to [timeoutSec]; [stopJob] ends it sooner.
+  static Future<String> job(String cli, String task, String folder, {int timeoutSec = 3600}) async {
+    if (!await baseReady()) throw Exception('HES\'s Linux is not installed: System → Built-in Linux.');
+    await linkToolkit();
+    final r = await sh(jobScript(cli, folder), stdin: task, timeoutSec: timeoutSec, env: await _env());
+    if (r.code == 0 && r.stdout.trim().isNotEmpty) return plain(r.stdout).trim();
+    if (r.code == 137 || r.code == 143) throw Exception('Stopped.');
+    throw Exception(r.code == 0 ? '${engines[cli]?.name ?? cli} answered with nothing' : explain(cli, r.code, r.stderr.isNotEmpty ? r.stderr : r.stdout, r.timedOut, timeoutSec));
+  }
+
+  static Future<void> stopJob() => sh('P="\$(cat /root/.hes/job.pid 2>/dev/null)"; [ -n "\$P" ] && kill "\$P" 2>/dev/null; rm -f /root/.hes/job.pid; true', timeoutSec: 20);
+
+  /// What a job made: the files in its folder, newest first, without tool folders.
+  static Future<List<File>> jobFiles(String folder) async {
+    final d = Directory('${await rootfs()}/root/work/$folder');
+    if (!d.existsSync()) return const [];
+    final out = <File>[];
+    void walk(Directory at, int deep) {
+      for (final x in at.listSync(followLinks: false)) {
+        final n = x.path.split('/').last;
+        if (n.startsWith('.') || const {'node_modules', 'dist', 'build', '__pycache__', 'AGENTS.md'}.contains(n)) continue;
+        if (x is File) out.add(x);
+        if (x is Directory && deep < 3) walk(x, deep + 1);
+      }
+    }
+
+    walk(d, 0);
+    out.sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+    return out.take(40).toList();
   }
 
   /// Plain words for what went wrong, with the fix.

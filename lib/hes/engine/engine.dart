@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'models.dart';
+import 'pulse.dart';
 import 'plan.dart';
 import 'progression.dart';
 
@@ -228,52 +229,8 @@ class HesEngine {
     s.lastDayKey = key;
   }
 
-  /// Call on launch, on resume and at the day boundary. Judges every HES day that passed since dailies
-  /// were last issued, applies Penalty Zone / streaks, and issues today's dailies. Idempotent within a day.
-  List<SystemNotice> rollover() {
-    final out = <SystemNotice>[];
-    final key = today;
-    if (s.lastDayKey == key) return out;
-
-    if (s.lastDayKey != null) {
-      final prev = s.quests.where((q) => q.kind == QuestKind.daily && q.dayKey == s.lastDayKey).toList();
-      final missed = prev.where((q) => !q.completed).toList();
-      final gapDays = HesClock.dayStart(key).difference(HesClock.dayStart(s.lastDayKey!)).inDays;
-      final skippedWholeDays = max(0, gapDays - 1); // days the phone never opened HES at all
-
-      if (missed.isEmpty && prev.isNotEmpty && skippedWholeDays == 0) {
-        s.streak++;
-        s.bestStreak = max(s.bestStreak, s.streak);
-        s.momentum = min(1.0, s.momentum + 0.05);
-        out.add(SystemNotice('SYSTEM // STREAK', 'DAY ${s.streak} CLEARED', 'All daily quests completed. Momentum ${(s.momentum * 100).round()}%.', NoticeLevel.gold));
-        out.addAll(_streakTitles());
-        out.addAll(Progression(this).check());
-      } else if (missed.isNotEmpty || skippedWholeDays > 0) {
-        final count = missed.length + skippedWholeDays;
-        s.streak = 0;
-        s.momentum = max(0.7, s.momentum - 0.15);
-        event('penalty', 'Missed ${missed.isEmpty ? '$skippedWholeDays day(s)' : '${missed.length} daily quest(s)'}: Momentum Decay → ${(s.momentum * 100).round()}%',
-            meta: {'missed': missed.map((q) => q.title).toList(), 'skippedDays': skippedWholeDays});
-        if (!inPenaltyZone) {
-          final worst = missed.isNotEmpty ? missed.first.stat : StatId.DSC;
-          s.quests.add(Quest(
-            id: _id('q-rec'),
-            title: _recoveryFor(worst),
-            kind: QuestKind.recovery,
-            stat: worst,
-            xp: 30,
-            coins: 10,
-            penalty: 'Leisure Shop locked and Focus Shield at maximum until cleared',
-            source: 'system',
-          ));
-        }
-        out.add(SystemNotice('PENALTY ZONE', 'YOU FAILED $count DAILY QUEST${count == 1 ? '' : 'S'}',
-            'Momentum Decay: XP ×${s.momentum.toStringAsFixed(2)}. Clear the Recovery Quest to leave the Penalty Zone.', NoticeLevel.urgent));
-      }
-      // Old dailies are judged; drop them so the quest board only shows today.
-      s.quests.removeWhere((q) => q.kind == QuestKind.daily && q.dayKey != key);
-    }
-
+  /// Puts today's quests on the board and lets timed ones that are over go.
+  void _issue(String key) {
     for (final t in issuedToday) {
       s.quests.add(Quest(
         id: '${t.id}-$key',
@@ -295,6 +252,78 @@ class HesEngine {
       s.quests.remove(q);
       event('penalty', 'Quest expired: ${q.title}', stat: q.stat);
     }
+  }
+
+  /// Call on launch, on resume and at the day boundary. Judges every HES day that passed since dailies
+  /// were last issued, applies Penalty Zone / streaks, and issues today's dailies. Idempotent within a day.
+  List<SystemNotice> rollover() {
+    final out = <SystemNotice>[];
+    final key = today;
+    if (s.lastDayKey == key) return out;
+
+    if (s.lastDayKey != null) {
+      final prev = s.quests.where((q) => q.kind == QuestKind.daily && q.dayKey == s.lastDayKey).toList();
+      final missed = prev.where((q) => !q.completed).toList();
+      final gapDays = HesClock.dayStart(key).difference(HesClock.dayStart(s.lastDayKey!)).inDays;
+      final skippedWholeDays = max(0, gapDays - 1); // days the phone never opened HES at all
+      Pulse.close(s, s.lastDayKey!, prev, skippedWholeDays, clock.now());
+      final pulse = Pulse(s.ext, clock.now());
+      if (prev.any((q) => q.completed) && pulse.comeback) pulse.endComeback();
+
+      if (missed.isEmpty && prev.isNotEmpty && skippedWholeDays == 0) {
+        s.streak++;
+        s.bestStreak = max(s.bestStreak, s.streak);
+        s.momentum = min(1.0, s.momentum + 0.05);
+        out.add(SystemNotice('SYSTEM // STREAK', 'DAY ${s.streak} CLEARED', 'All daily quests completed. Momentum ${(s.momentum * 100).round()}%.', NoticeLevel.gold));
+        out.addAll(_streakTitles());
+        out.addAll(Progression(this).check());
+      } else if (missed.isNotEmpty || skippedWholeDays > 0) {
+        final count = missed.length + skippedWholeDays;
+        s.streak = 0;
+        s.momentum = max(0.7, s.momentum - 0.15);
+        event('penalty', 'Missed ${missed.isEmpty ? '$skippedWholeDays day(s)' : '${missed.length} daily quest(s)'}: Momentum Decay → ${(s.momentum * 100).round()}%',
+            meta: {'missed': missed.map((q) => q.title).toList(), 'skippedDays': skippedWholeDays});
+        if (skippedWholeDays >= 2 && !inPenaltyZone) {
+          // Back after days away: one small thing, not a wall of red (founder: "comeback mode").
+          pulse.startComeback();
+          s.quests.add(Quest(
+            id: _id('q-rec'),
+            title: 'Comeback: do one small thing from today, any one',
+            kind: QuestKind.recovery,
+            stat: StatId.DSC,
+            xp: 40,
+            coins: 15,
+            penalty: 'The Leisure Shop opens again when this is done',
+            source: 'system',
+          ));
+          out.add(SystemNotice('SYSTEM // COMEBACK', 'GOOD THAT YOU ARE BACK', '$skippedWholeDays days away. They are gone, today counts. One small thing is enough.', NoticeLevel.gold));
+          for (final q in s.quests.where((q) => q.kind == QuestKind.daily && q.dayKey != key).toList()) {
+            s.quests.remove(q);
+          }
+          _issue(key);
+          return out;
+        }
+        if (!inPenaltyZone) {
+          final worst = missed.isNotEmpty ? missed.first.stat : StatId.DSC;
+          s.quests.add(Quest(
+            id: _id('q-rec'),
+            title: _recoveryFor(worst),
+            kind: QuestKind.recovery,
+            stat: worst,
+            xp: 30,
+            coins: 10,
+            penalty: 'Leisure Shop locked and Focus Shield at maximum until cleared',
+            source: 'system',
+          ));
+        }
+        out.add(SystemNotice('PENALTY ZONE', 'YOU FAILED $count DAILY QUEST${count == 1 ? '' : 'S'}',
+            'Momentum Decay: XP ×${s.momentum.toStringAsFixed(2)}. Clear the Recovery Quest to leave the Penalty Zone.', NoticeLevel.urgent));
+      }
+      // Old dailies are judged; drop them so the quest board only shows today.
+      s.quests.removeWhere((q) => q.kind == QuestKind.daily && q.dayKey != key);
+    }
+
+    _issue(key);
     return out;
   }
 
@@ -385,6 +414,10 @@ class HesEngine {
     if (q.kind == QuestKind.recovery && !inPenaltyZone) {
       s.momentum = max(s.momentum, 0.85);
       out.add(const SystemNotice('SYSTEM // RECOVERY', 'PENALTY ZONE LIFTED', 'Leisure Shop unlocked. Momentum restored to 85%.', NoticeLevel.gold));
+    }
+    if (q.kind == QuestKind.daily) {
+      final back = s.quests.where((x) => !x.completed && x.kind == QuestKind.recovery && x.title.startsWith('Comeback:')).firstOrNull;
+      if (back != null) out.addAll(completeQuest(back.id));
     }
     if (q.kind == QuestKind.daily && dailiesCleared) {
       Progression(this).count('perfect');
@@ -626,6 +659,9 @@ class HesEngine {
       'debuff' => '$label: debuff overlay at $mins min',
       'close' => '$label: force-closed at $mins min',
       'lockout' => '$label: locked out at $mins min',
+      'why_specific' => '$label: opened for something specific',
+      'why_break' => '$label: opened for a break',
+      'why_bored' => '$label: opened out of boredom, closed again',
       'site_blocked' => 'Website shield: blocked $label in a browser',
       'laptop_closed' => 'Laptop: went to $label there, closed',
       'laptop_ignored' => 'Laptop: reminders ignored',
@@ -655,14 +691,29 @@ class HesEngine {
 
   // ── Alarms ──────────────────────────────────────────────────────
 
-  HesAlarm addAlarm(int hour, int minute, {List<int> weekdays = const [], String label = 'Wake up', bool wakeQuest = true}) {
-    final a = HesAlarm(id: _id('alarm'), hour: hour, minute: minute, weekdays: [...weekdays], label: label, wakeQuest: wakeQuest);
+  HesAlarm addAlarm(int hour, int minute, {List<int> weekdays = const [], String label = 'Wake up', bool? wakeQuest}) {
+    final a = HesAlarm(id: _id('alarm'), hour: hour, minute: minute, weekdays: [...weekdays], label: label, wakeQuest: wakeQuest ?? HesAlarm.isWake(label));
     s.alarms.add(a);
     event('alarm', 'Alarm set: ${a.timeLabel} ${a.label}');
     return a;
   }
 
   /// Called when the person dismisses a ringing alarm. Waking within 5 minutes clears a wake quest.
+  /// Alarms made before HES could tell a wake alarm from a reminder all ran the wake quest. Fixed once, by their name.
+  int sortOldAlarms() {
+    if (s.ext['alarmsSorted'] == true) return 0;
+    s.ext['alarmsSorted'] = true;
+    final plan = s.ext['plan'], ids = plan is Map && plan['alarmIds'] is List ? {for (final x in plan['alarmIds'] as List) '$x'} : const <String>{};
+    var n = 0;
+    for (final a in s.alarms) {
+      if (a.wakeQuest && !ids.contains(a.id) && !HesAlarm.isWake(a.label)) {
+        a.wakeQuest = false;
+        n++;
+      }
+    }
+    return n;
+  }
+
   List<SystemNotice> alarmDismissed(String id, {required Duration lateBy}) {
     final a = s.alarms.where((x) => x.id == id).firstOrNull;
     if (a == null) return const [];

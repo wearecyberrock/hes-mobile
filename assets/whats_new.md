@@ -3,6 +3,64 @@
 Newest first. HES reads this after every update and keeps it in its own memory (engine/self_updates.dart).
 Add a section here in the same commit as any change the player can notice, in plain words.
 
+## The max upgrade
+- Reminders only remind. "Remind me to take my medicine at 5" pops up with DONE and SNOOZE, and never asks if you woke up.
+- Only wake up alarms run the wake quest and the morning brief. You can switch any alarm between the two in Alarms.
+- Scan to stop: the wake alarm turns off when you scan a barcode in the bathroom. If the camera fails, you type one line.
+- "At 5pm text mom I'm on my way": I show you the exact words once, then it goes out by itself, even with the phone locked.
+- Popups you did not set wait for quiet hours to end, have a daily limit, and get rarer when you keep closing them.
+- A popup's buttons can only do what you allowed that popup to do.
+- Phone jobs are planned first, in parts, and each part must be proven on the screen before I go on. Stuck? I try another way, up to three times, and remember what worked.
+- 50 steps is normal, up to 1,000 when you ask. "Keep going" carries on an unfinished job. The notification has a STOP button.
+- Words on a screen can no longer give me orders. Only you can. And after a Send or Pay button I never press it twice.
+- "Research …": I search, read the pages myself, look again for what is missing, and give you the answer with sources.
+- "Watch this page / price / search": I tell you when it changes or drops below your number.
+- Missions: give me a big goal. I split it up, work on it by myself for days, and ask when I need you.
+- "Is this a scam?" works with no internet.
+- Places: I learn where you go, how long each way takes you, and tell you when to leave. It never leaves this phone, and WIPE is one tap.
+- "What is this place?", "find a pharmacy", "take me to school". SAVE THE MAP makes it work with no internet.
+- Rooms: walk through the house with me once. I learn the steps and turns, and which room you are in.
+- "Remind me to buy milk when I get to the supermarket." Popups and jobs can now wait for a place, the charger or your headphones.
+- Money: I read your bank alerts and receipts, sort them, watch your budgets, find subscriptions, and answer "can I afford it?". It stays on this phone.
+- Vault: passwords, cards and codes behind your fingerprint or PIN. I can fill a checkout for you without ever seeing the numbers, and you press Pay yourself.
+- "Tell me when an app sends…" watchers now really watch your notifications.
+- Android's cloud backup no longer takes your body, places or money data.
+- The home page changes with your day: morning, leaving, training, focus, a hard day, night. One next thing with one button ("not now" shows the one after it), an ask bar, the people and apps for this hour, and what I did while you were away, with UNDO.
+- Life: the people who matter (birthdays, what they told you, what you promised, when you last talked), your decisions with the reason, and messages from past you that come back on a bad day, on a date or when you rank up.
+- "Was it right?": a month after a decision I ask, and I remember what you learned.
+- My memory in Google Drive: small text files your other agents can read. The phone writes them itself. Agents can leave me a note there, and nothing happens with it until you say yes. Turn it on in Life → Drive.
+- My team: Judge 1 and Judge 2 (they were Guard and Heart), a Lawyer, a Crowd, the Fixer, the Updater and Efficiency. Each has its own memory. Ask one, talk to one, or say "ask the court if I should…".
+- Operations: everything my team does by itself, with the reason, and UNDO. "Why did you do that?" is answered from it.
+- Night shift on the charger: I look at errors, learn from the times you said "no, not that", and tidy my memory.
+- A weekly exam of twenty messages. A new lesson only stays if my score does not get worse.
+- I know my own code now, from one small map file.
+- Growth: I compare you with your own normal, tell you when you slip and why, and offer a short list for bad days.
+- Back after days away? One small thing is enough. No wall of red.
+- Stats you can explain: real tests (push-ups, plank, memory, sums, self-control…), and I place your points where your real work was, with the reason. UNDO is there.
+- "Why are you here?" when you open an app under Focus Shield. You can turn it off in Growth.
+- Two minutes in the evening to close the day, and a review of your week on Sunday.
+- Sleep, workouts and steps from your watch through Health Connect.
+- Body and health numbers are now left out of every sync.
+- One Plan page: Today with what is coming, a calendar by the hour, week, month and year, your timetable, and the library. The Work page moved in here.
+- Add-ons can use my real powers now, when you allow it: your calendar, quests, messages, phone jobs, their own note in Google Drive, a tile on the home page, and working while they are closed. Anything that reaches other people still shows you the exact words first.
+- Add-ons can talk to each other, so a study timer can tell your habit tracker you are done. One that reads your private data can not also reach the web.
+- Popups and jobs can wait for more: a message from someone or with a word in it, something in your calendar, a low battery, you slipping, you waking up. And with rules: only between these hours, on these days, at home, while charging, with headphones on.
+- Popups page: quiet hours, how many a day, and which kinds I may bring up, all in one place.
+- Terminal jobs: "in the terminal, build me a website for…". Claude Code, Codex, Antigravity or Gemini works on it alone for up to an hour, then you get the files. "Carry on" works, it leaves notes.
+- Toolbox for the terminal agents: coding tools, a real browser, Word, Excel, PowerPoint and PDF, putting sites online, and ready-made skills. One tap each, or INSTALL ALL.
+- Share with a phone next to you, over Bluetooth or Wi-Fi and with no internet: files, an add-on, your quests, your contact card, or HES itself. Both screens show the same six digits first, and only you two can read it. Passwords, places and private memories cannot be sent.
+- TV: I find your Chromecast, Roku, Samsung or LG, put my big screen on it (time, what is next, your quests) and I am its remote. A laptop on HDMI works too.
+- Earbuds: put them in and I say what is next, your reminders and who wrote, if you want. Hold their button to talk to me. I never read codes out loud.
+- One HES on phone and laptop: they share what was done today through the Drive memory. "Carry this on on the laptop" takes the talk with it, and the laptop can hand one back.
+- Class notes: press START and I write down the class or meeting, then give you notes, homework as quests, and quiz cards. No sound is kept.
+- Translate: two people, one phone. Each taps their side and talks, and I say it in the other language.
+- Weather for here or any town, in the morning brief, and "take an umbrella" when you are about to leave.
+- Unwanted calls: hidden numbers and numbers you do not know can be blocked or come in without a sound. Your contacts always ring.
+- Desk: clients with the price and next step (I tell you when one waits), and content ideas from what is moving this week and what worked for you before, with scripts.
+- Forms: keep your details in the vault as "me" and I fill a form field by field. You press the last button.
+- Three things worth asking now sit over the chat box. Point the camera at something and I offer what I can do with it.
+- You can now rename or remove scheduled jobs, watchers, missions, payments, notes, clients and ideas by asking.
+
 ## Talk, diagrams, Work and update memory
 - Talking back and forth keeps going when you are quiet, and one cut-off line no longer blocks the next.
 - Dictation adds to what you typed and never sends by itself.

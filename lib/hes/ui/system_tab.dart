@@ -33,6 +33,15 @@ import '../engine/overlay_engine.dart';
 import '../engine/script_engine.dart';
 import '../engine/upgrades.dart';
 import 'boss_raid_view.dart';
+import '../engine/wake_scan.dart';
+import 'alarm_ring.dart';
+import 'growth_view.dart';
+import 'life_view.dart';
+import 'money_view.dart';
+import 'team_view.dart';
+import 'desk_view.dart';
+import 'devices_view.dart';
+import 'places_view.dart';
 import 'hes_ui.dart';
 import 'launcher_view.dart';
 import 'memory_vault_view.dart';
@@ -42,8 +51,8 @@ import 'phone_views.dart';
 import 'plan_view.dart';
 import 'script_studio_view.dart';
 import 'system_health_view.dart';
+import 'popups_view.dart';
 import 'upgrades_view.dart';
-import 'work_view.dart';
 import 'linux_view.dart';
 import 'self_pages.dart';
 
@@ -127,9 +136,11 @@ class SystemTab extends StatelessWidget {
         ]),
 
         const SizedBox(height: 8),
-        tile(Icons.grid_view, 'Work', 'Search · projects · running · scheduled · library · explore', () => const WorkView(), color: Hes.sys),
+        tile(Icons.calendar_month, 'Plan', '${Plan(e).on ? '${Plan(e).modeName(Plan(e).mode)} day · ' : ''}Today · calendar · timetable · skills · gym · library', () => const PlanView(), color: Hes.gold),
         const SysHeader('AI, brains & connections', color: Hes.purple),
         tile(Icons.psychology_outlined, 'Brain & Voice', 'Unified model router · Assimilis, ChatGPT, CLIs, Local GGUF & Lending, Fish voice', () => const BrainView(), color: Hes.sys),
+        tile(Icons.favorite_outline, 'Life', 'People who matter, decisions, messages from past you, memory in Drive', () => const LifeView(), color: Hes.gold),
+        tile(Icons.groups_outlined, 'Operations', 'My team, what they did and why, undo, lessons, the weekly exam', () => const TeamView(), color: Hes.purple),
         tile(Icons.hub_outlined, 'Connected apps', 'Embedded Composio 1-tap OAuth · Gmail, Drive, GitHub, Slack, Notion (250+)', () => const ConnectorsView(), color: Hes.green),
         tile(Icons.memory_outlined, 'Compute, MCP & Media', 'MCP Servers · Local Models · AI Gallery · A2A Mesh · RAM Cluster · LAN Server', () => const ComputeHubView(), color: Hes.purple),
         tile(Icons.extension_outlined, 'Addons', '${hes.state.addons.length} built · forged on demand (3D games, tools, tutors)${hes.building.isEmpty ? '' : ' · building ${hes.building.length}'}', () => const AddonsView(), f: HesFeature.addons, color: Hes.sys),
@@ -137,7 +148,8 @@ class SystemTab extends StatelessWidget {
         tile(Icons.cloud_sync_outlined, 'Sync to Assimilis', 'Dated ICM snapshots to your Assimilis workspace', () => const SyncView()),
 
         const SysHeader('RPG & discipline', color: Hes.gold),
-        tile(Icons.calendar_view_week, 'Plan', Plan(e).on ? '${Plan(e).modeName(Plan(e).mode)} day · timetable, skills, gym, weekly score' : 'Your timetable, skills, gym and weekly score', () => const PlanView(), color: Hes.gold),
+        tile(Icons.trending_up, 'Growth', 'How you follow through · patterns · stat tests · old you, new you', () => const GrowthView(), color: Hes.gold),
+        tile(Icons.payments_outlined, 'Money', 'What came in, what went out, budgets, subscriptions', () => const MoneyView(), color: Hes.green),
         tile(Icons.shield_outlined, 'Focus Shield', '$shields app${shields == 1 ? '' : 's'} guarded · warnings, closes, Pacts', () => const GuardView(), color: Hes.red),
         tile(Icons.alarm, 'Alarms', alarms == 0 ? 'Wake quests that ring through Do Not Disturb' : '$alarms active', () => const AlarmsView(), color: Hes.sys),
         tile(Icons.storefront_outlined, 'System Shop', '${hes.state.coins} coins', () => const ShopView(), f: HesFeature.shop, color: Hes.gold),
@@ -147,8 +159,13 @@ class SystemTab extends StatelessWidget {
         const SysHeader('Phone, automation & security', color: Hes.red),
         tile(Icons.bolt, 'Auto mode', AutoMode(hes.state.ext).killed ? 'KILL SWITCH ON · everything asks first' : '${AutoMode.kinds.where(AutoMode(hes.state.ext).isOn).length} of ${AutoMode.kinds.length} on · send, comment, like, post, tools', () => const AutoModeView(),
             color: AutoMode(hes.state.ext).killed ? Hes.red : Hes.gold),
+        tile(Icons.notifications_active_outlined, 'Reminders & popups', 'Shown over any app, even when HES is closed · harder to dismiss each time you ignore them', () => const PopupsView(), color: Hes.gold),
         tile(Icons.mark_chat_unread_outlined, 'Messages & auto-reply', 'Notification feed · HES answers WhatsApp for you', () => const AutoReplyView()),
+        tile(Icons.phone_disabled_outlined, 'Unwanted calls', 'Hidden numbers and numbers you do not know', () => const CallsView(), color: Hes.red),
+        tile(Icons.devices_other, 'Devices', 'Share phone to phone · TV · earbuds · laptop', () => const HesDevicesView(), color: Hes.blue),
+        tile(Icons.place_outlined, 'Places', 'Your places, trips, rooms, and what is around you', () => const PlacesView(), color: Hes.green),
         tile(Icons.sensors, 'Senses', 'Steps, motion, compass, light, battery, signal, location', () => const SensesView(), color: Hes.green),
+        tile(Icons.key_outlined, 'Vault', 'Passwords, cards and codes · your fingerprint or PIN opens it, the AI never sees it', () => const VaultView(), color: Hes.gold),
         tile(Icons.lock_outline, 'Security', 'App locks, seals, anti-theft · confidence ${hes.ownerConfidence.value}/100', () => const SecurityView(), color: hes.ownerConfidence.value < 70 ? Hes.red : Hes.sysSoft),
         tile(Icons.home_outlined, 'Home screen', 'Make HES your phone\'s home, with every app in the drawer', () => const LauncherSettingsView(), f: HesFeature.launcher),
 
@@ -192,8 +209,20 @@ class AlarmsView extends StatelessWidget {
       body: Obx(() {
         hes.rev.value;
         final list = hes.state.alarms;
-        if (list.isEmpty) return const HudNote('No alarms. Tap + or tell the Core "wake me at 6:30 on weekdays".');
         return ListView(padding: const EdgeInsets.all(14), children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: SysPanel(
+              accent: Hes.gold,
+              onTap: () => Get.to(() => const WakeScanView())?.then((_) => hes.rev.value++),
+              child: Row(children: [
+                const Icon(Icons.qr_code_scanner, color: Hes.gold, size: 20),
+                const SizedBox(width: 10),
+                Expanded(child: Text(WakeScan(hes.state.ext).on ? 'Scan to stop is ON: the wake alarm stops at your code' : 'Scan to stop: a code in the bathroom turns the wake alarm off', style: AssimilisBrand.body(13))),
+              ]),
+            ),
+          ),
+          if (list.isEmpty) const HudNote('No alarms. Tap + or tell the Core "wake me at 6:30 on weekdays".'),
           for (final a in list)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -203,7 +232,19 @@ class AlarmsView extends StatelessWidget {
                   Row(children: [
                     Text(a.timeLabel, style: AssimilisBrand.display(30, color: a.enabled ? AssimilisBrand.text : AssimilisBrand.faint)),
                     const SizedBox(width: 12),
-                    Expanded(child: Text(a.label, style: AssimilisBrand.label(11))),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(a.label, style: AssimilisBrand.label(11)),
+                        InkWell(
+                          onTap: () async {
+                            a.wakeQuest = !a.wakeQuest;
+                            hes.changed();
+                            await hes.scheduleAlarms();
+                          },
+                          child: Text(a.wakeQuest ? 'Wake up alarm · tap to make it a reminder' : 'Reminder · tap to make it a wake up alarm', style: AssimilisBrand.label(9, color: a.wakeQuest ? Hes.gold : AssimilisBrand.muted)),
+                        ),
+                      ]),
+                    ),
                     Switch(
                       value: a.enabled,
                       onChanged: (v) async {

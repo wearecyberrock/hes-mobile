@@ -119,7 +119,8 @@ object AgentChannel {
                 }
                 "clickByText" -> needService { s ->
                     val text = call.argument<String>("text") ?: ""
-                    gated(s, "tap \"${text.take(60)}\"", SafetyGate.riskyReason(text, s.getCurrentPackage()), SafetyGate.kindsOf(text, s.getCurrentPackage())) {
+                    if (HesVault.blocksTap(text)) result.error("YOUR_TURN", "The card is filled in, so I must not press that. Tell the person to check the amount and press it.", null)
+                    else gated(s, "tap \"${text.take(60)}\"", SafetyGate.riskyReason(text, s.getCurrentPackage()), SafetyGate.kindsOf(text, s.getCurrentPackage())) {
                         s.clickByText(text)
                     }
                 }
@@ -128,7 +129,8 @@ object AgentChannel {
                     val y = call.argument<Double>("y")?.toFloat() ?: 0f
                     val label = s.labelAt(x, y)
                     val what = if (label.isBlank()) "tap the screen at (${x.toInt()}, ${y.toInt()})" else "tap \"${label.take(60)}\""
-                    gated(s, what, SafetyGate.riskyReason(label, s.getCurrentPackage()), SafetyGate.kindsOf(label, s.getCurrentPackage())) {
+                    if (HesVault.blocksTap(label)) result.error("YOUR_TURN", "The card is filled in, so I must not press that. Tell the person to check the amount and press it.", null)
+                    else gated(s, what, SafetyGate.riskyReason(label, s.getCurrentPackage()), SafetyGate.kindsOf(label, s.getCurrentPackage())) {
                         s.clickAtCoordinates(x, y)
                     }
                 }
@@ -146,7 +148,8 @@ object AgentChannel {
                 "pressEnter" -> needService { s ->
                     val enter = s.enterRisk()
                     val enterKinds = SafetyGate.kindsOf(null, s.getCurrentPackage()) + (if (enter != null) setOf("send", "comment", "post", "tools") else emptySet())
-                    gated(s, "press Enter", enter ?: SafetyGate.riskyReason(null, s.getCurrentPackage()), enterKinds) {
+                    if (HesVault.blocksTap("")) result.error("YOUR_TURN", "The card is filled in, so I must not press that. Tell the person to check the amount and press it.", null)
+                    else gated(s, "press Enter", enter ?: SafetyGate.riskyReason(null, s.getCurrentPackage()), enterKinds) {
                         s.pressEnter()
                     }
                 }

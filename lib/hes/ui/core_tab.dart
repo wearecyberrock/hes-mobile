@@ -321,7 +321,7 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
             data: Hes.theme(),
             child: SafeArea(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                ListTile(leading: const Icon(Icons.photo_camera, color: Hes.sys), title: const Text('Take photo with camera'), onTap: () => Get.back(result: 'camera')),
+                ListTile(leading: const Icon(Icons.photo_camera, color: Hes.sys), title: const Text('Point the camera at something'), onTap: () => Get.back(result: 'camera')),
                 ListTile(leading: const Icon(Icons.photo_library, color: Hes.sysSoft), title: const Text('Choose from gallery'), onTap: () => Get.back(result: 'gallery')),
               ]),
             ),
@@ -619,6 +619,21 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
         );
       });
 
+  /// What makes sense to ask now, one tap each. Out of the way while typing.
+  Widget _offers(bool kbUp) => Obx(() {
+        if (kbUp || hes.chat.isEmpty || hes.busy.value) return const SizedBox.shrink();
+        return SizedBox(
+          height: 40,
+          child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+            for (final s in hes.suggestions(DateTime.now()))
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ActionChip(label: Text(s.label, style: AssimilisBrand.body(12)), onPressed: () => _send(s.say)),
+              ),
+          ]),
+        );
+      });
+
   Widget _miniStrip() => Container(
         height: 44,
         margin: const EdgeInsets.fromLTRB(12, 4, 12, 2),
@@ -699,6 +714,7 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
         ]),
       ),
       _suggestions(),
+      _offers(kbUp),
       Obx(() => hes.watching.value.isEmpty
           ? const SizedBox.shrink()
           : Padding(
@@ -936,10 +952,10 @@ class _ChatListState extends State<_ChatList> {
               TextButton.icon(
                 onPressed: () {
                   Get.back();
-                  SelfPages.open('work');
+                  SelfPages.open('library');
                 },
                 icon: const Icon(Icons.grid_view, size: 16),
-                label: const Text('WORK'),
+                label: const Text('LIBRARY'),
               ),
               TextButton.icon(
                 onPressed: () async {

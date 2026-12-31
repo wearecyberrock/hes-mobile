@@ -24,7 +24,11 @@ class ScreenAutomationService {
     }
   }
 
+  /// Set when a card from the vault is filled in: the next button is the player's, whatever mode HES is in.
+  static String? yourTurn;
+
   static void _noteRefusal(Object e) {
+    if (e is PlatformException && e.code == 'YOUR_TURN') yourTurn = 'It is filled in. Check the amount and press the last button yourself.';
     if (e is PlatformException &&
         (e.code == 'USER_DENIED' || e.code == 'PASSWORD_FIELD')) {
       onUserRefused?.call(e.message ?? e.code);

@@ -792,6 +792,24 @@ class AddonScreen extends StatefulWidget {
       'onRoom:function(f){if(typeof f==="function")__hesPeerCb.room.push(f)}'
       '};'
       'function __hesPeerEvent(ev){try{if(!ev||!ev.event)return;var list=__hesPeerCb[ev.event]||[];for(var i=0;i<list.length;i++)list[i](ev);}catch(_){}}'
+      // Popups (the "alerts" permission): shown at set times on top of any app, even when this screen is closed.
+      'function hesAlert(s,cb){__hesAsk({cap:"alert",spec:s||{}},cb)}'
+      'function hesAlertCancel(id,cb){__hesAsk({cap:"alert_cancel",alert:String(id||"")},cb)}'
+      'function hesAlertBump(id,why,cb){__hesAsk({cap:"alert_bump",alert:String(id||""),why:String(why||"")},cb)}'
+      'function hesAlerts(cb){__hesAsk({cap:"alerts"},cb)}'
+      // HES's own powers. Each has its permission; what reaches other people shows the owner a card every time.
+      'function __hesNo(){}'
+      'function hesCalendar(days,cb){if(typeof days==="function"){cb=days;days=1}__hesAsk({cap:"calendar",days:days||1},cb)}'
+      'function hesDo(a,cb){__hesAsk({cap:"do",action:a||{}},cb||__hesNo)}'
+      'function hesLater(w,a,cb){__hesAsk({cap:"later",wait:w||{},action:a||{}},cb||__hesNo)}'
+      'function hesRead(w,cb){__hesAsk({cap:"read",what:String(w||"")},cb)}'
+      'function hesDriveSave(t,cb){__hesAsk({cap:"drive_save",text:String(t==null?"":t)},cb||__hesNo)}'
+      'function hesDriveRead(cb){__hesAsk({cap:"drive_read"},cb)}'
+      'function hesHome(t,o,cb){__hesAsk({cap:"home",text:String(t==null?"":t),accent:String((o&&o.accent)||"")},cb||__hesNo)}'
+      'function hesBackground(min,cb){__hesAsk({cap:"background",every:min||0},cb||__hesNo)}'
+      'function hesOnTick(f){window.__hesTick=f}'
+      'function hesTell(name,d,cb){__hesAsk({tell:String(name||""),value:d===undefined?null:d},cb||__hesNo)}'
+      'function hesOnMessage(f){window.__hesInbox=f;(window.HES.inbox||[]).forEach(function(m){try{f(m)}catch(_){}});if((window.HES.inbox||[]).length)__hesPost({inboxRead:1})}'
       // The live bridge: what the agent sees and how it acts. Taps are reported for every add-on, old ones too.
       'function hesState(s){__hesPost({live:1,state:s||{}})}'
       'function hesEvent(t,d){__hesPost({live:1,event:String(t||"event"),data:d===undefined?null:d})}'
@@ -848,6 +866,7 @@ class AddonScreen extends StatefulWidget {
 class _AddonScreenState extends State<AddonScreen> {
   WebViewController? _web;
   StreamSubscription<Map<String, dynamic>>? _peerSub;
+  StreamSubscription<String>? _mailSub;
   bool _usedPeer = false;
   double _height = 320;
   String _error = '';
@@ -877,6 +896,9 @@ class _AddonScreenState extends State<AddonScreen> {
       _peerSub = HesNative.peerEvents.listen((ev) {
         _usedPeer = true;
         _web?.runJavaScript('if(typeof __hesPeerEvent==="function")__hesPeerEvent(${AddonScreen.safeJson(ev)})');
+      });
+      _mailSub = hes.addonMail.stream.where((x) => x == _id).listen((_) async {
+        await _web?.runJavaScript('window.HES.inbox=${AddonScreen.safeJson(widget.addon['inbox'] ?? const [])};if(window.__hesInbox)hesOnMessage(window.__hesInbox)');
       });
       AddonLive.instance.opened(_id, _name, _act);
       _load();
@@ -921,6 +943,7 @@ class _AddonScreenState extends State<AddonScreen> {
   @override
   void dispose() {
     _peerSub?.cancel();
+    _mailSub?.cancel();
     if (_usedPeer) unawaited(HesNative.peerLeave());
     AddonLive.instance.closed(_id);
     for (final c in _acts.values) {
@@ -977,6 +1000,10 @@ class _AddonScreenState extends State<AddonScreen> {
       } else if (j['cap'] != null && id != null) {
         if (j['cap'] == 'tile' && !_osm) setState(() => _osm = true);
         hes.addonCapability(widget.addon, j).then((r) => _reply(id, r));
+      } else if (j['tell'] != null && id != null) {
+        _reply(id, hes.addonTell(widget.addon, '${j['tell']}', j['value']));
+      } else if (j['inboxRead'] != null) {
+        hes.addonInboxRead(widget.addon);
       } else if (j['perms'] != null && id != null) {
         _reply(id, AddonPerms.view(widget.addon));
       } else if (j['ask'] != null && id != null) {

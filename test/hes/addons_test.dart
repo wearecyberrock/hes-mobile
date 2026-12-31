@@ -260,9 +260,9 @@ void main() {
     Addons(e()).screenQuest(a, 'Gym');
     Addons(e()).screenQuest(a, 'Stretch');
     expect(() => Addons(e()).screenQuest(a, 'One more'), throwsArgumentError);
-    expect(Addons(e()).bridgeData(a)['limits'], {'quest': 0, 'notify': 5, 'ask': 60});
+    expect(Addons(e()).bridgeData(a)['limits'], {'quest': 0, 'notify': 5, 'ask': 60, 'tell': 60});
     clock.t = clock.t.add(const Duration(days: 1));
-    expect(Addons(e()).bridgeData(a)['limits'], {'quest': 3, 'notify': 5, 'ask': 60}); // a new day
+    expect(Addons(e()).bridgeData(a)['limits'], {'quest': 3, 'notify': 5, 'ask': 60, 'tell': 60}); // a new day
     final page = AddonScreen.page(Addons(e()).bridgeData(a, phone: [day('2026-12-05', sleep: 400)]), '');
     for (final fn in ['hesSave', 'hesQuest', 'hesNotify', 'hesAsk', 'hesLog']) {
       expect(page, contains('function $fn('));

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same for Android 9 to 11. -->
+<full-backup-content>
+    <exclude domain="root" path="app_flutter/hes_private.json" />
+    <exclude domain="file" path="hes_places.jsonl" />
+    <exclude domain="file" path="hes_map.json" />
+    <exclude domain="sharedpref" path="hes_places.xml" />
+    <exclude domain="sharedpref" path="hes_vault_names.xml" />
+</full-backup-content>

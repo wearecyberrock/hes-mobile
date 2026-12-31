@@ -28,6 +28,26 @@ import '../signals/phone_signals.dart';
 ///     photos/           meal photos, only if you allow it
 ///     MANIFEST.json     sent last: every file's size and sha256. No manifest = the folder is still arriving.
 class HesSnapshot {
+  /// Never leaves this phone in a sync (AGENTS.md, Privacy Vault): body, biometrics, test results and where they go.
+  static const phoneOnly = {'soulBody', 'biometric_raids', 'healthSeen', 'healthAt', 'statTests', 'statLog', 'editUndo', //
+    'places', 'placeVisits', 'placeTrips', 'placeTail', 'placeLastSteps', 'placeAsked', 'rooms', //
+    'money', 'moneyBudgets', 'moneyRates', 'moneyLearn', 'moneyCur', 'moneyAsked', //
+    'people', 'letters', 'lifeAsk', 'agentNotes', 'leave', 'homeApps', 'homeTiles', 'terminalJobs', 'eventFired', 'wakeFired', 'tv', 'buds', 'budsAt', 'myCard', 'laptopNow', 'clients', 'ideas', 'notes', 'deskAsk', 'calls', 'weather', 'weatherTry'};
+
+  /// The only parts of a day record that are synced. Heart, workouts and watch sleep are not here on purpose.
+  static const dayKeys = {'done', 'all', 'first', 'xp', 'missed', 'opened', 'screen', 'night', 'pickups', 'steps', 'pull', 'tomorrow'};
+
+  static Map<String, dynamic> shareableExt(Map<String, dynamic> ext) => {
+        for (final x in ext.entries)
+          if (x.key == 'days' && x.value is Map)
+            'days': {
+              for (final d in (x.value as Map).entries)
+                if (d.value is Map) '${d.key}': {for (final v in (d.value as Map).entries) if (dayKeys.contains(v.key)) '${v.key}': v.value},
+            }
+          else if (!phoneOnly.contains(x.key))
+            x.key: x.value,
+      };
+
   final String folder; // HES/2026-12-05_210012
   final Map<String, Uint8List> files;
   const HesSnapshot(this.folder, this.files);
@@ -126,7 +146,8 @@ class HesSnapshot {
 
     // Full state minus anything that must stay on the phone.
     final shareable = s.toJson()
-      ..['meals'] = s.meals.map((m) => (m.toJson()..remove('photoPath'))).toList();
+      ..['meals'] = s.meals.map((m) => (m.toJson()..remove('photoPath'))).toList()
+      ..['ext'] = shareableExt(s.ext);
     put('state.json', enc.convert(shareable));
 
     final md = StringBuffer()

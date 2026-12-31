@@ -412,6 +412,15 @@ class HesAlarm {
 
   String get timeLabel => '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
 
+  static final _wake = RegExp(r"\b(?:wake|awake|rise|get ?up|morning alarm|out of bed|fajr)\b", caseSensitive: false);
+
+  /// Whether an alarm called [label] is for waking up. Only those run the wake quest and the morning brief:
+  /// "Take medicine" at 5 PM is a reminder, however it was made.
+  static bool isWake(String label) {
+    final t = label.trim();
+    return t.isEmpty || t.toLowerCase() == 'alarm' || _wake.hasMatch(t);
+  }
+
   /// Next time this alarm rings after [now].
   DateTime? nextFire(DateTime now) {
     if (!enabled) return null;

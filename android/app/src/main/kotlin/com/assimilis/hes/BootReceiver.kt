@@ -12,6 +12,9 @@ class BootReceiver : BroadcastReceiver() {
             intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
             HesAlarms.restore(context)
+            HesAlerts.restore(context)
+            HesJobs.restore(context)
+            HesPlaces.start(context)
             HesPopupWatch.schedule(context)
         }
     }

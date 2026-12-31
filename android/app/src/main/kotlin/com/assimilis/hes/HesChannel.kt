@@ -26,6 +26,9 @@ object HesChannel {
     var launchedAsHome = false
     @Volatile var pendingShared: Map<String, Any?>? = null
 
+    /** Headphones went on or off: HES may start talking in them (devices/buds.dart). */
+    fun ears(on: Boolean) = android.os.Handler(android.os.Looper.getMainLooper()).post { runCatching { channel?.invokeMethod("ears", mapOf("on" to on)) } }
+
     fun register(engine: FlutterEngine, activity: Activity) {
         val ctx = activity.applicationContext
         val ch = MethodChannel(engine.dartExecutor.binaryMessenger, NAME)
@@ -76,10 +79,33 @@ object HesChannel {
                     "scheduleAlarm" -> {
                         HesAlarms.schedule(
                             ctx, call.argument<String>("id")!!, (call.argument<Number>("at")!!).toLong(),
-                            call.argument<String>("label") ?: "Wake up", call.argument<String>("days") ?: "",
+                            call.argument<String>("label") ?: "Wake up", call.argument<String>("days") ?: "", call.argument<Boolean>("wake") ?: true,
                         )
                         result.success(true)
                     }
+                    // ── Scheduled jobs (HesJobs.kt) ──
+                    "syncJobs" -> { HesJobs.sync(ctx, call.argument<String>("jobs") ?: "[]"); result.success(true) }
+                    "drainJobs" -> result.success(HesJobs.drain(ctx))
+                    "fireJob" -> { HesJobs.fire(ctx, call.argument<String>("id") ?: ""); result.success(true) }
+                    "phoneLocked" -> result.success(HesJobs.locked(ctx))
+                    // ── HES popups: reminders and alerts that get harder to ignore (HesAlerts.kt) ──
+                    "alertSet" -> {
+                        val r = runCatching { HesAlerts.set(ctx, call.argument<String>("spec") ?: "{}") }
+                        r.fold({ result.success(it) }, { e -> result.error("HES_ALERT", e.message ?: e.toString(), null) })
+                    }
+                    "alertCancel" -> { HesAlerts.cancel(ctx, call.argument<String>("id") ?: ""); result.success(true) }
+                    "alertList" -> result.success(HesAlerts.list(ctx))
+                    "alertBump" -> result.success(HesAlerts.bump(ctx, call.argument<String>("id") ?: "", call.argument<String>("why") ?: ""))
+                    "alertShowNow" -> { HesAlerts.show(ctx, call.argument<String>("id") ?: "", call.argument<String>("why") ?: ""); result.success(true) }
+                    "alertReset" -> { HesAlerts.resetLevel(ctx, call.argument<String>("id") ?: ""); result.success(true) }
+                    "alertRespond" -> {
+                        HesAlerts.press(ctx, call.argument<String>("id") ?: "", call.argument<String>("button") ?: "",
+                            call.argument<String>("as") ?: "done", call.argument<Int>("min") ?: 10)
+                        result.success(true)
+                    }
+                    "alertDrain" -> result.success(HesAlerts.drain(ctx))
+                    "alertShowing" -> result.success(HesAlerts.showing(ctx))
+                    "alertOverlayOn" -> result.success(AgentAccessibilityService.isRunning())
                     // ── Assimilis popups while HES is closed (HesPopupWatch.kt) ──
                     "popupWatch" -> { HesPopupWatch.configure(ctx, call.argument<String>("pairing")); result.success(true) }
                     "clearPopupNotes" -> { HesPopupWatch.clearNotes(ctx); result.success(true) }
@@ -88,6 +114,44 @@ object HesChannel {
                     "takeLaunchAlarm" -> result.success(HesAlarms.takeRinging(ctx))
                     // ── Calendar ──
                     "calendarEvents" -> result.success(events(ctx, call.argument<Int>("days") ?: 7))
+                    "healthAsk" -> result.success(HesHealth.ask(activity))
+                    "healthRead" -> background(activity, result) { HesHealth.read(ctx, call.argument<Int>("days") ?: 14) }
+                    "vaultState" -> result.success(HesVault.state(ctx))
+                    "vaultPut" -> HesVault.put(ctx, org.json.JSONObject(call.argument<String>("item") ?: "{}")) { result.success(it ?: "ok") }
+                    "vaultShow" -> HesVault.show(ctx, call.argument<String>("id") ?: "") { v, no -> result.success(mapOf("fields" to v, "why" to no)) }
+                    "vaultRemove" -> HesVault.remove(ctx, call.argument<String>("id") ?: "") { result.success(it ?: "ok") }
+                    "vaultReset" -> { HesVault.reset(ctx); result.success(true) }
+                    "vaultFill" -> HesVault.fill(ctx, call.argument<String>("id") ?: "", call.argument<String>("field") ?: "", call.argument<Int>("x") ?: 0, call.argument<Int>("y") ?: 0) { result.success(it ?: "ok") }
+                    "secureScreen" -> {
+                        val f = android.view.WindowManager.LayoutParams.FLAG_SECURE
+                        if (call.argument<Boolean>("on") == true) activity.window.addFlags(f) else activity.window.clearFlags(f)
+                        result.success(true)
+                    }
+                    "fireTrigger" -> {
+                        HesTriggers.fire(ctx, call.argument<String>("kind") ?: "", "", (call.argument<Map<String, Any?>>("info") ?: emptyMap()).mapValues { "${it.value ?: ""}" })
+                        result.success(true)
+                    }
+                    "placesConfig" -> { HesPlaces.configure(ctx, call.argument<Boolean>("on") == true, call.argument<String>("places") ?: "[]"); result.success(true) }
+                    "placesDrain" -> result.success(HesPlaces.drain(ctx))
+                    "placesWipe" -> { HesPlaces.wipe(ctx); result.success(true) }
+                    "wifiPrint" -> HesPlaces.wifi(ctx) { result.success(it) }
+                    "walkStart" -> result.success(HesWalk.start(ctx))
+                    "walkCount" -> result.success(HesWalk.count())
+                    "walkStop" -> result.success(HesWalk.stop(ctx))
+                    "liveTask" -> {
+                        HesLive.show(ctx, call.argument<String>("title"), call.argument<String>("text") ?: "")
+                        result.success(true)
+                    }
+                    "calendarRange" -> {
+                        val a = (call.argument<Number>("from")!!).toLong(); val b = (call.argument<Number>("to")!!).toLong()
+                        background(activity, result) { eventsBetween(ctx, a, b, 1500) }
+                    }
+                    "changeEvent" -> result.success(
+                        changeEvent(
+                            ctx, (call.argument<Number>("id")!!).toLong(), call.argument<Number>("start")?.toLong(), call.argument<Number>("end")?.toLong(),
+                            call.argument<String>("title"), call.argument<Boolean>("delete") == true,
+                        ),
+                    )
                     "addCalendarEvent" -> result.success(
                         addEvent(
                             ctx, call.argument<String>("title") ?: "HES", (call.argument<Number>("start")!!).toLong(),
@@ -332,6 +396,19 @@ object HesChannel {
                         )
                         result.success(true)
                     }
+                    // ── Sharing with another HES close by (HesShare.kt) ──
+                    "shareReceive" -> result.success(HesShare.receive(ctx, call.argument<String>("name") ?: "HES"))
+                    "shareVisible" -> result.success(HesShare.visible(activity))
+                    "shareScan" -> { HesShare.scan(ctx); result.success(true) }
+                    "shareSend" -> { HesShare.send(ctx, call.argument<String>("at") ?: "", call.argument<String>("manifest") ?: "{}", call.argument<List<String>>("paths") ?: emptyList()); result.success(true) }
+                    "shareReply" -> { HesShare.reply(call.argument<Boolean>("yes") == true); result.success(true) }
+                    "shareStop" -> { HesShare.stop(); result.success(true) }
+                    "callGuardReady" -> result.success(HesCallGuard.ready(activity, call.argument<Boolean>("ask") == true))
+                    "callRules" -> { HesCallGuard.save(ctx, call.argument<String>("rules") ?: "{}"); result.success(true) }
+                    "callLogBlocked" -> result.success(HesCallGuard.log(ctx))
+                    "earsOn" -> result.success(HesTriggers.earsOn(ctx))
+                    "castSettings" -> result.success(runCatching { activity.startActivity(Intent("android.settings.CAST_SETTINGS")) }.isSuccess)
+                    "apkPath" -> result.success(ctx.applicationInfo.sourceDir)
                     // ── Offline Wi-Fi LAN & Bluetooth P2P Multiplayer Bridge (HesPeerBridge.kt) ──
                     "peerHost" -> {
                         val game = call.argument<String>("game") ?: "HES Game"
@@ -435,6 +512,8 @@ object HesChannel {
         if (Build.VERSION.SDK_INT >= 31) c.getSystemService(android.telephony.SmsManager::class.java) else android.telephony.SmsManager.getDefault()
 
     /** Sends an SMS directly (SEND_SMS). Null when sent, else why not. */
+    fun sendSmsNow(c: Context, to: String, text: String): String? = sendSms(c, to, text)
+
     private fun sendSms(c: Context, to: String, text: String): String? {
         if (to.isBlank() || text.isBlank()) return "No number or no text."
         if (c.checkSelfPermission(android.Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) return "SMS permission is off"
@@ -547,23 +626,44 @@ object HesChannel {
         c.checkSelfPermission(if (write) android.Manifest.permission.WRITE_CALENDAR else android.Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     private fun events(c: Context, days: Int): List<Map<String, Any?>> {
-        if (!hasCalendar(c, false)) return emptyList()
         val now = System.currentTimeMillis()
+        return eventsBetween(c, now, now + days * 86_400_000L, 60)
+    }
+
+    /** Every calendar event between two times (the calendar page asks for a month or a year). */
+    private fun eventsBetween(c: Context, from: Long, to: Long, max: Int): List<Map<String, Any?>> {
+        if (!hasCalendar(c, false)) return emptyList()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
-            android.content.ContentUris.appendId(it, now)
-            android.content.ContentUris.appendId(it, now + days * 86_400_000L)
+            android.content.ContentUris.appendId(it, from)
+            android.content.ContentUris.appendId(it, to)
         }.build()
         val out = ArrayList<Map<String, Any?>>()
         c.contentResolver.query(
             uri,
-            arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY),
+            arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.RRULE, CalendarContract.Instances.EVENT_LOCATION),
             null, null, "${CalendarContract.Instances.BEGIN} ASC",
         )?.use { cur ->
-            while (cur.moveToNext() && out.size < 60) {
-                out.add(mapOf("title" to cur.getString(0), "start" to cur.getLong(1), "end" to cur.getLong(2), "allDay" to (cur.getInt(3) == 1)))
+            while (cur.moveToNext() && out.size < max) {
+                out.add(mapOf(
+                    "title" to cur.getString(0), "start" to cur.getLong(1), "end" to cur.getLong(2), "allDay" to (cur.getInt(3) == 1),
+                    "id" to cur.getLong(4), "repeats" to !cur.getString(5).isNullOrEmpty(), "where" to (cur.getString(6) ?: ""),
+                ))
             }
         }
         return out
+    }
+
+    /** Moves one event (a single one: a repeating one would move them all) or deletes it. Null when done, else why not. */
+    private fun changeEvent(c: Context, id: Long, start: Long?, end: Long?, title: String?, delete: Boolean): String? {
+        if (!hasCalendar(c, true)) return "Allow Calendar access for HES first."
+        val uri = android.content.ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
+        if (delete) return if (c.contentResolver.delete(uri, null, null) > 0) null else "The calendar did not let HES delete it."
+        val v = ContentValues().apply {
+            if (start != null) put(CalendarContract.Events.DTSTART, start)
+            if (end != null) put(CalendarContract.Events.DTEND, end)
+            if (title != null) put(CalendarContract.Events.TITLE, title)
+        }
+        return if (c.contentResolver.update(uri, v, null, null) > 0) null else "The calendar did not let HES change it."
     }
 
     /** Returns null on success, else the reason. */

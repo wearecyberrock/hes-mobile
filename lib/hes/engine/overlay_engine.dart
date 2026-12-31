@@ -100,9 +100,61 @@ class HesOverlayRule {
     this.history = const [],
   }) : escalation = escalation ?? EscalationCurve();
 
-  static const allowedPerms = ['overlay', 'phone_settings', 'send_message', 'run_script', 'sensors', 'notifications', 'app_lock'];
+  static const allowedPerms = [
+    'overlay', 'phone_settings', 'send_message', 'run_script', 'sensors', 'notifications', 'app_lock', //
+    'calendar', 'phone_tasks', 'connected_apps', 'data', 'web', 'places',
+  ];
 
-  bool get needsApproval => perms.any((p) => !grants.contains(p));
+  /// What each permission lets a popup do, in plain words.
+  static const permText = {
+    'overlay': 'show on top of other apps',
+    'phone_settings': 'change phone settings (sound, brightness, wifi)',
+    'send_message': 'send messages',
+    'run_script': 'run your scripts',
+    'sensors': 'read steps and sensors',
+    'notifications': 'read notifications',
+    'app_lock': 'lock and shield apps',
+    'calendar': 'add calendar events, reminders and scheduled jobs',
+    'phone_tasks': 'work the phone screen for you',
+    'connected_apps': 'use your connected apps (Gmail, Drive...)',
+    'data': 'write in HES (quests, trackers, people, notes)',
+    'web': 'search the web',
+    'places': 'know when you arrive at or leave your places',
+  };
+
+  /// Which permission an action needs. '' = harmless (it only talks to the player). Null = popups can never do it.
+  static String? permFor(String type) => switch (type) {
+        'speak' || 'hes_open' || 'show_overlay' || 'open_app' || 'brief' || 'watch_haptic' || 'youtube' => '',
+        'set_phone_setting' => 'phone_settings',
+        'send_message' || 'voice_note' || 'send_media' => 'send_message',
+        'run_script' => 'run_script',
+        'guard' || 'app_lock' || 'lock_phone' || 'close_app' || 'block_site' => 'app_lock',
+        'calendar' || 'alert' || 'alert_cancel' || 'alarm' || 'schedule' => 'calendar',
+        'phone_task' || 'social' || 'post' => 'phone_tasks',
+        'tool' || 'mcp_tool' || 'cloud' || 'laptop' => 'connected_apps',
+        'log' || 'track' || 'meal' || 'quest' || 'complete_quest' || 'daily' || 'person' || 'decision' || 'money' || 'mission' || 'past_me' => 'data',
+        'web_search' || 'research' => 'web',
+        _ => null,
+      };
+
+  /// Everything this popup has to be allowed, also when its author forgot to say so.
+  List<String> get neededPerms => {
+        ...perms,
+        for (final a in actions)
+          if ((permFor('${a['type'] ?? ''}') ?? '').isNotEmpty) permFor('${a['type']}')!,
+        if (triggerKind == 'place') 'places',
+        if (triggerKind == 'notification') 'notifications',
+      }.toList();
+
+  bool get needsApproval => neededPerms.any((p) => !grants.contains(p));
+
+  /// Why this popup may not run [type] now, or null when it may.
+  String? refuses(String type) {
+    final p = permFor(type);
+    if (p == null) return 'Popups can never do "$type".';
+    if (p.isEmpty || grants.contains(p)) return null;
+    return '"$name" is not allowed to ${permText[p]} yet. Open System → Popups & Code Forge and tap ALLOW.';
+  }
 
   int get effectiveDurationSeconds =>
       durationSeconds > 0 ? durationSeconds : ((triggerConfig['durationSeconds'] as num?)?.toInt() ?? 0);
@@ -249,7 +301,7 @@ class OverlayEngine {
         rule.history = prev.history;
       }
       if (preserveGrants) {
-        rule.grants = prev.grants.where((g) => rule.perms.contains(g)).toList();
+        rule.grants = prev.grants.where((g) => rule.neededPerms.contains(g)).toList();
       }
       list[idx] = rule;
     } else {
@@ -288,6 +340,7 @@ class OverlayEngine {
     final list = all;
     final idx = list.indexWhere((o) => o.id == id);
     if (idx < 0) return;
+    list[idx].perms = list[idx].neededPerms;
     list[idx].grants = [...list[idx].perms];
     _save(list);
   }

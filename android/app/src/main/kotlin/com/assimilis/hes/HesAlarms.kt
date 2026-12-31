@@ -26,13 +26,14 @@ object HesAlarms {
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun pending(c: Context, id: String, at: Long, label: String, days: String = ""): PendingIntent {
+    private fun pending(c: Context, id: String, at: Long, label: String, days: String = "", wake: Boolean = true): PendingIntent {
         val i = Intent(c, HesAlarmReceiver::class.java).apply {
             action = "com.assimilis.hes.ALARM.$id"
             putExtra(EXTRA_ID, id)
             putExtra(EXTRA_AT, at)
             putExtra("label", label)
             putExtra("days", days)
+            putExtra("wake", wake)
         }
         return PendingIntent.getBroadcast(c, id.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
@@ -43,19 +44,19 @@ object HesAlarms {
     }
 
     /** [days] = ISO weekdays "1,2,3" (Mon=1) for repeating alarms, empty for once. */
-    fun schedule(c: Context, id: String, at: Long, label: String, days: String = "") {
+    fun schedule(c: Context, id: String, at: Long, label: String, days: String = "", wake: Boolean = true) {
         val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val show = PendingIntent.getActivity(
             c, 9001, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val p = pending(c, id, at, label, days)
+        val p = pending(c, id, at, label, days, wake)
         if (canExact(c)) {
             am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), p)
         } else {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p) // inexact fallback until the permission is granted
         }
         val all = JSONObject(prefs(c).getString("all", "{}") ?: "{}")
-        all.put(id, JSONObject().put("at", at).put("label", label).put("days", days))
+        all.put(id, JSONObject().put("at", at).put("label", label).put("days", days).put("wake", wake))
         prefs(c).edit().putString("all", all.toString()).apply()
     }
 
@@ -75,7 +76,7 @@ object HesAlarms {
             val at = o.optLong("at")
             val days = o.optString("days", "")
             val next = if (at > now) at else nextRepeat(at, days, now)
-            if (next != null) schedule(c, id, next, o.optString("label", "Wake up"), days) else cancel(c, id) // a one-shot missed while off
+            if (next != null) schedule(c, id, next, o.optString("label", "Wake up"), days, o.optBoolean("wake", true)) else cancel(c, id) // a one-shot missed while off
         }
     }
 
@@ -104,7 +105,7 @@ object HesAlarms {
         val nm = c.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) != null) return
         val ch = NotificationChannel(CHANNEL, "HES alarms", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "Wake quests and alarms set by HES"
+            description = "Wake alarms and other alarms set in HES"
             setSound(
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
@@ -139,8 +140,9 @@ class HesAlarmReceiver : BroadcastReceiver() {
         val at = intent.getLongExtra(HesAlarms.EXTRA_AT, System.currentTimeMillis())
         val label = intent.getStringExtra("label") ?: "Wake up"
         val days = intent.getStringExtra("days") ?: ""
+        val wake = intent.getBooleanExtra("wake", true)
         // Re-arm repeating alarms right away, even if HES is never opened.
-        HesAlarms.nextRepeat(at, days, System.currentTimeMillis() + 60_000)?.let { HesAlarms.schedule(c, id, it, label, days) }
+        HesAlarms.nextRepeat(at, days, System.currentTimeMillis() + 60_000)?.let { HesAlarms.schedule(c, id, it, label, days, wake) }
             ?: HesAlarms.cancel(c, id)
         HesAlarms.ensureChannel(c)
         HesAlarms.setRinging(c, id, at)
@@ -153,7 +155,7 @@ class HesAlarmReceiver : BroadcastReceiver() {
         val n = NotificationCompat.Builder(c, HesAlarms.CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("[ SYSTEM ] $label")
-            .setContentText("Wake quest active. Rise within 5 minutes for the reward.")
+            .setContentText(if (wake) "Wake quest active. Rise within 5 minutes for the reward." else "Open HES to mark it done or snooze it.")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setFullScreenIntent(full, true)

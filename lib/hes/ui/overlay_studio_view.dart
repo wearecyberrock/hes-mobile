@@ -56,7 +56,7 @@ class _OverlayStudioViewState extends State<OverlayStudioView> with SingleTicker
       final ok = await Get.dialog<bool>(AlertDialog(
         backgroundColor: AssimilisBrand.panel,
         title: Text('APPROVE PERMISSIONS', style: AssimilisBrand.label(12, color: Hes.gold)),
-        content: Text('"${rule.name}" requests: ${rule.perms.join(', ')}. Allow?', style: AssimilisBrand.body(13)),
+        content: Text('"${rule.name}" asks to ${rule.neededPerms.where((p) => !rule.grants.contains(p)).map((p) => HesOverlayRule.permText[p] ?? p).join(', ')}. Allow?', style: AssimilisBrand.body(13)),
         actions: [
           TextButton(onPressed: () => Get.back(result: false), child: const Text('DENY')),
           FilledButton(onPressed: () => Get.back(result: true), child: const Text('ALLOW')),

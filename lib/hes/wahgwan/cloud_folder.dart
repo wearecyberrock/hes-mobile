@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../sync/drive_memory.dart';
 import 'laptop_link.dart';
 
 /// The one Google Drive folder this phone shares with HES on the laptop. The laptop holds it; the phone reaches it over
@@ -16,6 +17,14 @@ class CloudFolder {
 
   static Future<String> save(String title, String text) async {
     if (title.trim().isEmpty || text.trim().isEmpty) return 'Say what to save and give it a title.';
+    if (!await LaptopLink.instance.paired && await DriveMemory.instance.direct) {
+      try {
+        await DriveMemory.instance.put(title.trim(), text.trim());
+        return 'Saved "${title.trim()}" in your Drive memory folder.';
+      } catch (err) {
+        return 'Not saved: ${DriveMemory.why(err)}';
+      }
+    }
     if (!await LaptopLink.instance.paired) return 'The shared folder needs the laptop linked first (Wahgwan tab).';
     final note = {'do': 'save', 'title': title.trim(), 'text': text.trim()};
     try {
@@ -44,6 +53,9 @@ class CloudFolder {
   /// Saves a note now or not at all (it never waits on the phone, where it could go out later over a newer one).
   static Future<bool> put(String title, String text) async => (await _ask({'do': 'save', 'title': title, 'text': text}))['error'] == null;
 
+  static Future<List<Map<String, dynamic>>> files() async => LaptopLink.maps((await _ask({'do': 'list'}))['files']);
+  static Future<String> text(String name) async => '${(await _ask({'do': 'read', 'name': name}))['text'] ?? ''}';
+
   static Future<String> addFile(String path, {String name = ''}) async {
     final f = File(path);
     if (path.isEmpty || !await f.exists()) return 'That file was not found on this phone.';
@@ -71,6 +83,11 @@ class CloudFolder {
       final files = LaptopLink.maps((await _ask({'do': 'list'}))['files']);
       return files.isEmpty ? '$head: empty.' : '$head:\n${files.take(40).map((f) => '- ${f['id']} (${f['modified_at']})').join('\n')}';
     } on LaptopError catch (e) {
+      try {
+        if (await DriveMemory.instance.direct) return await DriveMemory.instance.read(query: query, name: name);
+      } catch (err) {
+        return '$head: ${DriveMemory.why(err)}';
+      }
       return '$head: ${e.message}';
     }
   }

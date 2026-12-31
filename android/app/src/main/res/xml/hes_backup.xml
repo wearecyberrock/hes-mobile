@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android's own cloud backup may take (Android 12+). Body data, places and money are in hes_private.json: never. -->
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <exclude domain="root" path="app_flutter/hes_private.json" />
+        <exclude domain="file" path="hes_places.jsonl" />
+        <exclude domain="file" path="hes_map.json" />
+        <exclude domain="sharedpref" path="hes_places.xml" />
+        <exclude domain="sharedpref" path="hes_vault_names.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="hes_vault_names.xml" />
+    </device-transfer>
+</data-extraction-rules>
