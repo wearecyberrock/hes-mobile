@@ -52,6 +52,14 @@ Add a section here in the same commit as any change the player can notice, in pl
 - TV: I find your Chromecast, Roku, Samsung or LG, put my big screen on it (time, what is next, your quests) and I am its remote. A laptop on HDMI works too.
 - Earbuds: put them in and I say what is next, your reminders and who wrote, if you want. Hold their button to talk to me. I never read codes out loud.
 - One HES on phone and laptop: they share what was done today through the Drive memory. "Carry this on on the laptop" takes the talk with it, and the laptop can hand one back.
+- Class notes: press START and I write down the class or meeting, then give you notes, homework as quests, and quiz cards. No sound is kept.
+- Translate: two people, one phone. Each taps their side and talks, and I say it in the other language.
+- Weather for here or any town, in the morning brief, and "take an umbrella" when you are about to leave.
+- Unwanted calls: hidden numbers and numbers you do not know can be blocked or come in without a sound. Your contacts always ring.
+- Desk: clients with the price and next step (I tell you when one waits), and content ideas from what is moving this week and what worked for you before, with scripts.
+- Forms: keep your details in the vault as "me" and I fill a form field by field. You press the last button.
+- Three things worth asking now sit over the chat box. Point the camera at something and I offer what I can do with it.
+- You can now rename or remove scheduled jobs, watchers, missions, payments, notes, clients and ideas by asking.
 
 ## Talk, diagrams, Work and update memory
 - Talking back and forth keeps going when you are quiet, and one cut-off line no longer blocks the next.

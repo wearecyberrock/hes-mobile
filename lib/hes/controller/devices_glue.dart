@@ -10,7 +10,7 @@ extension HesDevicesGlue on HesController {
         'tv' => _tv(a),
         'earbuds' => _earbuds(a),
         'handoff' => _handoff(a),
-        _ => null,
+        _ => _runExtras(a),
       };
 
   // ── Sharing close by ──

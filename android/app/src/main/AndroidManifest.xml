@@ -144,6 +144,16 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Unwanted calls: works only after the player picked HES as the caller ID and spam app. -->
+        <service
+            android:name=".HesCallGuard"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+
         <receiver android:name=".HesAlarmReceiver" android:exported="false" />
         <receiver android:name=".HesAlertReceiver" android:exported="false" />
         <receiver android:name=".HesJobReceiver" android:exported="false" />

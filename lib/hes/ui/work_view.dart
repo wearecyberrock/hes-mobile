@@ -13,7 +13,9 @@ import '../engine/diagram.dart';
 import '../hes_controller.dart';
 import 'addon_view.dart';
 import 'cards.dart';
+import 'desk_view.dart';
 import 'diagram_view.dart';
+import 'listen_view.dart';
 import 'hes_ui.dart';
 import 'self_pages.dart';
 
@@ -180,6 +182,9 @@ class _LibraryBodyState extends State<LibraryBody> {
                     await hes.newChat();
                     hes.openCore();
                   }),
+                  (Icons.hearing_outlined, 'Class notes', () async => SelfView.open(const ListenView())),
+                  (Icons.translate, 'Translate', () async => SelfView.open(const TranslateView())),
+                  (Icons.work_outline, 'Clients and content', () async => SelfView.open(const DeskView())),
                   (Icons.account_tree_outlined, 'Diagram', () async => _ask('/diagram ')),
                   (Icons.extension_outlined, 'App', () async => _ask('/build ')),
                 ])

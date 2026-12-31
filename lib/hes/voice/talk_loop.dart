@@ -23,6 +23,9 @@ class PhoneEar implements Ear {
   void Function(String error)? _ended;
   Timer? _settle;
 
+  /// Another language than the phone's own, such as es_ES.
+  String? locale;
+
   @override
   Future<bool> ready() async => _ready = _ready ||
       await _speech.initialize(
@@ -45,6 +48,7 @@ class PhoneEar implements Ear {
       onResult: (r) => words(r.recognizedWords, r.finalResult),
       listenOptions: stt.SpeechListenOptions(
         partialResults: true,
+        localeId: locale,
         cancelOnError: true,
         listenMode: use == VoiceUse.ask ? stt.ListenMode.confirmation : stt.ListenMode.dictation,
         listenFor: const Duration(seconds: 55),

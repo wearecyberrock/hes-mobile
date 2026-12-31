@@ -403,6 +403,9 @@ object HesChannel {
                     "shareSend" -> { HesShare.send(ctx, call.argument<String>("at") ?: "", call.argument<String>("manifest") ?: "{}", call.argument<List<String>>("paths") ?: emptyList()); result.success(true) }
                     "shareReply" -> { HesShare.reply(call.argument<Boolean>("yes") == true); result.success(true) }
                     "shareStop" -> { HesShare.stop(); result.success(true) }
+                    "callGuardReady" -> result.success(HesCallGuard.ready(activity, call.argument<Boolean>("ask") == true))
+                    "callRules" -> { HesCallGuard.save(ctx, call.argument<String>("rules") ?: "{}"); result.success(true) }
+                    "callLogBlocked" -> result.success(HesCallGuard.log(ctx))
                     "earsOn" -> result.success(HesTriggers.earsOn(ctx))
                     "castSettings" -> result.success(runCatching { activity.startActivity(Intent("android.settings.CAST_SETTINGS")) }.isSuccess)
                     "apkPath" -> result.success(ctx.applicationInfo.sourceDir)

@@ -193,7 +193,7 @@ class _VaultViewState extends State<VaultView> {
   Map<String, String> shown = const {};
   String said = '';
 
-  static const icons = {'login': Icons.person_outline, 'card': Icons.credit_card, 'bank': Icons.account_balance_outlined, 'code': Icons.pin_outlined, 'id': Icons.badge_outlined, 'note': Icons.notes};
+  static const icons = {'login': Icons.person_outline, 'card': Icons.credit_card, 'bank': Icons.account_balance_outlined, 'code': Icons.pin_outlined, 'id': Icons.badge_outlined, 'me': Icons.assignment_ind_outlined, 'note': Icons.notes};
 
   @override
   void initState() {

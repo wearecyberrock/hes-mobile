@@ -187,7 +187,7 @@ extension HesPlacesGlue on HesController {
       if (by != null) state.ext['leave'] ??= {'title': x.title, 'to': to!.name, 'place': to.id, 'by': by.millisecondsSinceEpoch, 'at': x.start.millisecondsSinceEpoch};
       if (by == null || by.difference(now).inMinutes > 10 || state.ext['leftFor'] == key) continue;
       state.ext['leftFor'] = key;
-      await nudge('leave', 'Leave ${by.isAfter(now) ? 'at ${Plan.hm(by.hour * 60 + by.minute)}' : 'now'} for ${to!.name}', '${x.title} is at ${Plan.hm(x.start.hour * 60 + x.start.minute)}. ${p.way(here, to, hour: x.start.hour)}', urgent: true);
+      await nudge('leave', 'Leave ${by.isAfter(now) ? 'at ${Plan.hm(by.hour * 60 + by.minute)}' : 'now'} for ${to!.name}', '${x.title} is at ${Plan.hm(x.start.hour * 60 + x.start.minute)}. ${('${Weather.umbrella(state.ext['weather'] as Map?, by)} ').trimLeft()}${p.way(here, to, hour: x.start.hour)}', urgent: true);
       return;
     }
   }

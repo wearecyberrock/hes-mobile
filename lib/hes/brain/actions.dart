@@ -65,6 +65,12 @@ class BrainAction {
     'tv', // {do: show|say|hide|find|mirror|play|pause|volup|voldown|mute|home|back|up|down|left|right|ok|off, text?, times?}
     'earbuds', // {on, part?: brief|popups|messages}
     'handoff', // {task?, agent?}  carry this talk over to the laptop
+    'weather', // {place?, days?}
+    'class_notes', // {}  opens the page that writes down a class or meeting
+    'translate', // {to?}  opens the page for talking across two languages
+    'calls', // {do: on|off|block|unblock|log|status, number?, unknown?: ring|silent|block}
+    'client', // {do?: list|remove, name, what?, price?, stage?: lead|talking|won|done|lost, next?, by?, note?}  (engine/desk.dart)
+    'idea', // {do?: find|script|list|lessons|remove, title?, about?, on?, hook?, stage?, views?}  content ideas and how they did
     'terminal', // {do: run|stop|status|pack, task, in?: folder, cli?: claude|agy|codex|gemini, pack?}  a whole job for an agent CLI in HES's own Linux
     'cloud_memory', // {do: on|off|now|inbox, folder?}  HES's memory files in Google Drive (sync/drive_memory.dart)
     'stat_test', // {id, value}  a measured test result (engine/stat_lab.dart)

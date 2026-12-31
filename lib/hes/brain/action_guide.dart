@@ -1,3 +1,4 @@
+import '../engine/desk.dart';
 import '../engine/jobs.dart';
 import '../engine/missions.dart';
 import '../engine/money.dart';
@@ -33,6 +34,11 @@ FOLLOWING THROUGH: use the counted numbers under FOLLOW-THROUGH, never guess how
 {"type":"evening","good":"...","hard":"...","tomorrow":"one thing"}  save it when the evening talk is done
 TERMINAL: {"type":"terminal","task":"the whole job, with what done looks like","in":"folder-name"} gives a job to an agent CLI in your own Linux (it can code, build a site or app, work on files and data, use a browser). "in" the same folder carries on an earlier one. {"type":"terminal","do":"status|stop"}  {"type":"terminal","do":"pack","pack":"code|web|office|ship|skills"} adds tools
 DEVICES: {"type":"share","what":"addon|quests|card|hes|file","name":"..."} to another phone next to them, {"type":"share","do":"receive"}  {"type":"tv","do":"show|say|hide|play|pause|volup|voldown|mute|home|off","text":"...","times":3}  {"type":"earbuds","on":true,"part":"messages"}  {"type":"handoff","task":"..."} carries this talk over to the laptop  {"type":"read","what":"laptop"} what HES did there
+DESK: {"type":"client","name":"...","what":"logo","price":40000,"stage":"lead|talking|won|done|lost","next":"send the draft","by":"2026-12-06T17:00:00","note":"..."} whenever they talk about a client or a job for one  {"type":"idea","do":"find","about":"..."} looks at what is moving now and what worked for them  {"type":"idea","do":"script","title":"..."}  {"type":"idea","title":"...","views":5400} when they tell you how a video did  {"type":"read","what":"desk"}
+CLASS: {"type":"class_notes"} opens the page that listens to a class or meeting and makes notes, homework and quiz cards. {"type":"read","what":"notes"} before you quiz them or answer about a class.
+{"type":"weather","place":"Mandeville","days":3} (no place = here)  {"type":"translate","to":"Spanish"} to talk with someone in another language  {"type":"calls","do":"on|off|block|unblock|log","number":"...","unknown":"ring|silent|block"} stops unwanted calls
+FORMS: for a form use phone_task: name the vault item with their details ("me") and HES fills it field by field; they press the last button.
+PHOTO: when they send a photo, say in a line what it is, then offer up to 3 things you can do with it as actions (a timetable: put it in the plan; a receipt: money; a poster: calendar; a menu in another language: translate; a problem: explain it step by step).
 WHAT IF: for "what if I..." questions, use their real numbers (stats, money, plan, calendar): say what changes in a week, a month and a year, best and worst case, then what you would do. Say what you assumed.
 ''';
 
@@ -42,7 +48,7 @@ Reminders are "alert" with "at"; "alarm" only wakes. {"type":"schedule","at":"IS
 ''';
 
   /// What "read" can ask the phone for, live (HesController._liveRead).
-  static const liveReads = {'sensors', 'notifications', 'security', 'location', 'wahgwan', 'alerts', 'popups', 'reminders', 'calendar', 'free', 'team', 'why', 'operations', 'people', 'person', 'decisions', 'laptop'};
+  static const liveReads = {'sensors', 'notifications', 'security', 'location', 'wahgwan', 'alerts', 'popups', 'reminders', 'calendar', 'free', 'team', 'why', 'operations', 'people', 'person', 'decisions', 'laptop', 'weather', 'notes', 'class_notes', 'desk', 'clients', 'ideas'};
 
   static String _evening(Map<String, dynamic> ext, DateTime now) => ext['eveningOpen'] is num && now.millisecondsSinceEpoch < (ext['eveningOpen'] as num)
       ? 'EVENING TALK IS OPEN: if they come to talk, ask ONE short question at a time: what went well today, what got in the way, then the one thing for tomorrow. Listen, do not lecture. Then use "evening".'
@@ -50,7 +56,7 @@ Reminders are "alert" with "at"; "alarm" only wakes. {"type":"schedule","at":"IS
 
   /// What is coming and running, for the prompt.
   static String now(Map<String, dynamic> ext, DateTime now) {
-    final out = [Jobs(ext).brief(now), Missions(ext).brief(), Watchers(ext).brief(), Pulse(ext, now).brief(), Places(ext).brief(null), Money(ext, now).brief(), _evening(ext, now), Team(ext).brief(now.millisecondsSinceEpoch), LifeBook(ext).brief(now)].where((x) => x.isNotEmpty);
+    final out = [Jobs(ext).brief(now), Missions(ext).brief(), Watchers(ext).brief(), Pulse(ext, now).brief(), Places(ext).brief(null), Money(ext, now).brief(), _evening(ext, now), Team(ext).brief(now.millisecondsSinceEpoch), LifeBook(ext).brief(now), Desk(ext).brief(now.millisecondsSinceEpoch)].where((x) => x.isNotEmpty);
     return out.isEmpty ? '' : '${out.join('\n')}\n';
   }
 }

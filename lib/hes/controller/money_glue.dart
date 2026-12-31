@@ -170,6 +170,7 @@ extension HesMoneyGlue on HesController {
     'bank': ['bank', 'account name', 'account number', 'branch'],
     'code': ['code'],
     'id': ['name', 'number', 'expiry'],
+    'me': ['full name', 'birthday', 'phone', 'email', 'address', 'town', 'school or work'],
     'note': ['note'],
   };
 

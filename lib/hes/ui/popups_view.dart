@@ -268,7 +268,7 @@ class _PopupsViewState extends State<PopupsView> {
     'slip': 'You are slipping', 'weak_hour': 'A weak hour is coming', 'evening': 'Evening talk', 'budget': 'Budgets', 'payment': 'Payments that look wrong', //
     'leave': 'Time to leave', 'place': 'Name this place', 'birthday': 'Birthdays', 'promise': 'Promises', 'quiet': 'People you have not talked to', //
     'check_back': 'Was it right?', 'letter': 'Letters from past you', 'write_letter': 'Write to future you', 'agent_note': 'Notes from other agents', //
-    'mission': 'Missions that need you', 'watcher': 'Things I watch', 'addon': 'Add-ons that need your yes', 'terminal': 'Terminal jobs', 'buds': 'Talking in your earbuds',
+    'mission': 'Missions that need you', 'watcher': 'Things I watch', 'addon': 'Add-ons that need your yes', 'terminal': 'Terminal jobs', 'buds': 'Talking in your earbuds', 'client': 'Clients who wait',
   };
 
   /// Quiet hours, how often, and which kinds: the one place for everything HES starts by itself.

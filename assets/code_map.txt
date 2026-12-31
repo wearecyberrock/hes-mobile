@@ -8,6 +8,7 @@ kotlin/GuardLadder.kt | Pure decision logic for the Focus Shield warning ladder 
 kotlin/HesActionRecorder.kt | Privacy-safe "Follow Me" action recorder wired into AgentAccessibilityService. | HesActionRecorder
 kotlin/HesAlarms.kt | HES alarms: exact `setAlarmClock` alarms that ring through Do Not Disturb as a full-screen [SYSTEM] wake quest. | HesAlarms, HesAlarmReceiver
 kotlin/HesAlerts.kt | HES popups: reminders and alerts that HES, the Core or an add-on sets, shown at a set time even while HES is closed, and harder to ignore each time t… | HesAlerts, ScreenNames, HesAlertReceiver, AlertOverlay
+kotlin/HesCallGuard.kt | Decides about one call. | CallRules, HesCallGuard
 kotlin/HesChannel.kt | `com.assimilis.hes/system`: guard, alarms, calendar, usage and home-screen mode for the Dart side. | HesChannel
 kotlin/HesCoreOrb.kt | Floating translucent HES "Core Orb" + Gemini-style Live Screen-Vision Mini-Sheet over any Android app. | HesCoreOrb
 kotlin/HesGuard.kt | The Focus Shield, running inside the accessibility service so it works while HES is closed. | HesGuard
@@ -47,6 +48,7 @@ lib/hes/brain/token_meter.dart | Visible token usage: every call HES makes to a 
 lib/hes/chat/chat_sessions.dart | One conversation with the Core. | ChatSession, ChatSessions
 lib/hes/controller/addon_glue.dart | What an add-on can have HES do: read the plan, act, keep a Drive note, sit on the home page, run while it is closed, and talk to other add-ons. | HesAddonGlue
 lib/hes/controller/devices_glue.dart | Other screens and other people: sharing close by, the TV, the earbuds, and one HES on phone and laptop. | HesDevicesGlue
+lib/hes/controller/extras_glue.dart | Weather, notes from a class, talking across languages, unwanted calls, clients and content. | HesExtrasGlue
 lib/hes/controller/growth_glue.dart | Following through: day records, slipping, weak hours, the evening talk, the Sunday review, and stats with reasons. | HesGrowthGlue
 lib/hes/controller/hands_glue.dart | Phone jobs with a plan, research, watchers and missions: the things HES does with its own hands. | HesHandsGlue
 lib/hes/controller/home_glue.dart | The home page's own needs: what happened while they were away, and what the big button does. | HesHomeGlue
@@ -70,6 +72,7 @@ lib/hes/engine/calendar.dart | One thing on the calendar, wherever it lives: the
 lib/hes/engine/code_map.dart | HES's own code in one small text file (`assets/code_map.txt`, made by `dart run tool/code_map.dart`), so HES, HES desktop and any agent can find the … | CodeMap
 lib/hes/engine/context_radar.dart | One proactive micro-intervention surfaced by HES's offline Live Context Radar. | RadarAlert, ContextRadar
 lib/hes/engine/council.dart | How much a change needs before HES makes it. | Care, CouncilAsk, Council
+lib/hes/engine/desk.dart | THE DESK: clients with their next step, content ideas with how they did, and notes from classes and meetings. | Desk
 lib/hes/engine/diagram.dart | One box: a name, a line under it, and rows inside (a word on the left, a value on the right). | DiagramBox, DiagramArrow, DiagramSpec
 lib/hes/engine/editor.dart | One kind of thing the Core can change: how to list it, put one back, drop one, and which keys may be set. | HesEditor
 lib/hes/engine/engine.dart | Injected clock so the rules are testable. | HesClock, FixedClock, SystemNotice, NoticeLevel, NoticeKind, HesFeature, HesEngine
@@ -137,6 +140,7 @@ lib/hes/tools/serp.dart | One search result, whatever the engine. | SerpHit, Ser
 lib/hes/tools/shadow_upgrade.dart | A shadow agent (Claude Code or Codex in Termux) writing an UPGRADE PROPOSAL: a better version of an add-on, a chat object or a brain skill. | ShadowUpgrader
 lib/hes/tools/termux_cli.dart | The owner's agent CLIs in Termux (Claude Code, Gemini CLI, optionally Codex) as a brain for the shadow agents. | TermuxCli
 lib/hes/tools/unified_tools.dart | Unified HES System, Composio, and SerpApi tools exposed as [AgentTool]s so EVERY brain/model (Assimilis, ChatGPT, API key, Local GGUF, Workstation Re… | HesUnifiedTools
+lib/hes/tools/weather.dart | The weather from Open-Meteo: free, no key, no name. | Weather
 lib/hes/ui/addon_background.dart | Runs a closed add-on for a few seconds, out of sight: its page loads in the same sealed web view, its `hesOnTick` function is called, and what it sav… | AddonBackground
 lib/hes/ui/addon_browser.dart | The browser add-on (forged from the "browser" seed): a real web view with a URL bar that HES reads and drives through the live bridge (`addon_act` → … | AddonBrowserState
 lib/hes/ui/addon_view.dart | Every addon the AI built, and the ones it suggests. | AddonsView, AddonView, AddonScreen, AddonPlay, AddonCodePage, ChatObjectView
@@ -151,6 +155,7 @@ lib/hes/ui/connectors_view.dart | System → Connected apps: embedded Composio v
 lib/hes/ui/core_tab.dart | CORE: talk to the System. | CoreTab
 lib/hes/ui/core_view.dart | The living Core: the exact VPS Assimilis Core (assets/core/*.js) in a transparent web view. | CoreView
 lib/hes/ui/council_card.dart | The Council's last step: the player's own tap (and their PIN for security changes). | 
+lib/hes/ui/desk_view.dart | DESK: clients with their next step, and content ideas with how they did. | DeskView, CallsView
 lib/hes/ui/devices_view.dart | DEVICES: the phone next to yours, the TV, the earbuds and the laptop. | HesDevicesView
 lib/hes/ui/diagram_view.dart | Where every box and line goes. | DiagramLayout, DiagramCard, DiagramPage
 lib/hes/ui/growth_view.dart | GROWTH: how the player follows through against their own normal, what is behind it, and where each stat comes from. | GrowthView, StatTestPage
@@ -162,6 +167,7 @@ lib/hes/ui/home_page.dart | The home page that follows the day (engine/home.dart
 lib/hes/ui/launcher_view.dart | Settings for using HES as the phone's home screen. | LauncherSettingsView, HomeScreen, AppDrawer, AppGrid
 lib/hes/ui/life_view.dart | LIFE: the people who matter, decisions with their reasons, messages from past you, and HES's memory in Drive. | LifeView
 lib/hes/ui/linux_view.dart | System → Built-in Linux: HES's own Ubuntu (no Termux) with Claude Code and Antigravity. | LinuxView, LinuxTerminalView
+lib/hes/ui/listen_view.dart | CLASS NOTES: writes down what is said and makes notes, homework and quiz cards out of it. | ListenView, TranslateView
 lib/hes/ui/memory_vault_view.dart | System → Memory & Soul Vault: 1) Searchable, editable, pinnable Hermes/ICM Facts + one-tap Consolidate 2) Chronological Timeline + Screen Memory insp… | MemoryVaultView
 lib/hes/ui/mission_view.dart | One mission: its steps, what HES found, what it needs from the player. | MissionPage
 lib/hes/ui/money_view.dart | MONEY: this month, budgets, what comes back every month, and every payment. | MoneyView, VaultView

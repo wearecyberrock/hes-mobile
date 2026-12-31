@@ -546,6 +546,10 @@ class HesNative {
   static Future<void> shareReply(bool yes) => _call('shareReply', {'yes': yes});
   static Future<void> shareStop() => _call('shareStop');
   static Future<String?> apkPath() => _call<String>('apkPath');
+  // ── Unwanted calls (HesCallGuard.kt) ──
+  static Future<bool> callGuardReady({bool ask = false}) async => await _call<bool>('callGuardReady', {'ask': ask}) ?? false;
+  static Future<void> callRules(Map<String, dynamic> r) => _call('callRules', {'rules': jsonEncode(r)});
+  static Future<List<Map<String, dynamic>>> callLogBlocked() async => [for (final x in jsonDecode(await _call<String>('callLogBlocked') ?? '[]') as List) (x as Map).cast<String, dynamic>()];
   static Future<bool> earsOn() async => await _call<bool>('earsOn') ?? false;
   static Future<bool> castSettings() async => await _call<bool>('castSettings') ?? false;
 }
