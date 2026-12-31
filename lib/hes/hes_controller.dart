@@ -53,7 +53,9 @@ import 'engine/alerts.dart';
 import 'engine/calendar.dart';
 import 'engine/fixer.dart';
 import 'engine/missions.dart';
+import 'engine/pulse.dart';
 import 'engine/scam.dart';
+import 'engine/stat_lab.dart';
 import 'engine/watchers.dart';
 import 'tools/researcher.dart';
 import 'engine/jobs.dart';
@@ -109,6 +111,8 @@ import 'wahgwan/laptop_shield.dart';
 
 part 'controller/jobs_glue.dart';
 part 'controller/hands_glue.dart';
+part 'controller/growth_glue.dart';
+part 'controller/places_glue.dart';
 
 class ChatLine {
   final bool fromPlayer;
@@ -787,6 +791,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     unawaited(_radarAndOverlayTick().catchError((_) {}));
     unawaited(jobsTick().catchError((_) {}));
     unawaited(watchersTick().catchError((_) {}));
+    unawaited(growthTick().catchError((_) {}));
     unawaited(missionsTick().catchError((_) {}));
     unawaited(_phoneWork(full: DateTime.now().minute % 10 == 0));
     if (state.settings.gameMaster) unawaited(review());
@@ -953,6 +958,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
         dailiesCleared: e.dailiesCleared,
         passesUntil: Map.of(passes),
         persona: state.settings.persona.name,
+        askWhy: state.ext['askWhy'] != false,
         penaltyZone: e.inPenaltyZone,
         blockAdultSites: state.settings.blockAdultSites,
         blockedSites: state.settings.blockedSites,
@@ -3044,6 +3050,7 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
         log.add(ev);
         if ('${ev['id']}'.startsWith('hes-') && (ev['kind'] == 'done' || ev['kind'] == 'ignored')) Nudges(state.ext).answered('${ev['id']}'.substring(4), used: ev['kind'] == 'done');
         if (ev['kind'] != 'done') continue;
+        if ('${ev['id']}'.startsWith('hes-') && '${ev['id']}'.length > 4) unawaited(_ownPopup('${ev['id']}'.substring(4), '${ev['detail'] ?? ''}').catchError((_) {}));
         final q = state.quests.where((q) => !q.completed && q.title.toLowerCase() == '${ev['title']}'.toLowerCase()).firstOrNull;
         if (q != null) announce(e.completeQuest(q.id), speak: false);
         final p = popups.where((x) => x['id'] == ev['id']).firstOrNull;
@@ -3571,7 +3578,9 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
     if (!fresh && _signals != null && DateTime.now().difference(_signalsAt).inMinutes < 15) return _signals!;
     final raw = await HesNative.phoneSignals(days: 7);
     _signalsAt = DateTime.now();
-    return _signals = raw.map(DaySignals.fromMap).toList();
+    _signals = raw.map(DaySignals.fromMap).toList();
+    _keepSignals(_signals!);
+    return _signals!;
   }
 
   /// A few lines for the brain: the last nights and days as facts (empty without Usage Access).

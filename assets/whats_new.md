@@ -17,6 +17,13 @@ Add a section here in the same commit as any change the player can notice, in pl
 - "Watch this page / price / search": I tell you when it changes or drops below your number.
 - Missions: give me a big goal. I split it up, work on it by myself for days, and ask when I need you.
 - "Is this a scam?" works with no internet.
+- Growth: I compare you with your own normal, tell you when you slip and why, and offer a short list for bad days.
+- Back after days away? One small thing is enough. No wall of red.
+- Stats you can explain: real tests (push-ups, plank, memory, sums, self-control…), and I place your points where your real work was, with the reason. UNDO is there.
+- "Why are you here?" when you open an app under Focus Shield. You can turn it off in Growth.
+- Two minutes in the evening to close the day, and a review of your week on Sunday.
+- Sleep, workouts and steps from your watch through Health Connect.
+- Body and health numbers are now left out of every sync.
 - One Plan page: Today with what is coming, a calendar by the hour, week, month and year, your timetable, and the library. The Work page moved in here.
 
 ## Talk, diagrams, Work and update memory

@@ -77,11 +77,13 @@ class HesNative {
           required String persona,
           required bool penaltyZone,
           bool blockAdultSites = true,
+          bool askWhy = true,
           List<String> blockedSites = const []}) =>
       _call('pushGuard', {
         'config': jsonEncode({
           'web': {'adult': blockAdultSites, 'sites': blockedSites},
           'rules': rules,
+          'askWhy': askWhy,
           'dailiesCleared': dailiesCleared,
           'passesUntil': passesUntil,
           'persona': persona,
@@ -167,6 +169,12 @@ class HesNative {
     final l = await _call<List>('calendarEvents', {'days': days});
     return (l ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
   }
+
+  /// Opens the Health Connect permission page. Null when it opened, else why not.
+  static Future<String?> healthAsk() => _call<String>('healthAsk');
+
+  /// {ok, why?, days: [{date, sleep, steps, heart, workoutMin}], workouts: [{id, name, min, at}]}.
+  static Future<Map<String, dynamic>> healthRead({int days = 14}) async => (await _call<Map>('healthRead', {'days': days}))?.cast<String, dynamic>() ?? const {};
 
   /// The "HES is working" notification with a STOP button (null takes it away). STOP comes back as 'stopTask'.
   static Future<void> liveTask(String? title, [String text = '']) => _call('liveTask', {'title': title, 'text': text});

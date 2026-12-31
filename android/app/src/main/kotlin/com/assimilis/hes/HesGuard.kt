@@ -135,6 +135,37 @@ class HesGuard(private val service: AccessibilityService) {
         current = pkg
         since = System.currentTimeMillis()
         evaluate(pkg)
+        askWhy(pkg)
+    }
+
+    // ── "Why are you here?" ──
+
+    private val asked = HashMap<String, Long>()
+
+    /** A shielded app that is not locked opens with one question. At most once in 20 minutes for each app. */
+    private fun askWhy(pkg: String) {
+        val cfg = config()
+        if (!cfg.optBoolean("askWhy", true) || overlay != null || current != pkg || essential(pkg) || isAgentBypassed(pkg)) return
+        val rule = ruleFor(cfg, pkg) ?: return
+        val now = System.currentTimeMillis()
+        if (!rule.enabled || now - (asked[pkg] ?: 0L) < 20 * 60_000L || (cfg.optJSONObject("passesUntil")?.optLong(pkg, 0) ?: 0) > now) return
+        asked[pkg] = now
+        val used = minutesUsed(pkg)
+        fun done(what: String) = reportStep("why_$what", rule, used)
+        fullScreen(
+            "WHY ARE YOU HERE?", "${rule.label}, ${used.toInt()} minutes today.\nWhat did you come for?", Color.parseColor("#22D3EE"),
+            listOf(
+                "Something specific (5 min)" to { done("specific"); later(pkg, rule.label, 5) },
+                "A break (15 min)" to { done("break"); later(pkg, rule.label, 15) },
+                "Just bored. Close it" to { done("bored"); close(pkg); Unit },
+            ),
+        )
+    }
+
+    private fun later(pkg: String, label: String, min: Int) {
+        handler.postDelayed({
+            if (current == pkg && overlay == null) banner("TIME", "Your $min minutes on $label are over. Got what you came for?", Color.parseColor("#F5B942"), 6000)
+        }, min * 60_000L)
     }
 
     // ── Website shield ──
@@ -280,16 +311,18 @@ class HesGuard(private val service: AccessibilityService) {
         }
     }
 
-    private fun report(step: GuardLadder.Step, rule: GuardLadder.Rule, used: Double) {
+    private fun report(step: GuardLadder.Step, rule: GuardLadder.Rule, used: Double) = reportStep(step.name.lowercase(), rule, used)
+
+    private fun reportStep(step: String, rule: GuardLadder.Rule, used: Double) {
         // Lockouts can repeat every time the app is opened; keep one report per minute.
         val arr = runCatching { JSONArray(prefs.getString(KEY_REPORTS, "[]")) }.getOrDefault(JSONArray())
-        if (step == GuardLadder.Step.LOCKOUT && arr.length() > 0) {
+        if (step == "lockout" && arr.length() > 0) {
             val last = arr.optJSONObject(arr.length() - 1)
             if (last?.optString("package") == rule.packageName && last.optString("step") == "lockout" &&
                 System.currentTimeMillis() - last.optLong("at") < 60_000) return
         }
         arr.put(JSONObject().apply {
-            put("step", step.name.lowercase())
+            put("step", step)
             put("package", rule.packageName)
             put("label", rule.label)
             put("minutes", used.toInt())
@@ -363,7 +396,9 @@ class HesGuard(private val service: AccessibilityService) {
         }
     }
 
-    private fun fullScreen(tag: String, text: String, accent: Int, button: String) {
+    private fun fullScreen(tag: String, text: String, accent: Int, button: String) = fullScreen(tag, text, accent, listOf(button to {}))
+
+    private fun fullScreen(tag: String, text: String, accent: Int, buttons: List<Pair<String, () -> Unit>>) {
         handler.post {
             hideOverlay()
             val root = LinearLayout(service).apply {
@@ -373,12 +408,12 @@ class HesGuard(private val service: AccessibilityService) {
                 setPadding(dp(24), dp(24), dp(24), dp(24))
             }
             val p = panel(tag, text, accent)
-            p.addView(Button(service).apply {
-                this.text = button.uppercase()
+            for ((label, act) in buttons) p.addView(Button(service).apply {
+                this.text = label.uppercase()
                 setTextColor(accent)
                 setBackgroundColor(Color.TRANSPARENT)
                 typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                setOnClickListener { hideOverlay() }
+                setOnClickListener { hideOverlay(); act() }
             })
             root.addView(p)
             val lp = WindowManager.LayoutParams(

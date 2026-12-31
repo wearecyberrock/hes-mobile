@@ -53,6 +53,12 @@ class BrainAction {
     'research', // {question, deep?}  searches, reads the pages, writes it up with sources (tools/researcher.dart)
     'scam_check', // {text}  (engine/scam.dart)
     'watcher', // {do: add|remove|list, title, url|query|app, when, every?, then?}  (engine/watchers.dart)
+    'stat_test', // {id, value}  a measured test result (engine/stat_lab.dart)
+    'stats_auto', // {on?} or {undo: true}
+    'evening', // {good, hard, tomorrow}  the evening talk
+    'rescue', // {}  today becomes the short list
+    'review', // {what: week|patterns|old_new|now}
+    'ask_why', // {on}  ask what they came for when a shielded app opens
     'mission', // {do: start|work|answer|stop|remove|list|step_done, goal, steps?, text?}  (engine/missions.dart)
     'quiet_hours', // {on?, from?: "22:30", to?: "06:30", per_day?}
     'sales', // {do: draft|approve|send|list|drop|approvers, handle?, platform?, note?, text?, names?}

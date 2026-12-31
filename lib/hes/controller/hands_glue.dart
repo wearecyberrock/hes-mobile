@@ -16,7 +16,7 @@ extension HesHandsGlue on HesController {
       case 'mission':
         return _missionAction(a, now, player);
     }
-    return null;
+    return _runGrowth(a);
   }
 
   // ── Phone jobs ──

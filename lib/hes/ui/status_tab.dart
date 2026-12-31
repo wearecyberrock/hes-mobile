@@ -9,6 +9,7 @@ import '../hes_controller.dart';
 import '../native/hes_native.dart';
 import '../signals/live_telemetry.dart';
 import 'boss_raid_view.dart';
+import 'growth_view.dart';
 import 'hes_ui.dart';
 import 'holo_widgets.dart';
 import 'self_pages.dart';
@@ -142,7 +143,7 @@ class StatusTab extends StatelessWidget {
             ]),
           ),
         ],
-        SysHeader('Stats matrix', trailing: s.ap > 0 ? HoloPill('${s.ap} AP READY', color: Hes.gold, pulsing: true) : null),
+        SysHeader('Stats matrix', trailing: s.ap > 0 ? HoloPill('${s.ap} AP READY', color: Hes.gold, pulsing: true) : GestureDetector(onTap: () => SelfView.open(const GrowthView()), child: Text('WHY THESE? ›', style: AssimilisBrand.label(9.5, color: Hes.gold)))),
         SysPanel(
           child: Column(children: [
             Center(

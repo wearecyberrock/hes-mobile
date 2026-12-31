@@ -35,6 +35,7 @@ import '../engine/upgrades.dart';
 import 'boss_raid_view.dart';
 import '../engine/wake_scan.dart';
 import 'alarm_ring.dart';
+import 'growth_view.dart';
 import 'hes_ui.dart';
 import 'launcher_view.dart';
 import 'memory_vault_view.dart';
@@ -139,6 +140,7 @@ class SystemTab extends StatelessWidget {
         tile(Icons.cloud_sync_outlined, 'Sync to Assimilis', 'Dated ICM snapshots to your Assimilis workspace', () => const SyncView()),
 
         const SysHeader('RPG & discipline', color: Hes.gold),
+        tile(Icons.trending_up, 'Growth', 'How you follow through · patterns · stat tests · old you, new you', () => const GrowthView(), color: Hes.gold),
         tile(Icons.shield_outlined, 'Focus Shield', '$shields app${shields == 1 ? '' : 's'} guarded · warnings, closes, Pacts', () => const GuardView(), color: Hes.red),
         tile(Icons.alarm, 'Alarms', alarms == 0 ? 'Wake quests that ring through Do Not Disturb' : '$alarms active', () => const AlarmsView(), color: Hes.sys),
         tile(Icons.storefront_outlined, 'System Shop', '${hes.state.coins} coins', () => const ShopView(), f: HesFeature.shop, color: Hes.gold),

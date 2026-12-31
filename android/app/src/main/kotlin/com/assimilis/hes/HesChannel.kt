@@ -111,6 +111,8 @@ object HesChannel {
                     "takeLaunchAlarm" -> result.success(HesAlarms.takeRinging(ctx))
                     // ── Calendar ──
                     "calendarEvents" -> result.success(events(ctx, call.argument<Int>("days") ?: 7))
+                    "healthAsk" -> result.success(HesHealth.ask(activity))
+                    "healthRead" -> background(activity, result) { HesHealth.read(ctx, call.argument<Int>("days") ?: 14) }
                     "liveTask" -> {
                         HesLive.show(ctx, call.argument<String>("title"), call.argument<String>("text") ?: "")
                         result.success(true)

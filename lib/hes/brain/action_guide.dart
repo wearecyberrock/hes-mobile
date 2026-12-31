@@ -1,5 +1,6 @@
 import '../engine/jobs.dart';
 import '../engine/missions.dart';
+import '../engine/pulse.dart';
 import '../engine/watchers.dart';
 
 /// The newer actions, told to every brain (brain_router.dart puts this in both prompts). One short line each.
@@ -14,6 +15,8 @@ WORK: {"type":"phone_task","goal":"...","steps":300}  ("steps" only when they as
 {"type":"watcher","title":"PS5 price","url":"https://...","when":"below 60000","every":180}  or "query" for a search, or "app" + "query" for a notification; "when" in plain words ("changes", "below 60000", "tickets are on sale"). {"type":"watcher","do":"remove","match":"PS5"}
 {"type":"mission","goal":"get my driver's licence"}  a big goal over days or weeks: HES plans it, works on it by itself and asks when it needs them. {"type":"mission","do":"answer","match":"licence","text":"what they said"}  "do" can also be work, stop, remove, list, step_done
 {"type":"scam_check","text":"the whole message"}  whenever they show or ask about a message, offer or link that could be a trick
+FOLLOWING THROUGH: use the counted numbers under FOLLOW-THROUGH, never guess how they are doing. {"type":"review","what":"week|patterns|old_new"}  {"type":"rescue"} makes today the short list (bad day, sick, overwhelmed)  {"type":"ask_why","on":true}  {"type":"stat_test","id":"pushups|rest","value":32}  {"type":"stats_auto","on":true} or {"undo":true}
+{"type":"evening","good":"...","hard":"...","tomorrow":"one thing"}  save it when the evening talk is done
 WHAT IF: for "what if I..." questions, use their real numbers (stats, money, plan, calendar): say what changes in a week, a month and a year, best and worst case, then what you would do. Say what you assumed.
 ''';
 
@@ -25,9 +28,13 @@ Reminders are "alert" with "at"; "alarm" only wakes. {"type":"schedule","at":"IS
   /// What "read" can ask the phone for, live (HesController._liveRead).
   static const liveReads = {'sensors', 'notifications', 'security', 'location', 'wahgwan', 'alerts', 'popups', 'reminders', 'calendar', 'free'};
 
+  static String _evening(Map<String, dynamic> ext, DateTime now) => ext['eveningOpen'] is num && now.millisecondsSinceEpoch < (ext['eveningOpen'] as num)
+      ? 'EVENING TALK IS OPEN: if they come to talk, ask ONE short question at a time: what went well today, what got in the way, then the one thing for tomorrow. Listen, do not lecture. Then use "evening".'
+      : '';
+
   /// What is coming and running, for the prompt.
   static String now(Map<String, dynamic> ext, DateTime now) {
-    final out = [Jobs(ext).brief(now), Missions(ext).brief(), Watchers(ext).brief()].where((x) => x.isNotEmpty);
+    final out = [Jobs(ext).brief(now), Missions(ext).brief(), Watchers(ext).brief(), Pulse(ext, now).brief(), _evening(ext, now)].where((x) => x.isNotEmpty);
     return out.isEmpty ? '' : '${out.join('\n')}\n';
   }
 }
