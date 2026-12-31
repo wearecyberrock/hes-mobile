@@ -6,12 +6,13 @@ import 'package:installed_apps/installed_apps.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../engine/home.dart';
 import '../engine/models.dart';
 import '../hes_controller.dart';
 import '../native/hes_native.dart';
-import 'core_view.dart';
 import 'guard_view.dart';
 import 'hes_ui.dart';
+import 'home_page.dart';
 
 /// Settings for using HES as the phone's home screen.
 class LauncherSettingsView extends StatefulWidget {
@@ -123,7 +124,11 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _clock = Timer.periodic(const Duration(seconds: 20), (_) => setState(() => _now = DateTime.now()));
+    _clock = Timer.periodic(const Duration(seconds: 20), (_) {
+      setState(() => _now = DateTime.now());
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) hes.homeSeen();
+    });
+    hes.homeSeen();
     hes.apps();
   }
 
@@ -219,63 +224,15 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _clockBlock() {
     const wd = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 56, 0),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      padding: const EdgeInsets.fromLTRB(56, 14, 56, 0),
+      child: Column( children: [
         Text(hm(_now.hour, _now.minute), style: AssimilisBrand.display(46, color: AssimilisBrand.text, w: FontWeight.w500).copyWith(shadows: [const Shadow(color: Hes.sys, blurRadius: 18)])),
         Text('${wd[_now.weekday - 1]} ${_now.day}/${_now.month}', style: AssimilisBrand.label(12, color: Hes.sysSoft)),
       ]),
     );
   }
 
-  Widget _system() {
-    final e = hes.e;
-    final lv = e.level;
-    final open = e.todaysDailies.where((q) => !q.completed).take(3).toList();
-    return Column(children: [
-      _clockBlock(),
-      Expanded(child: CoreView(height: double.infinity, interactive: false, caption: 'HES')),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(children: [
-          RankBadge(e.rank, size: 34),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${hes.state.profile.name.toUpperCase()} · LV ${lv.level}', style: AssimilisBrand.label(11, color: AssimilisBrand.text)),
-              const SizedBox(height: 3),
-              HudBar(lv.next == 0 ? 0 : lv.xp / lv.next, color: Hes.sys, height: 4),
-            ]),
-          ),
-          const SizedBox(width: 12),
-          Text('${hes.state.coins}', style: AssimilisBrand.display(13, color: Hes.gold)),
-          const Icon(Icons.toll, size: 14, color: Hes.gold),
-          const SizedBox(width: 10),
-          Text('${hes.state.streak}', style: AssimilisBrand.display(13, color: Hes.green)),
-          const Icon(Icons.local_fire_department, size: 14, color: Hes.green),
-        ]),
-      ),
-      const SizedBox(height: 8),
-      if (e.inPenaltyZone)
-        Text('PENALTY ZONE ACTIVE', style: AssimilisBrand.label(10, color: Hes.red)),
-      for (final q in open)
-        InkWell(
-          onTap: _openSystem,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-            child: Row(children: [
-              Icon(Icons.check_box_outline_blank, size: 16, color: Hes.kindColor(q.kind)),
-              const SizedBox(width: 8),
-              Expanded(child: Text(q.title, style: AssimilisBrand.body(13), overflow: TextOverflow.ellipsis)),
-              if (q.target > 1) Text('${q.progress.round()}/${q.target.round()}', style: AssimilisBrand.label(9)),
-            ]),
-          ),
-        ),
-      if (open.isEmpty && e.todaysDailies.isNotEmpty)
-        Padding(padding: const EdgeInsets.all(6), child: Text('ALL DAILIES CLEARED', style: AssimilisBrand.label(11, color: Hes.green))),
-      const SizedBox(height: 10),
-      _dock(),
-    ]);
-  }
+  Widget _system() => LivingHome(onOpenSystem: _openSystem, clock: _clockBlock(), dock: _dock());
 
   Widget _classic() => Column(children: [
         _clockBlock(),
@@ -286,7 +243,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _dock() => Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-        child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+        child: FittedBox(fit: BoxFit.scaleDown, child: Row(spacing: 14, children: [
           _DockBtn(Icons.call, 'Phone', () => launchUrl(Uri.parse('tel:'))),
           _DockBtn(Icons.sms_outlined, 'Messages', () => launchUrl(Uri.parse('sms:'))),
           _DockBtn(Icons.blur_circular, 'System', _openSystem, color: Hes.sys),
@@ -296,7 +253,7 @@ class _HomeScreenState extends State<HomeScreen> {
             if (cam != null) InstalledApps.startApp(cam.packageName);
           }),
           _DockBtn(Icons.apps, 'Apps', AppDrawer.open),
-        ]),
+        ])),
       );
 }
 
@@ -333,6 +290,39 @@ class _DockBtn extends StatelessWidget {
 
 /// Every installed app: search, A–Z, recent / most used, and categories. Shielded apps are greyed with their unlock cost.
 class AppDrawer {
+  static const recent = 'hes_recent_apps';
+
+  /// Opens an app from the home page or the list, through the shield, and learns when it is used.
+  static Future<void> launch(AppInfo a, {int? usedMin}) async {
+    final hes = HesController.to, lock = hes.lockReason(a.packageName, usedMin ?? (await HesNative.usageToday())[a.packageName] ?? 0);
+    if (lock != null) {
+      final rule = hes.state.guardRules.firstWhere((r) => r.packageName == a.packageName);
+      final ok = await Get.dialog<bool>(Theme(
+        data: Hes.theme(),
+        child: AlertDialog(
+          title: Text('[ ${a.name.toUpperCase()} // LOCKED ]', style: AssimilisBrand.display(13, color: Hes.red)),
+          content: Text('$lock. A 15-minute pass costs ${rule.unlockCost} coins (you have ${hes.state.coins}).', style: AssimilisBrand.body(14)),
+          actions: [
+            TextButton(onPressed: () => Get.back(result: false), child: const Text('STAY FOCUSED')),
+            FilledButton(onPressed: () => Get.back(result: true), child: Text('PASS · ${rule.unlockCost}')),
+          ],
+        ),
+      ));
+      if (ok != true) return;
+      final err = hes.buyPass(rule);
+      if (err != null) {
+        Hes.toast(err);
+        return;
+      }
+    }
+    final p = await SharedPreferences.getInstance();
+    final list = [a.packageName, ...(p.getStringList(recent) ?? const <String>[]).where((x) => x != a.packageName)].take(12).toList();
+    await p.setStringList(recent, list);
+    HomeNow.opened(hes.state.ext, a.packageName, DateTime.now());
+    hes.changed();
+    await InstalledApps.startApp(a.packageName);
+  }
+
   static void open() => Get.to(() => const HesPage(title: 'Apps', body: AppGrid()), transition: Transition.downToUp);
 }
 
@@ -344,7 +334,7 @@ class AppGrid extends StatefulWidget {
 }
 
 class _AppGridState extends State<AppGrid> {
-  static const _kRecent = 'hes_recent_apps';
+  static const _kRecent = AppDrawer.recent;
   List<AppInfo> _apps = const [];
   Map<String, int> _usage = const {};
   List<String> _recent = const [];
@@ -386,32 +376,9 @@ class _AppGridState extends State<AppGrid> {
     return 'Other';
   }
 
-  Future<void> _launch(AppInfo a, String? lock) async {
-    if (lock != null) {
-      final rule = hes.state.guardRules.firstWhere((r) => r.packageName == a.packageName);
-      final ok = await Get.dialog<bool>(Theme(
-        data: Hes.theme(),
-        child: AlertDialog(
-          title: Text('[ ${a.name.toUpperCase()} // LOCKED ]', style: AssimilisBrand.display(13, color: Hes.red)),
-          content: Text('$lock. A 15-minute pass costs ${rule.unlockCost} coins (you have ${hes.state.coins}).', style: AssimilisBrand.body(14)),
-          actions: [
-            TextButton(onPressed: () => Get.back(result: false), child: const Text('STAY FOCUSED')),
-            FilledButton(onPressed: () => Get.back(result: true), child: Text('PASS · ${rule.unlockCost}')),
-          ],
-        ),
-      ));
-      if (ok != true) return;
-      final err = hes.buyPass(rule);
-      if (err != null) {
-        Hes.toast(err);
-        return;
-      }
-    }
-    final p = await SharedPreferences.getInstance();
-    final recent = [a.packageName, ...(p.getStringList(_kRecent) ?? const <String>[]).where((x) => x != a.packageName)].take(12).toList();
-    await p.setStringList(_kRecent, recent);
-    _recent = recent;
-    await InstalledApps.startApp(a.packageName);
+  Future<void> _launch(AppInfo a) async {
+    await AppDrawer.launch(a, usedMin: _usage[a.packageName] ?? 0);
+    _recent = (await SharedPreferences.getInstance()).getStringList(_kRecent) ?? const [];
   }
 
   void _options(AppInfo a) {
@@ -512,7 +479,7 @@ class _AppGridState extends State<AppGrid> {
           final cost = lock == null ? 0 : hes.state.guardRules.firstWhere((r) => r.packageName == a.packageName).unlockCost;
           final icon = a.icon == null ? const Icon(Icons.android, size: 44, color: AssimilisBrand.muted) : Image.memory(a.icon!, width: 46, height: 46, gaplessPlayback: true);
           return InkWell(
-            onTap: () => _launch(a, lock),
+            onTap: () => _launch(a),
             onLongPress: () => _options(a),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               Stack(clipBehavior: Clip.none, children: [

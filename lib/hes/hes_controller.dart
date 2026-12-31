@@ -56,6 +56,7 @@ import 'engine/calendar.dart';
 import 'engine/fixer.dart';
 import 'engine/missions.dart';
 import 'engine/money.dart';
+import 'engine/home.dart';
 import 'engine/life.dart';
 import 'engine/places.dart';
 import 'engine/team.dart';
@@ -128,6 +129,7 @@ part 'controller/places_glue.dart';
 part 'controller/money_glue.dart';
 part 'controller/team_glue.dart';
 part 'controller/life_glue.dart';
+part 'controller/home_glue.dart';
 
 class ChatLine {
   final bool fromPlayer;

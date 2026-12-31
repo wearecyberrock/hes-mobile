@@ -179,10 +179,12 @@ extension HesPlacesGlue on HesController {
     if (tail is! Map || p.trips.isEmpty) return;
     final here = p.at((tail['lat'] as num).toDouble(), (tail['lng'] as num).toDouble(), acc: 50);
     if (here == null) return;
+    state.ext.remove('leave'); // looked up again from where they are now
     final cal = HesCalendar(state, Plan(e), events: await HesNative.calendarRange(now, now.add(const Duration(hours: 4))));
     for (final x in cal.on(now).where((x) => !x.allDay && (x.kind == 'event' || x.kind == 'plan') && x.start.isAfter(now) && x.start.difference(now).inHours < 4)) {
       final to = p.all.where((y) => y.named && y.id != here.id && RegExp('\\b${RegExp.escape(y.name)}\\b', caseSensitive: false).hasMatch('${x.title} ${x.note}')).firstOrNull;
       final by = to == null ? null : p.leaveBy(here.id, to.id, x.start), key = '${x.id}${x.start}';
+      if (by != null) state.ext['leave'] ??= {'title': x.title, 'to': to!.name, 'place': to.id, 'by': by.millisecondsSinceEpoch, 'at': x.start.millisecondsSinceEpoch};
       if (by == null || by.difference(now).inMinutes > 10 || state.ext['leftFor'] == key) continue;
       state.ext['leftFor'] = key;
       await nudge('leave', 'Leave ${by.isAfter(now) ? 'at ${Plan.hm(by.hour * 60 + by.minute)}' : 'now'} for ${to!.name}', '${x.title} is at ${Plan.hm(x.start.hour * 60 + x.start.minute)}. ${p.way(here, to, hour: x.start.hour)}', urgent: true);

@@ -25,6 +25,7 @@ Add a section here in the same commit as any change the player can notice, in pl
 - Vault: passwords, cards and codes behind your fingerprint or PIN. I can fill a checkout for you without ever seeing the numbers, and you press Pay yourself.
 - "Tell me when an app sends…" watchers now really watch your notifications.
 - Android's cloud backup no longer takes your body, places or money data.
+- The home page changes with your day: morning, leaving, training, focus, a hard day, night. One next thing with one button ("not now" shows the one after it), an ask bar, the people and apps for this hour, and what I did while you were away, with UNDO.
 - Life: the people who matter (birthdays, what they told you, what you promised, when you last talked), your decisions with the reason, and messages from past you that come back on a bad day, on a date or when you rank up.
 - "Was it right?": a month after a decision I ask, and I remember what you learned.
 - My memory in Google Drive: small text files your other agents can read. The phone writes them itself. Agents can leave me a note there, and nothing happens with it until you say yes. Turn it on in Life → Drive.

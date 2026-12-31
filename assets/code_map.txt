@@ -46,6 +46,7 @@ lib/hes/brain/token_meter.dart | Visible token usage: every call HES makes to a 
 lib/hes/chat/chat_sessions.dart | One conversation with the Core. | ChatSession, ChatSessions
 lib/hes/controller/growth_glue.dart | Following through: day records, slipping, weak hours, the evening talk, the Sunday review, and stats with reasons. | HesGrowthGlue
 lib/hes/controller/hands_glue.dart | Phone jobs with a plan, research, watchers and missions: the things HES does with its own hands. | HesHandsGlue
+lib/hes/controller/home_glue.dart | The home page's own needs: what happened while they were away, and what the big button does. | HesHomeGlue
 lib/hes/controller/jobs_glue.dart | Scheduled jobs, quiet hours and the one manager for what HES says by itself. | HesJobsGlue
 lib/hes/controller/life_glue.dart | People, decisions, letters from past them, and HES's memory in Google Drive. | HesLifeGlue
 lib/hes/controller/money_glue.dart | Money (counted, never moved) and the vault (names only on this side; values stay in the phone's security chip). | HesMoneyGlue
@@ -66,6 +67,7 @@ lib/hes/engine/diagram.dart | One box: a name, a line under it, and rows inside 
 lib/hes/engine/editor.dart | One kind of thing the Core can change: how to list it, put one back, drop one, and which keys may be set. | HesEditor
 lib/hes/engine/engine.dart | Injected clock so the rules are testable. | HesClock, FixedClock, SystemNotice, NoticeLevel, NoticeKind, HesFeature, HesEngine
 lib/hes/engine/fixer.dart | THE FIXER's memory: what went wrong on the phone and what worked instead, so the same wall is hit once. | Fixer
+lib/hes/engine/home.dart | What the home page is about right now. | HomeFace, HomeAct, HomeNow
 lib/hes/engine/icm_memory.dart | One structured memory fact in HES's Hermes/ICM 3-tier memory system. | MemoryFact, MemoryEpisode, SoulBodyProfile, IcmMemory
 lib/hes/engine/jobs.dart | SCHEDULED JOBS: something HES does by itself later ("at 5pm text Mom I'm on my way", "every weekday at 6 read me my brief", "tonight at 9 post it"). | Job, Jobs
 lib/hes/engine/life.dart | Three things HES keeps for the player besides the plan: the PEOPLE who matter, the DECISIONS they made and what came of them, and LETTERS from past t… | LifeBook
@@ -146,6 +148,7 @@ lib/hes/ui/guard_view.dart | FOCUS SHIELD: which apps the System guards, how (li
 lib/hes/ui/hes_shell.dart | Root of the app. | HesShell
 lib/hes/ui/hes_ui.dart | The HES [ SYSTEM ] look: the Assimilis graphite panels with the violet of HES on the desktop. | Hes, HesPage, SysGrid, SysPanel, SysHeader, FogLock
 lib/hes/ui/holo_widgets.dart | Custom holographic 240-degree radial arc gauge with tick marks, ambient glow, and live animated sweep. | HoloArcGauge, LiveEcgWaveform, HoloPill, HoloNavDock
+lib/hes/ui/home_page.dart | The home page that follows the day (engine/home.dart): a mood, one next thing with one button, what HES did while they were away, the people and apps… | LivingHome
 lib/hes/ui/launcher_view.dart | Settings for using HES as the phone's home screen. | LauncherSettingsView, HomeScreen, AppDrawer, AppGrid
 lib/hes/ui/life_view.dart | LIFE: the people who matter, decisions with their reasons, messages from past you, and HES's memory in Drive. | LifeView
 lib/hes/ui/linux_view.dart | System → Built-in Linux: HES's own Ubuntu (no Termux) with Claude Code and Antigravity. | LinuxView, LinuxTerminalView
