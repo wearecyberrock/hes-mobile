@@ -23,6 +23,7 @@ kotlin/HesPlaces.kt | Where the phone is, kept on the phone only (lib/hes/engine
 kotlin/HesPopupWatch.kt | Assimilis popups while HES is closed. | HesPopupWatch, HesPopupJob
 kotlin/HesSecurity.kt | HES Security: app locks with the owner's PIN (drawn by the accessibility service, so they hold while HES is closed), sealed locks that cannot be lift… | HesSecurity, HesAdmin
 kotlin/HesSensors.kt | Everything the phone can sense, for HES and its addons: every hardware sensor (listed, and a short sample of the useful ones), steps today, how the p… | HesSensors
+kotlin/HesShare.kt | One encrypted line between two phones, over any pair of streams (Bluetooth or Wi-Fi). | ShareWire, ShareFlow, HesShare
 kotlin/HesUndo.kt | The undo window: before an automatic send, comment or post goes out, HES shows "Sending in 10 s · UNDO". | HesUndo, HesUndoReceiver
 kotlin/HesVault.kt | THE VAULT: passwords, cards and codes. | HesVault, VaultRules, VaultActivity
 kotlin/HesWakeWord.kt | Microphone foreground service backing [HesWakeWord] so Android 14+ allows background speech recognition without `logFgsApiBegin: FGS Logger Transacti… | HesWakeWordService, HesWakeWord
@@ -45,6 +46,7 @@ lib/hes/brain/skills.dart | A skill is a plain-text playbook in `assets/skills/*
 lib/hes/brain/token_meter.dart | Visible token usage: every call HES makes to a brain adds to today's total, the current chat's total and a per-brain split. | TokenMeter
 lib/hes/chat/chat_sessions.dart | One conversation with the Core. | ChatSession, ChatSessions
 lib/hes/controller/addon_glue.dart | What an add-on can have HES do: read the plan, act, keep a Drive note, sit on the home page, run while it is closed, and talk to other add-ons. | HesAddonGlue
+lib/hes/controller/devices_glue.dart | Other screens and other people: sharing close by, the TV, the earbuds, and one HES on phone and laptop. | HesDevicesGlue
 lib/hes/controller/growth_glue.dart | Following through: day records, slipping, weak hours, the evening talk, the Sunday review, and stats with reasons. | HesGrowthGlue
 lib/hes/controller/hands_glue.dart | Phone jobs with a plan, research, watchers and missions: the things HES does with its own hands. | HesHandsGlue
 lib/hes/controller/home_glue.dart | The home page's own needs: what happened while they were away, and what the big button does. | HesHomeGlue
@@ -54,6 +56,9 @@ lib/hes/controller/money_glue.dart | Money (counted, never moved) and the vault 
 lib/hes/controller/places_glue.dart | Where the player is, what is around, how long their ways take, and the rooms at home. | HesPlacesGlue
 lib/hes/controller/team_glue.dart | The team at work: asking a mind, the court, the night shift, the exam, and taking back what a mind did. | HesTeamGlue
 lib/hes/controller/terminal_glue.dart | Whole jobs for an agent CLI in HES's own Linux: "in the terminal, build me …". | HesTerminalGlue
+lib/hes/devices/buds.dart | HES in the earbuds: what it may say by itself while headphones are on. | Buds
+lib/hes/devices/nearby.dart | What goes to another HES close by. | Nearby
+lib/hes/devices/tv.dart | One television in the house. | Tv, TvRemote, CastLink, TvPage
 lib/hes/engine/addon_builder.dart | The addon builder: turns "make me chess", "a card game", "a maths helper that teaches me fractions step by step" into a working app inside HES. | AddonBuilder
 lib/hes/engine/addon_live.dart | One thing that happened inside an add-on: a user action ("move", "tap", "answer") or a state change. | AddonEvent, AddonLive, AddonWatcher, AddonCommentary
 lib/hes/engine/addon_perms.dart | Add-on permissions: what a forged add-on may reach beyond its sealed web view. | AddonPerms, AddonGate
@@ -146,6 +151,7 @@ lib/hes/ui/connectors_view.dart | System → Connected apps: embedded Composio v
 lib/hes/ui/core_tab.dart | CORE: talk to the System. | CoreTab
 lib/hes/ui/core_view.dart | The living Core: the exact VPS Assimilis Core (assets/core/*.js) in a transparent web view. | CoreView
 lib/hes/ui/council_card.dart | The Council's last step: the player's own tap (and their PIN for security changes). | 
+lib/hes/ui/devices_view.dart | DEVICES: the phone next to yours, the TV, the earbuds and the laptop. | HesDevicesView
 lib/hes/ui/diagram_view.dart | Where every box and line goes. | DiagramLayout, DiagramCard, DiagramPage
 lib/hes/ui/growth_view.dart | GROWTH: how the player follows through against their own normal, what is behind it, and where each stat comes from. | GrowthView, StatTestPage
 lib/hes/ui/guard_view.dart | FOCUS SHIELD: which apps the System guards, how (limit, until dailies, bedtime, always), Pacts and passes. | GuardView
@@ -159,6 +165,7 @@ lib/hes/ui/linux_view.dart | System → Built-in Linux: HES's own Ubuntu (no Ter
 lib/hes/ui/memory_vault_view.dart | System → Memory & Soul Vault: 1) Searchable, editable, pinnable Hermes/ICM Facts + one-tap Consolidate 2) Chronological Timeline + Screen Memory insp… | MemoryVaultView
 lib/hes/ui/mission_view.dart | One mission: its steps, what HES found, what it needs from the player. | MissionPage
 lib/hes/ui/money_view.dart | MONEY: this month, budgets, what comes back every month, and every payment. | MoneyView, VaultView
+lib/hes/ui/nearby_view.dart | SHARE: this phone and another HES next to it, over Bluetooth or the same Wi-Fi. | NearbyView
 lib/hes/ui/onboarding_view.dart | The Awakening: name, class and which maxing paths the System builds your dailies around. | OnboardingView
 lib/hes/ui/overlay_studio_view.dart | System → Popups, Overlays & Code Forge: - Manage programmable floating overlays, escalating nudges, interactive popup-games & alarm routines - Inspec… | OverlayStudioView, OverlayCodeEditorPage
 lib/hes/ui/phone_views.dart | SENSES: everything the phone measures, live, and what HES does with it. | SensesView, AutoReplyView, SecurityView

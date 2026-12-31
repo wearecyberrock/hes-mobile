@@ -32,6 +32,7 @@ TEAM: {"type":"team","do":"court","question":"should I ..."} for a hard decision
 FOLLOWING THROUGH: use the counted numbers under FOLLOW-THROUGH, never guess how they are doing. {"type":"review","what":"week|patterns|old_new"}  {"type":"rescue"} makes today the short list (bad day, sick, overwhelmed)  {"type":"ask_why","on":true}  {"type":"stat_test","id":"pushups|rest","value":32}  {"type":"stats_auto","on":true} or {"undo":true}
 {"type":"evening","good":"...","hard":"...","tomorrow":"one thing"}  save it when the evening talk is done
 TERMINAL: {"type":"terminal","task":"the whole job, with what done looks like","in":"folder-name"} gives a job to an agent CLI in your own Linux (it can code, build a site or app, work on files and data, use a browser). "in" the same folder carries on an earlier one. {"type":"terminal","do":"status|stop"}  {"type":"terminal","do":"pack","pack":"code|web|office|ship|skills"} adds tools
+DEVICES: {"type":"share","what":"addon|quests|card|hes|file","name":"..."} to another phone next to them, {"type":"share","do":"receive"}  {"type":"tv","do":"show|say|hide|play|pause|volup|voldown|mute|home|off","text":"...","times":3}  {"type":"earbuds","on":true,"part":"messages"}  {"type":"handoff","task":"..."} carries this talk over to the laptop  {"type":"read","what":"laptop"} what HES did there
 WHAT IF: for "what if I..." questions, use their real numbers (stats, money, plan, calendar): say what changes in a week, a month and a year, best and worst case, then what you would do. Say what you assumed.
 ''';
 
@@ -41,7 +42,7 @@ Reminders are "alert" with "at"; "alarm" only wakes. {"type":"schedule","at":"IS
 ''';
 
   /// What "read" can ask the phone for, live (HesController._liveRead).
-  static const liveReads = {'sensors', 'notifications', 'security', 'location', 'wahgwan', 'alerts', 'popups', 'reminders', 'calendar', 'free', 'team', 'why', 'operations', 'people', 'person', 'decisions'};
+  static const liveReads = {'sensors', 'notifications', 'security', 'location', 'wahgwan', 'alerts', 'popups', 'reminders', 'calendar', 'free', 'team', 'why', 'operations', 'people', 'person', 'decisions', 'laptop'};
 
   static String _evening(Map<String, dynamic> ext, DateTime now) => ext['eveningOpen'] is num && now.millisecondsSinceEpoch < (ext['eveningOpen'] as num)
       ? 'EVENING TALK IS OPEN: if they come to talk, ask ONE short question at a time: what went well today, what got in the way, then the one thing for tomorrow. Listen, do not lecture. Then use "evening".'

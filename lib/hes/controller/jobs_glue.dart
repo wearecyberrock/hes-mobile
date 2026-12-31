@@ -200,6 +200,7 @@ extension HesJobsGlue on HesController {
     final wait = no == 'quiet hours' && urgent && !n.muted.contains(kind);
     if (no != null && !wait) return no;
     n.shown(kind, now);
+    if (!wait && kind != 'buds' && buds.has('popups')) sayInEars('$title. $body');
     changed();
     await setPopup({
       'id': 'hes-$kind',

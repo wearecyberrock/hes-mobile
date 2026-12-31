@@ -218,7 +218,7 @@ class DriveMemory {
     final body = rest.join('\n').trim(), type = m['type']?.toLowerCase();
     String cut(String s, int n) => s.length > n ? '${s.substring(0, n)}…' : s;
     return {
-      'name': name, 'type': const {'memory', 'quest', 'reminder'}.contains(type) && (type != 'reminder' || DateTime.tryParse(m['at'] ?? '') != null) ? type : 'note', //
+      'name': name, 'type': const {'memory', 'quest', 'reminder', 'handoff'}.contains(type) && (type != 'reminder' || DateTime.tryParse(m['at'] ?? '') != null) ? type : 'note', //
       'title': cut(m['title'] ?? body.split('\n').first, 160), 'text': cut(body, 3000), 'at': ?m['at'], 'from': cut(m['from'] ?? 'an agent', 40), 'came': now,
     };
   }
@@ -228,6 +228,7 @@ class DriveMemory {
 
 /// The files HES writes, and what goes in each.
 const cloudTopics = {
+  'today': 'What is next, what is done today and what HES did',
   'goals': 'Your aim, missions and open quests',
   'people': 'Names, who they are and birthdays. Never your notes or promises',
   'decisions': 'What you decided and why. Private ones stay here',

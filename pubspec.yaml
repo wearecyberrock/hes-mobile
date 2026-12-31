@@ -98,6 +98,8 @@ dependency_overrides:
     path: local_plugins/flutter_overlay_window
 
 dev_dependencies:
+  integration_test:
+    sdk: flutter
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0

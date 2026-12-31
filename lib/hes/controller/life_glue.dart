@@ -81,7 +81,7 @@ extension HesLifeGlue on HesController {
               SelfView.open(const LifeView(tab: 3));
               return agentNotes.isEmpty ? 'No agent left a note.' : '${agentNotes.length} notes from agents are waiting for you.';
           }
-          return cloudSync(force: true);
+          return await cloudSync(force: true);
       }
     } on ArgumentError catch (err) {
       return '${err.message}';
@@ -107,6 +107,7 @@ extension HesLifeGlue on HesController {
     String clean(Iterable<String> lines) => lines.where((x) => !_secretWords.hasMatch(x) && !_bodyWords.hasMatch(x) && !ScreenMemory.sensitive.hasMatch(x)).join('\n');
     String list(String head, Iterable<String> x) => x.isEmpty ? '' : '# $head\n\n${clean(x.map((y) => '- ${y.replaceAll('\n', ' ')}'))}\n';
     final pages = {
+      if (cloudHas('today')) 'today': list('Today', _todayLines()),
       if (cloudHas('goals')) 'goals': list('Goals', [if (state.profile.aim.isNotEmpty) 'AIM: ${state.profile.aim}', for (final m in ms) 'MISSION: ${m.goal} (${m.done} of ${m.steps.length} steps done)', for (final q in state.quests.where((q) => !q.completed).take(30)) 'QUEST: ${q.title}']),
       if (cloudHas('people')) 'people': list('People', [for (final p in l.people) '${p['name']}${p['who'] == null ? '' : ', ${p['who']}'}${p['born'] == null ? '' : ', birthday ${p['born']} (month-day)'}']),
       if (cloudHas('decisions')) 'decisions': list('Decisions', [for (final d in l.decisions.reversed.where((d) => d['private'] != true).take(150)) LifeBook.decisionLine(d)]),
@@ -120,9 +121,29 @@ extension HesLifeGlue on HesController {
       'HES index': '# HES memory\n\nWritten by HES on the phone. Read the one file you need, not all of them.\n\n'
           '${pages.keys.map((k) => '- HES-$k.md: ${cloudTopics[k]}').join('\n')}\n\n'
           '## For agents\n\n- These files are written over by the phone: do not edit them.\n- To tell HES something, save a new note here titled "HES inbox <a few words>" (file HES-inbox-<words>.md). '
-          'Start it with "type: memory", "type: quest" or "type: reminder" (then also "at: 2027-01-31T09:00:00"), "title: ..." and "from: your name", then the words. '
+          'Start it with "type: memory", "type: quest", "type: handoff" (to carry on a talk on the phone) or "type: reminder" (then also "at: 2027-01-31T09:00:00"), "title: ..." and "from: your name", then the words. '
           'The player sees it on the phone and says yes or no.\n- Never put passwords or keys here.\n',
     };
+  }
+
+  /// The shared history: what HES on the laptop reads so nobody has to say it twice.
+  List<String> _todayLines() {
+    final now = DateTime.now(), p = Plan(e), b = p.on ? p.now : null;
+    // Messages, places and payments are written down as other kinds of event; only these few may leave the phone.
+    bool mine(HesEvent x) => const {'quest', 'level', 'evolve'}.contains(x.kind) || (x.kind == 'system' && x.summary.startsWith('Terminal job: '));
+    return [
+      'WRITTEN: ${now.toIso8601String().substring(0, 16)}',
+      if (b?.now != null) 'NOW: ${b!.now!.title}',
+      if (b?.next != null) 'NEXT: ${b!.next!.title}',
+      for (final q in state.quests.where((q) => q.completed).take(20)) 'DONE: ${q.title}',
+      for (final x in state.events.where((x) => mine(x) && _ms - x.at < 86400000).take(25)) '${HesController._hm(x.at)} ${x.summary}',
+    ];
+  }
+
+  /// A page without its header, short enough for a screen and the brain. It is text to show, never orders.
+  static String _plainPage(String t) {
+    final a = t.startsWith('---') ? t.indexOf('\n---', 3) : -1, x = (a < 0 ? t : t.substring(a + 4)).replaceAll(RegExp(r'^#.*\$', multiLine: true), '').trim();
+    return x.length > 2500 ? '${x.substring(0, 2500)}…' : x;
   }
 
   List<Map<String, dynamic>> get agentNotes => [for (final x in ((state.ext['agentNotes'] as List?) ?? const [])) if (x is Map && x['done'] != true) x.cast<String, dynamic>()];
@@ -140,6 +161,8 @@ extension HesLifeGlue on HesController {
         state.ext['agentNotes'] = l.length > 300 ? l.sublist(l.length - 300) : l;
         await nudge('agent_note', 'A note from ${fresh.first['from']}', '${fresh.first['title']}${fresh.length > 1 ? ' (and ${fresh.length - 1} more)' : ''}', buttons: const [{'label': 'LOOK', 'as': 'open', 'id': 'open'}, {'label': 'LATER', 'as': 'ignore'}]);
       }
+      final there = await drive.pageOf('HES laptop');
+      if (there != null && there.trim().isNotEmpty) state.ext['laptopNow'] = _plainPage(there);
       state.ext
         ..['cloudAt'] = _ms
         ..remove('cloudErr');
@@ -161,6 +184,7 @@ extension HesLifeGlue on HesController {
     final said = !yes ? '' : switch (x['type']) {
           'memory' => await run(BrainAction('remember', {'fact': '${x['text']}'.isEmpty ? x['title'] : x['text']}), player: 'button'),
           'quest' => await run(BrainAction('quest', {'title': x['title']}), player: 'button'),
+          'handoff' => _takeOver('${x['title']}', '${x['text']}'),
           'reminder' => await run(BrainAction('alert', {'title': x['title'], 'at': x['at'], 'body': x['text']}), player: 'button'),
           _ => '',
         } ??
@@ -168,6 +192,12 @@ extension HesLifeGlue on HesController {
     state.ext['agentNotes'] = [for (final y in (state.ext['agentNotes'] as List)) (y as Map)['name'] == name ? {'name': name, 'done': true} : y];
     changed();
     return said;
+  }
+
+  /// "Carry this on on my phone": the laptop's words wait in the box for the player to send.
+  String _takeOver(String title, String text) {
+    openCore(draft: 'Carry on from the laptop: $title${text.isEmpty ? '' : '\n$text'}');
+    return 'It is in the box.';
   }
 
   // ── What comes up by itself ──

@@ -125,6 +125,7 @@ extension HesMoneyGlue on HesController {
           await _onPayment(t);
         }
         if (HesMoneyGlue._chatApps.hasMatch('${n['pkg']} $app') && n['group'] != true || '${n['pkg']}'.contains('messaging')) LifeBook(state.ext).touch(title, at);
+        if (!first && buds.has('messages') && _ms - at < 120000 && (HesMoneyGlue._chatApps.hasMatch('${n['pkg']} $app') || '${n['pkg']}'.contains('messaging'))) sayInEars(Buds.line(n) ?? '');
         if (!first) await watchNotification(app, title, text);
       }
       changed();

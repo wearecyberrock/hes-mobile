@@ -233,10 +233,12 @@ object HesTriggers {
         val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         var first = true // Android reports what is already there when the callback starts
         audio = object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(d: Array<out AudioDeviceInfo>) { if (!first && d.any(::ears)) fire(c, "headphones_on"); first = false }
-            override fun onAudioDevicesRemoved(d: Array<out AudioDeviceInfo>) { if (d.any(::ears)) fire(c, "headphones_off") }
+            override fun onAudioDevicesAdded(d: Array<out AudioDeviceInfo>) { if (!first && d.any(::ears)) { fire(c, "headphones_on"); HesChannel.ears(true) }; first = false }
+            override fun onAudioDevicesRemoved(d: Array<out AudioDeviceInfo>) { if (d.any(::ears)) { fire(c, "headphones_off"); HesChannel.ears(false) } }
         }.also { am.registerAudioDeviceCallback(it, Handler(Looper.getMainLooper())) }
     }
+
+    fun earsOn(c: Context) = (c.getSystemService(Context.AUDIO_SERVICE) as AudioManager).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any(::ears)
 
     private fun ears(d: AudioDeviceInfo) = d.isSink && d.type in setOf(
         AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_USB_HEADSET, 26, // 26 = TYPE_BLE_HEADSET

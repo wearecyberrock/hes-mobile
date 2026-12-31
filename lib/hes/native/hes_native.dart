@@ -9,6 +9,9 @@ import 'package:flutter/services.dart';
 class HesNative {
   static const _ch = MethodChannel('com.assimilis.hes/system');
   static final StreamController<Map<String, dynamic>> _peerCtrl = StreamController<Map<String, dynamic>>.broadcast();
+  static final _shareCtrl = StreamController<Map<String, dynamic>>.broadcast();
+  /// near {name, at, paired}, code, offer, progress, done, got {text, files}, error.
+  static Stream<Map<String, dynamic>> get shareEvents => _shareCtrl.stream;
   static Stream<Map<String, dynamic>> get peerEvents => _peerCtrl.stream;
 
   static Future<T?> _call<T>(String m, [Map<String, dynamic>? a]) async {
@@ -34,6 +37,10 @@ class HesNative {
             if (dec is Map) _peerCtrl.add(dec.cast<String, dynamic>());
           } catch (_) {}
         }
+        return null;
+      }
+      if (c.method == 'shareEvent' && c.arguments is Map) {
+        _shareCtrl.add((_plain(c.arguments) as Map).cast<String, dynamic>());
         return null;
       }
       if (onEvent != null && c.arguments is Map) {
@@ -526,4 +533,19 @@ class HesNative {
       await _call<bool>('peerSend', {'json': jsonEncode(payload)}) ?? false;
 
   static Future<void> peerLeave() => _call('peerLeave');
+
+  // ── Sharing with another HES close by (HesShare.kt) ──
+  static Future<Map<String, dynamic>> shareReceive(String name) async {
+    final raw = await _call<String>('shareReceive', {'name': name});
+    return raw == null ? {'ok': false, 'error': 'Sharing needs the Android app.'} : (jsonDecode(raw) as Map).cast<String, dynamic>();
+  }
+
+  static Future<bool> shareVisible() async => await _call<bool>('shareVisible') ?? false;
+  static Future<void> shareScan() => _call('shareScan');
+  static Future<void> shareSend(String at, String manifest, List<String> paths) => _call('shareSend', {'at': at, 'manifest': manifest, 'paths': paths});
+  static Future<void> shareReply(bool yes) => _call('shareReply', {'yes': yes});
+  static Future<void> shareStop() => _call('shareStop');
+  static Future<String?> apkPath() => _call<String>('apkPath');
+  static Future<bool> earsOn() async => await _call<bool>('earsOn') ?? false;
+  static Future<bool> castSettings() async => await _call<bool>('castSettings') ?? false;
 }

@@ -39,6 +39,7 @@ import 'growth_view.dart';
 import 'life_view.dart';
 import 'money_view.dart';
 import 'team_view.dart';
+import 'devices_view.dart';
 import 'places_view.dart';
 import 'hes_ui.dart';
 import 'launcher_view.dart';
@@ -159,6 +160,7 @@ class SystemTab extends StatelessWidget {
             color: AutoMode(hes.state.ext).killed ? Hes.red : Hes.gold),
         tile(Icons.notifications_active_outlined, 'Reminders & popups', 'Shown over any app, even when HES is closed · harder to dismiss each time you ignore them', () => const PopupsView(), color: Hes.gold),
         tile(Icons.mark_chat_unread_outlined, 'Messages & auto-reply', 'Notification feed · HES answers WhatsApp for you', () => const AutoReplyView()),
+        tile(Icons.devices_other, 'Devices', 'Share phone to phone · TV · earbuds · laptop', () => const HesDevicesView(), color: Hes.blue),
         tile(Icons.place_outlined, 'Places', 'Your places, trips, rooms, and what is around you', () => const PlacesView(), color: Hes.green),
         tile(Icons.sensors, 'Senses', 'Steps, motion, compass, light, battery, signal, location', () => const SensesView(), color: Hes.green),
         tile(Icons.key_outlined, 'Vault', 'Passwords, cards and codes · your fingerprint or PIN opens it, the AI never sees it', () => const VaultView(), color: Hes.gold),

@@ -48,6 +48,10 @@ Add a section here in the same commit as any change the player can notice, in pl
 - Popups page: quiet hours, how many a day, and which kinds I may bring up, all in one place.
 - Terminal jobs: "in the terminal, build me a website for…". Claude Code, Codex, Antigravity or Gemini works on it alone for up to an hour, then you get the files. "Carry on" works, it leaves notes.
 - Toolbox for the terminal agents: coding tools, a real browser, Word, Excel, PowerPoint and PDF, putting sites online, and ready-made skills. One tap each, or INSTALL ALL.
+- Share with a phone next to you, over Bluetooth or Wi-Fi and with no internet: files, an add-on, your quests, your contact card, or HES itself. Both screens show the same six digits first, and only you two can read it. Passwords, places and private memories cannot be sent.
+- TV: I find your Chromecast, Roku, Samsung or LG, put my big screen on it (time, what is next, your quests) and I am its remote. A laptop on HDMI works too.
+- Earbuds: put them in and I say what is next, your reminders and who wrote, if you want. Hold their button to talk to me. I never read codes out loud.
+- One HES on phone and laptop: they share what was done today through the Drive memory. "Carry this on on the laptop" takes the talk with it, and the laptop can hand one back.
 
 ## Talk, diagrams, Work and update memory
 - Talking back and forth keeps going when you are quiet, and one cut-off line no longer blocks the next.

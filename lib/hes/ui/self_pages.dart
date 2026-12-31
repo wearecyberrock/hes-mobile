@@ -11,6 +11,8 @@ import 'brain_view.dart';
 import 'connectors_view.dart';
 import 'growth_view.dart';
 import 'money_view.dart';
+import 'devices_view.dart';
+import 'nearby_view.dart';
 import 'places_view.dart';
 import 'guard_view.dart';
 import 'launcher_view.dart';
@@ -66,6 +68,8 @@ class SelfPages {
     'updates': ('Updates & backup', () => const UpdatesView()),
     'settings': ('Settings', () => const SettingsView()),
     'linux': ('Built-in Linux', () => const LinuxView()),
+    'devices': ('Devices', () => const HesDevicesView()),
+    'share': ('Share', () => const NearbyView()),
     'popups': ('Reminders & popups', () => const PopupsView()),
   };
 
@@ -80,7 +84,7 @@ class SelfPages {
     'agents': 'shadow_army', 'auto mode': 'auto_mode', 'connectors': 'connected_apps', 'connected apps': 'connected_apps',
     'auto-reply': 'messages', 'auto reply': 'messages', 'update': 'updates', 'backup': 'updates', 'built-in linux': 'linux',
     'alerts': 'popups', 'reminders': 'popups', 'popup': 'popups', 'alert': 'popups', 'reminder': 'popups',
-    'agent clis': 'linux', 'claude code': 'linux', 'antigravity': 'linux', 'terminal': 'linux', 'system shop': 'shop',
+    'tv': 'devices', 'remote': 'devices', 'earbuds': 'devices', 'laptop': 'devices', 'bluetooth': 'share', 'nearby': 'share', 'agent clis': 'linux', 'claude code': 'linux', 'antigravity': 'linux', 'terminal': 'linux', 'system shop': 'shop',
   };
 
   static String? keyFor(String name) {

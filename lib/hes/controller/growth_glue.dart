@@ -60,6 +60,10 @@ extension HesGrowthGlue on HesController {
         PopupsView.openAddon(button);
       case 'birthday' || 'promise' || 'quiet' || 'check_back' || 'letter' || 'write_letter' || 'agent_note':
         await _lifePopup(kind, button);
+      case 'buds' when button == 'yes' || button == 'no':
+        buds.set('on', button == 'yes');
+        changed();
+        if (button == 'yes') sayInEars('Good. I am here.');
       case 'evening' when button == 'talk':
         openCore(draft: 'Evening talk: ');
       case 'mission':

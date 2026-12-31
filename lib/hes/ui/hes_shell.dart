@@ -75,6 +75,11 @@ class _HesShellState extends State<HesShell> {
             Get.until((r) => r.isFirst);
             _home.value = false;
             _tab.value = 2; // Core tab
+          case 'earbudTalk':
+            Get.until((r) => r.isFirst);
+            _home.value = false;
+            _tab.value = 2; // Core tab
+            await hes.earbudTalk();
           case 'coreOrbOcr':
             Get.until((r) => r.isFirst);
             _home.value = false;
@@ -85,6 +90,8 @@ class _HesShellState extends State<HesShell> {
       onEvent: (method, args) async {
         if (method == 'overlayEvent') {
           await hes.handleOverlayEvent(args);
+        } else if (method == 'ears') {
+          await hes.earsChanged(args['on'] == true);
         } else if (method == 'wakeWord') {
           Get.until((r) => r.isFirst);
           _home.value = false;

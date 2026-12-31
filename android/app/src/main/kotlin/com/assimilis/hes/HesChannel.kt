@@ -26,6 +26,9 @@ object HesChannel {
     var launchedAsHome = false
     @Volatile var pendingShared: Map<String, Any?>? = null
 
+    /** Headphones went on or off: HES may start talking in them (devices/buds.dart). */
+    fun ears(on: Boolean) = android.os.Handler(android.os.Looper.getMainLooper()).post { runCatching { channel?.invokeMethod("ears", mapOf("on" to on)) } }
+
     fun register(engine: FlutterEngine, activity: Activity) {
         val ctx = activity.applicationContext
         val ch = MethodChannel(engine.dartExecutor.binaryMessenger, NAME)
@@ -393,6 +396,16 @@ object HesChannel {
                         )
                         result.success(true)
                     }
+                    // ── Sharing with another HES close by (HesShare.kt) ──
+                    "shareReceive" -> result.success(HesShare.receive(ctx, call.argument<String>("name") ?: "HES"))
+                    "shareVisible" -> result.success(HesShare.visible(activity))
+                    "shareScan" -> { HesShare.scan(ctx); result.success(true) }
+                    "shareSend" -> { HesShare.send(ctx, call.argument<String>("at") ?: "", call.argument<String>("manifest") ?: "{}", call.argument<List<String>>("paths") ?: emptyList()); result.success(true) }
+                    "shareReply" -> { HesShare.reply(call.argument<Boolean>("yes") == true); result.success(true) }
+                    "shareStop" -> { HesShare.stop(); result.success(true) }
+                    "earsOn" -> result.success(HesTriggers.earsOn(ctx))
+                    "castSettings" -> result.success(runCatching { activity.startActivity(Intent("android.settings.CAST_SETTINGS")) }.isSuccess)
+                    "apkPath" -> result.success(ctx.applicationInfo.sourceDir)
                     // ── Offline Wi-Fi LAN & Bluetooth P2P Multiplayer Bridge (HesPeerBridge.kt) ──
                     "peerHost" -> {
                         val game = call.argument<String>("game") ?: "HES Game"

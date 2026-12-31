@@ -61,6 +61,10 @@ class BrainAction {
     'person', // {do: add|note|promise|kept|talked|remove|list, name, who?, born?, every?, like?, text?, by?}  (engine/life.dart)
     'decision', // {do: keep|judge|remove|list, what, why?, expect?, instead?, days?, private?, result?, lesson?}
     'letter', // {text, when: date|bad_day|rank_up}  a message to their future self
+    'share', // {do?: receive, what?: file|addon|quests|card|hes, name?}  to another HES close by, over Bluetooth or Wi-Fi
+    'tv', // {do: show|say|hide|find|mirror|play|pause|volup|voldown|mute|home|back|up|down|left|right|ok|off, text?, times?}
+    'earbuds', // {on, part?: brief|popups|messages}
+    'handoff', // {task?, agent?}  carry this talk over to the laptop
     'terminal', // {do: run|stop|status|pack, task, in?: folder, cli?: claude|agy|codex|gemini, pack?}  a whole job for an agent CLI in HES's own Linux
     'cloud_memory', // {do: on|off|now|inbox, folder?}  HES's memory files in Google Drive (sync/drive_memory.dart)
     'stat_test', // {id, value}  a measured test result (engine/stat_lab.dart)

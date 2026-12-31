@@ -5,7 +5,7 @@ extension HesTerminalGlue on HesController {
   TerminalJobs get terminal => TerminalJobs(state.ext);
 
   Future<String?> _runTerminal(BrainAction a) async {
-    if (a.type != 'terminal') return null;
+    if (a.type != 'terminal') return _runDevices(a);
     final t = terminal, run = t.running;
     switch (a.str('do', 'run').toLowerCase()) {
       case 'stop':
