@@ -276,6 +276,18 @@ class Money {
     ].join('\n');
   }
 
+  /// For the file in Drive: whole months by category, never a shop, an account or one payment.
+  String cloudPage() {
+    final out = <String>[];
+    for (var i = 0; i < 6; i++) {
+      final m = DateTime(now.year, now.month - i), l = month(m);
+      if (l.isEmpty) continue;
+      final t = totals(l);
+      out.add('- ${m.year}-${'${m.month}'.padLeft(2, '0')}: out ${_h(t.out)}, in ${_h(t.income)}${t.cats.isEmpty ? '' : ' (${t.cats.entries.take(8).map((c) => '${c.key} ${_h(c.value)}').join(', ')})'}');
+    }
+    return out.isEmpty ? '' : '# Money by month\n\n${out.join('\n')}\n';
+  }
+
   /// For the AI: totals only, never single payments.
   String brief() {
     final l = month();

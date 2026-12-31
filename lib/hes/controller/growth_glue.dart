@@ -56,6 +56,8 @@ extension HesGrowthGlue on HesController {
         openCore(draft: 'A payment on my account was not me. Tell me what to do right now to stop it: ');
       case 'place' when button == 'name':
         SelfView.open(const PlacesView());
+      case 'birthday' || 'promise' || 'quiet' || 'check_back' || 'letter' || 'write_letter' || 'agent_note':
+        await _lifePopup(kind, button);
       case 'evening' when button == 'talk':
         openCore(draft: 'Evening talk: ');
       case 'mission':

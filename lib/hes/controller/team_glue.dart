@@ -6,7 +6,7 @@ extension HesTeamGlue on HesController {
   int get _ms => DateTime.now().millisecondsSinceEpoch;
 
   Future<String?> _runTeam(BrainAction a) async {
-    if (a.type != 'team') return null;
+    if (a.type != 'team') return _runLife(a);
     final t = team, m = Team.mind(a.str('who')), q = a.str('question', a.str('text'));
     switch (a.str('do', q.isEmpty ? 'list' : m == null ? 'court' : 'ask')) {
       case 'ask':

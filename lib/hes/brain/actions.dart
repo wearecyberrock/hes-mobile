@@ -58,6 +58,10 @@ class BrainAction {
     'money', // {do: add|report|budget|rate|afford|subs|kind|remove|scan, amount?, currency?, who?, cat?, in?, months?}
     'vault', // {do: open|list}  never carries a value
     'team', // {do: list|ask|court|talk|on|off|undo|shift|exam|note, who?, question?, id?}  (engine/team.dart)
+    'person', // {do: add|note|promise|kept|talked|remove|list, name, who?, born?, every?, like?, text?, by?}  (engine/life.dart)
+    'decision', // {do: keep|judge|remove|list, what, why?, expect?, instead?, days?, private?, result?, lesson?}
+    'letter', // {text, when: date|bad_day|rank_up}  a message to their future self
+    'cloud_memory', // {do: on|off|now|inbox, folder?}  HES's memory files in Google Drive (sync/drive_memory.dart)
     'stat_test', // {id, value}  a measured test result (engine/stat_lab.dart)
     'stats_auto', // {on?} or {undo: true}
     'evening', // {good, hard, tomorrow}  the evening talk

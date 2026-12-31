@@ -47,6 +47,7 @@ lib/hes/chat/chat_sessions.dart | One conversation with the Core. | ChatSession,
 lib/hes/controller/growth_glue.dart | Following through: day records, slipping, weak hours, the evening talk, the Sunday review, and stats with reasons. | HesGrowthGlue
 lib/hes/controller/hands_glue.dart | Phone jobs with a plan, research, watchers and missions: the things HES does with its own hands. | HesHandsGlue
 lib/hes/controller/jobs_glue.dart | Scheduled jobs, quiet hours and the one manager for what HES says by itself. | HesJobsGlue
+lib/hes/controller/life_glue.dart | People, decisions, letters from past them, and HES's memory in Google Drive. | HesLifeGlue
 lib/hes/controller/money_glue.dart | Money (counted, never moved) and the vault (names only on this side; values stay in the phone's security chip). | HesMoneyGlue
 lib/hes/controller/places_glue.dart | Where the player is, what is around, how long their ways take, and the rooms at home. | HesPlacesGlue
 lib/hes/controller/team_glue.dart | The team at work: asking a mind, the court, the night shift, the exam, and taking back what a mind did. | HesTeamGlue
@@ -67,6 +68,7 @@ lib/hes/engine/engine.dart | Injected clock so the rules are testable. | HesCloc
 lib/hes/engine/fixer.dart | THE FIXER's memory: what went wrong on the phone and what worked instead, so the same wall is hit once. | Fixer
 lib/hes/engine/icm_memory.dart | One structured memory fact in HES's Hermes/ICM 3-tier memory system. | MemoryFact, MemoryEpisode, SoulBodyProfile, IcmMemory
 lib/hes/engine/jobs.dart | SCHEDULED JOBS: something HES does by itself later ("at 5pm text Mom I'm on my way", "every weekday at 6 read me my brief", "tonight at 9 post it"). | Job, Jobs
+lib/hes/engine/life.dart | Three things HES keeps for the player besides the plan: the PEOPLE who matter, the DECISIONS they made and what came of them, and LETTERS from past t… | LifeBook
 lib/hes/engine/missions.dart | One big goal HES works on over days, one step at a time. | Mission, Missions
 lib/hes/engine/models.dart |  | StatId, StatInfo, MaxPath, MaxPathInfo, QuestKind, Quest, DailyTemplate, ShopItem
 lib/hes/engine/money.dart | One movement of money. | Txn, Money
@@ -97,6 +99,7 @@ lib/hes/phone/undo_window.dart | The undo window: an automatic send, comment or 
 lib/hes/security/security_center.dart | HES Security, the Dart half: the PIN (stored only as a salted SHA-256), locked and sealed apps, the theft-command secret, the log of intruder signs, … | SecurityCenter
 lib/hes/signals/live_telemetry.dart | Reactive real-time telemetry from Android sensors + paired Samsung Watch / Wear OS / BLE heart-rate devices. | LiveTelemetry
 lib/hes/signals/phone_signals.dart | One date of phone signals (from `PhoneSignals.kt`). | DaySignals, SignalDigest
+lib/hes/sync/drive_memory.dart | HES's memory in Google Drive, so other agents (HES on the laptop, Claude, Codex…) know what HES knows. | DriveMemory
 lib/hes/sync/hes_api.dart | The pairing bundle Assimilis shows once under HES → Connect → Pair a device. | HesPairing, HesPopup, HesApi, HesApiError
 lib/hes/sync/hes_update.dart | One published HES build: GitHub release "build-N" with an arm64 APK. | HesRelease, UpdateStep, HesUpdater
 lib/hes/sync/plan_share.dart |  | PlanMove, PlanShare
@@ -144,6 +147,7 @@ lib/hes/ui/hes_shell.dart | Root of the app. | HesShell
 lib/hes/ui/hes_ui.dart | The HES [ SYSTEM ] look: the Assimilis graphite panels with the violet of HES on the desktop. | Hes, HesPage, SysGrid, SysPanel, SysHeader, FogLock
 lib/hes/ui/holo_widgets.dart | Custom holographic 240-degree radial arc gauge with tick marks, ambient glow, and live animated sweep. | HoloArcGauge, LiveEcgWaveform, HoloPill, HoloNavDock
 lib/hes/ui/launcher_view.dart | Settings for using HES as the phone's home screen. | LauncherSettingsView, HomeScreen, AppDrawer, AppGrid
+lib/hes/ui/life_view.dart | LIFE: the people who matter, decisions with their reasons, messages from past you, and HES's memory in Drive. | LifeView
 lib/hes/ui/linux_view.dart | System → Built-in Linux: HES's own Ubuntu (no Termux) with Claude Code and Antigravity. | LinuxView, LinuxTerminalView
 lib/hes/ui/memory_vault_view.dart | System → Memory & Soul Vault: 1) Searchable, editable, pinnable Hermes/ICM Facts + one-tap Consolidate 2) Chronological Timeline + Screen Memory insp… | MemoryVaultView
 lib/hes/ui/mission_view.dart | One mission: its steps, what HES found, what it needs from the player. | MissionPage

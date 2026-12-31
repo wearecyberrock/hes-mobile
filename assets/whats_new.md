@@ -25,6 +25,9 @@ Add a section here in the same commit as any change the player can notice, in pl
 - Vault: passwords, cards and codes behind your fingerprint or PIN. I can fill a checkout for you without ever seeing the numbers, and you press Pay yourself.
 - "Tell me when an app sends…" watchers now really watch your notifications.
 - Android's cloud backup no longer takes your body, places or money data.
+- Life: the people who matter (birthdays, what they told you, what you promised, when you last talked), your decisions with the reason, and messages from past you that come back on a bad day, on a date or when you rank up.
+- "Was it right?": a month after a decision I ask, and I remember what you learned.
+- My memory in Google Drive: small text files your other agents can read. The phone writes them itself. Agents can leave me a note there, and nothing happens with it until you say yes. Turn it on in Life → Drive.
 - My team: Judge 1 and Judge 2 (they were Guard and Heart), a Lawyer, a Crowd, the Fixer, the Updater and Efficiency. Each has its own memory. Ask one, talk to one, or say "ask the court if I should…".
 - Operations: everything my team does by itself, with the reason, and UNDO. "Why did you do that?" is answered from it.
 - Night shift on the charger: I look at errors, learn from the times you said "no, not that", and tidy my memory.

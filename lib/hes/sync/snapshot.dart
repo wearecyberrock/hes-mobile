@@ -31,7 +31,8 @@ class HesSnapshot {
   /// Never leaves this phone in a sync (AGENTS.md, Privacy Vault): body, biometrics, test results and where they go.
   static const phoneOnly = {'soulBody', 'biometric_raids', 'healthSeen', 'healthAt', 'statTests', 'statLog', 'editUndo', //
     'places', 'placeVisits', 'placeTrips', 'placeTail', 'placeLastSteps', 'placeAsked', 'rooms', //
-    'money', 'moneyBudgets', 'moneyRates', 'moneyLearn', 'moneyCur', 'moneyAsked'};
+    'money', 'moneyBudgets', 'moneyRates', 'moneyLearn', 'moneyCur', 'moneyAsked', //
+    'people', 'letters', 'lifeAsk', 'agentNotes'};
 
   /// The only parts of a day record that are synced. Heart, workouts and watch sleep are not here on purpose.
   static const dayKeys = {'done', 'all', 'first', 'xp', 'missed', 'opened', 'screen', 'night', 'pickups', 'steps', 'pull', 'tomorrow'};

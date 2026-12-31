@@ -56,6 +56,7 @@ import 'engine/calendar.dart';
 import 'engine/fixer.dart';
 import 'engine/missions.dart';
 import 'engine/money.dart';
+import 'engine/life.dart';
 import 'engine/places.dart';
 import 'engine/team.dart';
 import 'engine/pulse.dart';
@@ -102,11 +103,13 @@ import 'tools/termux_cli.dart';
 import 'tools/builtin_linux.dart';
 import 'ui/council_card.dart';
 import 'ui/self_pages.dart';
+import 'ui/life_view.dart';
 import 'ui/money_view.dart';
 import 'ui/places_view.dart';
 import 'ui/popups_view.dart';
 import 'security/security_center.dart';
 import 'signals/phone_signals.dart';
+import 'sync/drive_memory.dart';
 import 'sync/hes_api.dart';
 import 'sync/hes_update.dart';
 import 'sync/plan_share.dart';
@@ -124,6 +127,7 @@ part 'controller/growth_glue.dart';
 part 'controller/places_glue.dart';
 part 'controller/money_glue.dart';
 part 'controller/team_glue.dart';
+part 'controller/life_glue.dart';
 
 class ChatLine {
   final bool fromPlayer;
@@ -695,6 +699,11 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'alerts' || 'popups' || 'reminders':
         await refreshPopups();
         return popupsReport();
+      case 'people' || 'person':
+        final l = LifeBook(state.ext).people;
+        return 'PEOPLE THEY KEEP:\n${l.isEmpty ? 'nobody yet' : l.map((p) => '- ${LifeBook(state.ext).about(p, DateTime.now())}').join('\n')}';
+      case 'decisions':
+        return 'DECISIONS (oldest first):\n${LifeBook(state.ext).decisions.reversed.take(60).toList().reversed.map(LifeBook.decisionLine).join('\n')}\n${LifeBook(state.ext).record}';
       case 'team' || 'why' || 'operations':
         return 'WHAT MY TEAM DID AND WHY (newest first):\n${team.ops.isEmpty ? 'nothing yet' : team.ops.reversed.take(15).map(Team.line).join('\n')}\n'
             'GAME MASTER:\n${state.events.where((x) => x.kind == 'gm').take(8).map((x) => '${_hm(x.at)} ${x.summary}').join('\n')}\n${popupsReport()}';
@@ -760,7 +769,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   /// HES's own yes/no card, which only the player can tap (tests answer it themselves).
   Future<bool> Function(String title, String body, {String yes}) askYes = askCard;
-  bool _placesBusy = false, _jobsBusy = false, _handsBusy = false, _handsStop = false, _missionBusy = false, _watchersBusy = false, _notesBusy = false, _shiftBusy = false;
+  bool _placesBusy = false, _jobsBusy = false, _handsBusy = false, _handsStop = false, _missionBusy = false, _watchersBusy = false, _notesBusy = false, _shiftBusy = false, _cloudBusy = false;
 
   int _wahgwanAt = 0;
 
@@ -839,6 +848,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     unawaited(placesTick().catchError((_) {}));
     unawaited(moneyTick().catchError((_) {}));
     unawaited(teamTick().catchError((_) {}));
+    unawaited(lifeTick().catchError((_) {}));
     unawaited(missionsTick().catchError((_) {}));
     unawaited(_phoneWork(full: DateTime.now().minute % 10 == 0));
     if (state.settings.gameMaster) unawaited(review());
@@ -2451,6 +2461,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
       final r = await HesMessenger.instance.send(app: app, to: to, text: text, send: send);
       if (r != null) {
         e.event('system', 'Message to $to ($app): $text');
+        if (send) LifeBook(state.ext).touch(to, DateTime.now().millisecondsSinceEpoch);
         return r;
       }
     } catch (err) {
