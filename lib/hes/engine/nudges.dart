@@ -34,6 +34,12 @@ class Nudges {
   List<Map> get _log => (_c['log'] is List ? _c['log'] as List : const []).whereType<Map>().toList();
 
   /// Whether HES may speak up about [kind] now; else why not. [urgent] skips the limit and the gap, never quiet hours.
+  /// When the quiet hours that hold now are over.
+  DateTime quietEnds(DateTime now) {
+    final m = now.hour * 60 + now.minute;
+    return DateTime(now.year, now.month, now.day + (m >= to ? 1 : 0), to ~/ 60, to % 60);
+  }
+
   String? refuse(String kind, DateTime now, {bool urgent = false}) {
     if (quiet(now)) return 'quiet hours';
     if (muted.contains(kind)) return 'turned off';

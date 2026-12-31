@@ -21,7 +21,7 @@ extension HesJobsGlue on HesController {
         changed();
         return n.quietOn ? 'Quiet from ${Plan.hm(n.from)} to ${Plan.hm(n.to)}. Your own reminders and alarms still come. At most ${n.perDay} popups of my own a day.' : 'Quiet hours are off.';
     }
-    return null;
+    return _runHands(a, player: player);
   }
 
   // ── Jobs ──
@@ -184,7 +184,9 @@ extension HesJobsGlue on HesController {
   /// Returns why it did not show, or null when it did.
   Future<String?> nudge(String kind, String title, String body, {List<Map<String, dynamic>>? buttons, bool urgent = false}) async {
     final n = Nudges(state.ext), now = DateTime.now(), no = n.refuse(kind, now, urgent: urgent);
-    if (no != null) return no;
+    // Something that matters is kept until quiet hours are over; the rest is dropped.
+    final wait = no == 'quiet hours' && urgent && !n.muted.contains(kind);
+    if (no != null && !wait) return no;
     n.shown(kind, now);
     changed();
     await setPopup({
@@ -192,7 +194,7 @@ extension HesJobsGlue on HesController {
       'title': title,
       'body': body,
       'tag': 'HES',
-      'at': now.add(const Duration(seconds: 2)).toIso8601String(),
+      'at': (wait ? n.quietEnds(now) : now.add(const Duration(seconds: 2))).toIso8601String(),
       'style': 'banner',
       'escalate': false,
       'after': 0,

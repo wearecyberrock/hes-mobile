@@ -111,6 +111,10 @@ object HesChannel {
                     "takeLaunchAlarm" -> result.success(HesAlarms.takeRinging(ctx))
                     // ── Calendar ──
                     "calendarEvents" -> result.success(events(ctx, call.argument<Int>("days") ?: 7))
+                    "liveTask" -> {
+                        HesLive.show(ctx, call.argument<String>("title"), call.argument<String>("text") ?: "")
+                        result.success(true)
+                    }
                     "calendarRange" -> {
                         val a = (call.argument<Number>("from")!!).toLong(); val b = (call.argument<Number>("to")!!).toLong()
                         background(activity, result) { eventsBetween(ctx, a, b, 1500) }

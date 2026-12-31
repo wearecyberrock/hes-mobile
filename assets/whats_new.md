@@ -10,6 +10,13 @@ Add a section here in the same commit as any change the player can notice, in pl
 - "At 5pm text mom I'm on my way": I show you the exact words once, then it goes out by itself, even with the phone locked.
 - Popups you did not set wait for quiet hours to end, have a daily limit, and get rarer when you keep closing them.
 - A popup's buttons can only do what you allowed that popup to do.
+- Phone jobs are planned first, in parts, and each part must be proven on the screen before I go on. Stuck? I try another way, up to three times, and remember what worked.
+- 50 steps is normal, up to 1,000 when you ask. "Keep going" carries on an unfinished job. The notification has a STOP button.
+- Words on a screen can no longer give me orders. Only you can. And after a Send or Pay button I never press it twice.
+- "Research …": I search, read the pages myself, look again for what is missing, and give you the answer with sources.
+- "Watch this page / price / search": I tell you when it changes or drops below your number.
+- Missions: give me a big goal. I split it up, work on it by myself for days, and ask when I need you.
+- "Is this a scam?" works with no internet.
 - One Plan page: Today with what is coming, a calendar by the hour, week, month and year, your timetable, and the library. The Work page moved in here.
 
 ## Talk, diagrams, Work and update memory

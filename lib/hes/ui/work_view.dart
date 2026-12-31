@@ -3,6 +3,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../brain/actions.dart';
+import '../engine/missions.dart';
+import '../engine/watchers.dart';
+import 'mission_view.dart';
+
 import '../brain/skills.dart';
 import '../engine/diagram.dart';
 import '../hes_controller.dart';
@@ -130,6 +135,14 @@ class _LibraryBodyState extends State<LibraryBody> {
             color: Hes.gold, onTap: () => hes.openCore(), trailing: TextButton(onPressed: hes.stopAnswer, child: const Text('STOP'))),
       for (final b in hes.building.entries) _row(Icons.construction, b.key, b.value, color: Hes.gold, onTap: () => SelfView.open(const AddonsView())),
     ];
+    out.addAll([
+      if (hes.handsBusy) _row(Icons.touch_app_outlined, 'Working', hes.syncStatus.value, color: Hes.gold, trailing: TextButton(onPressed: hes.stopHands, child: const Text('STOP'))),
+      for (final m in Missions(hes.state.ext).all.where((m) => m.status == 'going' || m.status == 'waiting'))
+        _row(Icons.flag_outlined, m.goal, m.status == 'waiting' ? 'Waits for you: ${m.question}' : '${m.done} of ${m.steps.length} steps${m.next == null ? '' : ' · next: ${m.next!['do']}'}', color: m.status == 'waiting' ? Hes.gold : Hes.sys, onTap: () => Get.to(() => MissionPage(m.id))),
+      for (final w in Watchers(hes.state.ext).all)
+        _row(Icons.visibility_outlined, w.title, [if (w.when.isNotEmpty) w.when, if ('${w.m['note'] ?? ''}'.isNotEmpty) '${w.m['note']}'].join(' · '),
+            trailing: IconButton(tooltip: 'Stop watching', icon: const Icon(Icons.close, size: 18), onPressed: () => hes.run(BrainAction('watcher', {'do': 'remove', 'id': w.id})))),
+    ]);
     return out.isEmpty ? [_row(Icons.check_circle_outline, 'Nothing is running', 'Work you hand over shows here until it is done.')] : out;
   }
 

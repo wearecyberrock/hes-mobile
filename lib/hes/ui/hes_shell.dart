@@ -61,6 +61,8 @@ class _HesShellState extends State<HesShell> {
             await hes.reconcile();
           case 'notificationPosted' || 'securityEvent':
             hes.nativeEvent(m);
+          case 'stopTask':
+            hes.stopHands();
           case 'jobDue':
             await hes.jobsTick();
           case 'alertEvent':

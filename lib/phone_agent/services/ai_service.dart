@@ -67,7 +67,7 @@ class AiService {
   String? _apiKey;
   String _baseUrl = _defaultBaseUrl;
   String _model = _defaultModel;
-  int _maxSteps = 15;
+  int _maxSteps = 50;
   bool _disableMaxSteps = false;
   double _temperature = 1.0;
   int _maxTokens = 1024;
@@ -126,7 +126,7 @@ Answer questions, explain concepts, brainstorm, write emails/messages, and chat 
     _apiKey = prefs.getString('api_key');
     _baseUrl = prefs.getString('api_base_url') ?? _defaultBaseUrl;
     _model = prefs.getString('api_model') ?? _defaultModel;
-    _maxSteps = prefs.getInt('api_max_steps') ?? 15;
+    _maxSteps = switch (prefs.getInt('api_max_steps')) { null || 15 => 50, final n => n }; // 15 was the old default
     _disableMaxSteps = prefs.getBool('api_disable_max_steps') ?? false;
     _temperature = prefs.getDouble('api_temperature') ?? 1.0;
     _maxTokens = prefs.getInt('api_max_tokens') ?? 1024;
@@ -201,7 +201,7 @@ Answer questions, explain concepts, brainstorm, write emails/messages, and chat 
   String get baseUrl => _baseUrl;
   String get model => _model;
   String get apiKey => _apiKey ?? '';
-  int get maxSteps => _disableMaxSteps ? 999 : _maxSteps;
+  int get maxSteps => _disableMaxSteps ? 1000 : _maxSteps;
   int get rawMaxSteps => _maxSteps; // For the slider UI
   bool get disableMaxSteps => _disableMaxSteps;
   double get temperature => _temperature;

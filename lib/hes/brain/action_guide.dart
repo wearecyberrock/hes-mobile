@@ -1,4 +1,6 @@
 import '../engine/jobs.dart';
+import '../engine/missions.dart';
+import '../engine/watchers.dart';
 
 /// The newer actions, told to every brain (brain_router.dart puts this in both prompts). One short line each.
 class ActionGuide {
@@ -7,6 +9,17 @@ LATER & REMINDERS: a reminder is ALWAYS "alert" (it pops up once at its time wit
 {"type":"schedule","at":"2026-12-06T17:00:00","days":[1,2,3,4,5],"do":{"type":"send_message","app":"whatsapp","to":"Mom","text":"the exact words"}}  (HES does "do" by itself at that time; "days" only when it repeats. "do" can be send_message, voice_note, post, phone_task, run_script, tool, brief, research, quest, laptop, open_app, set_phone_setting. HES shows them the exact words for one yes: do not ask again in the chat)
 {"type":"unschedule","match":"words from it"}  {"type":"quiet_hours","from":"22:30","to":"06:30","on":true,"per_day":6}
 {"type":"read","what":"calendar","days":7}  {"type":"read","what":"free","days":3}  (their events, reminders, alarms and jobs; when they are free)
+WORK: {"type":"phone_task","goal":"...","steps":300}  ("steps" only when they ask for a long job; 50 is normal, 1000 the most)  {"type":"keep_going"}  (the last phone job was not finished and they want it to go on)
+{"type":"research","question":"...","deep":true}  for anything that needs more than one search (compare, best, how to, prices, news about); it reads the pages and gives sources. "deep" when they say research, deep or everything.
+{"type":"watcher","title":"PS5 price","url":"https://...","when":"below 60000","every":180}  or "query" for a search, or "app" + "query" for a notification; "when" in plain words ("changes", "below 60000", "tickets are on sale"). {"type":"watcher","do":"remove","match":"PS5"}
+{"type":"mission","goal":"get my driver's licence"}  a big goal over days or weeks: HES plans it, works on it by itself and asks when it needs them. {"type":"mission","do":"answer","match":"licence","text":"what they said"}  "do" can also be work, stop, remove, list, step_done
+{"type":"scam_check","text":"the whole message"}  whenever they show or ask about a message, offer or link that could be a trick
+WHAT IF: for "what if I..." questions, use their real numbers (stats, money, plan, calendar): say what changes in a week, a month and a year, best and worst case, then what you would do. Say what you assumed.
+''';
+
+  /// For small brains on the phone: shapes only, so the prompt stays small (a test holds it under 4,500 characters).
+  static const compact = '''
+Reminders are "alert" with "at"; "alarm" only wakes. {"type":"schedule","at":"ISO","do":{"type":"send_message","app":"whatsapp","to":"Mom","text":"..."}} | {"type":"research","question":"..."} | {"type":"watcher","title":"...","url":"https://...","when":"below 60000"} | {"type":"mission","goal":"..."} | {"type":"keep_going"} | {"type":"read","what":"calendar|free"}
 ''';
 
   /// What "read" can ask the phone for, live (HesController._liveRead).
@@ -14,7 +27,7 @@ LATER & REMINDERS: a reminder is ALWAYS "alert" (it pops up once at its time wit
 
   /// What is coming and running, for the prompt.
   static String now(Map<String, dynamic> ext, DateTime now) {
-    final out = [Jobs(ext).brief(now)].where((x) => x.isNotEmpty);
+    final out = [Jobs(ext).brief(now), Missions(ext).brief(), Watchers(ext).brief()].where((x) => x.isNotEmpty);
     return out.isEmpty ? '' : '${out.join('\n')}\n';
   }
 }

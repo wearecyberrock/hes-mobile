@@ -276,7 +276,7 @@ COMPOSIO, SERPAPI, MCP & DATA READS (HES returns results for your next turn):
 {"type":"read","what":"composio_accounts"} | {"type":"read","what":"tools","query":"...","toolkit":"gmail|googlecalendar|googledrive|github|..."} | {"type":"read","what":"tool","slug":"...","args":{}} | {"type":"tool","slug":"...","args":{}} | {"type":"connect_app","toolkit":"..."}
 {"type":"read","what":"web","engine":"google|youtube|news|maps","query":"..."} | {"type":"web_search","query":"..."} | {"type":"youtube","query":"..."}
 {"type":"read","what":"mcp_tools"} | {"type":"mcp_tool","name":"...","args":{}} | {"type":"read","what":"events|meals|quests|facts|sensors|notifications|wahgwan|memory|system","query":"..."}
-${ActionGuide.text}${ActionGuide.now(s.ext, DateTime.now())}${HesSelf.manual(e, compact: true)}${Addons(e).brief()}${Addons(e).dataBrief(recent: 1, budget: 900)}${selfBrief(e, compact: true)}Now: ${DateTime.now().toIso8601String()}
+${ActionGuide.compact}${ActionGuide.now(s.ext, DateTime.now())}${HesSelf.manual(e, compact: true)}${Addons(e).brief()}${Addons(e).dataBrief(recent: 1, budget: 900)}${selfBrief(e, compact: true)}Now: ${DateTime.now().toIso8601String()}
 $extra''';
     }
     return '''

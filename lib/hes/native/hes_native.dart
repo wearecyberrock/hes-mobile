@@ -168,6 +168,9 @@ class HesNative {
     return (l ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
   }
 
+  /// The "HES is working" notification with a STOP button (null takes it away). STOP comes back as 'stopTask'.
+  static Future<void> liveTask(String? title, [String text = '']) => _call('liveTask', {'title': title, 'text': text});
+
   /// Every event between two times, with its id and whether it repeats.
   static Future<List<Map<String, dynamic>>> calendarRange(DateTime from, DateTime to) async {
     final l = await _call<List>('calendarRange', {'from': from.millisecondsSinceEpoch, 'to': to.millisecondsSinceEpoch});

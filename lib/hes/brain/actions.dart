@@ -49,6 +49,11 @@ class BrainAction {
     'alert_bump', // {id, why}  the data shows it is not being done: show it now, one level harder
     'schedule', // {at: ISO, days?: [1-7], title?, do: {type, ...}}  HES does this later by itself (engine/jobs.dart)
     'unschedule', // {match | id}
+    'keep_going', // {steps?}  carry on with the phone job that was not finished
+    'research', // {question, deep?}  searches, reads the pages, writes it up with sources (tools/researcher.dart)
+    'scam_check', // {text}  (engine/scam.dart)
+    'watcher', // {do: add|remove|list, title, url|query|app, when, every?, then?}  (engine/watchers.dart)
+    'mission', // {do: start|work|answer|stop|remove|list|step_done, goal, steps?, text?}  (engine/missions.dart)
     'quiet_hours', // {on?, from?: "22:30", to?: "06:30", per_day?}
     'sales', // {do: draft|approve|send|list|drop|approvers, handle?, platform?, note?, text?, names?}
     'watch', // {addon?, play?, stop?}  live commentary on an add-on the player is using (voice + chat)

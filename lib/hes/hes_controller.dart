@@ -24,6 +24,7 @@ import '../phone_agent/services/screen_eyes.dart';
 import '../phone_agent/services/shizuku_service.dart';
 import '../phone_agent/services/system_control_service.dart';
 import '../phone_agent/services/task_executor.dart';
+import '../phone_agent/services/task_plan.dart';
 import '../workstation/features/agent/domain/agent_tool.dart';
 import '../hub/shadow_brain.dart';
 import '../hub/shadow_runners.dart';
@@ -50,6 +51,11 @@ import 'engine/addons.dart';
 import 'engine/diagram.dart';
 import 'engine/alerts.dart';
 import 'engine/calendar.dart';
+import 'engine/fixer.dart';
+import 'engine/missions.dart';
+import 'engine/scam.dart';
+import 'engine/watchers.dart';
+import 'tools/researcher.dart';
 import 'engine/jobs.dart';
 import 'engine/nudges.dart';
 import 'ui/ask_card.dart';
@@ -102,6 +108,7 @@ import 'wahgwan/laptop_link.dart';
 import 'wahgwan/laptop_shield.dart';
 
 part 'controller/jobs_glue.dart';
+part 'controller/hands_glue.dart';
 
 class ChatLine {
   final bool fromPlayer;
@@ -705,7 +712,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   /// HES's own yes/no card, which only the player can tap (tests answer it themselves).
   Future<bool> Function(String title, String body, {String yes}) askYes = askCard;
-  bool _jobsBusy = false;
+  bool _jobsBusy = false, _handsBusy = false, _handsStop = false, _missionBusy = false, _watchersBusy = false;
 
   int _wahgwanAt = 0;
 
@@ -779,6 +786,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
     if (DateTime.now().minute % 15 == 0) unawaited(autofillAddons());
     unawaited(_radarAndOverlayTick().catchError((_) {}));
     unawaited(jobsTick().catchError((_) {}));
+    unawaited(watchersTick().catchError((_) {}));
+    unawaited(missionsTick().catchError((_) {}));
     unawaited(_phoneWork(full: DateTime.now().minute % 10 == 0));
     if (state.settings.gameMaster) unawaited(review());
     unawaited(apiSync());
@@ -1204,7 +1213,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
         say(SelfUpdates(state.ext).all.isEmpty ? 'I have no update on record yet.' : SelfUpdates(state.ext).all.reversed.take(5).map(SelfUpdates.line).join('\n\n'));
         return true;
       case 'stop':
-        if (!stopAnswer()) say('Nothing is running.');
+        final hands = stopHands();
+        if (!stopAnswer() && !hands) say('Nothing is running.');
         return true;
       case 'help' || 'commands':
         final skills = await allSkills();
@@ -1686,7 +1696,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
         return null;
       case 'phone_task':
         final goal = a.str('goal');
-        return guarded('tools', app: 'phone', target: goal, run: (_) => _phoneTask(goal));
+        return guarded('tools', app: 'phone', target: goal, run: (_) => _phoneTask(goal, steps: a.integer('steps') > 0 ? a.integer('steps') : null));
       case 'laptop':
         final task = a.str('task', a.str('goal'));
         final res = await LaptopJobs(state.ext).start(task, agent: a.str('agent', LaptopJobs.agentFor(task)));
@@ -2813,7 +2823,7 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
     return ShadowRunners.privateLM(task);
   }
 
-  Future<String> _phoneTask(String goal, {String hints = ''}) async {
+  Future<String> _phoneTask(String goal, {String hints = '', int? steps}) async {
     if (goal.isEmpty) return 'What should I do on the phone?';
     if (!await HesNative.accessibilityOn()) return 'Turn on HES Phone Control (Accessibility) first: System → Permissions.';
     final ai = AiService();
@@ -2824,18 +2834,24 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
       screenService: screen,
       appLauncher: AppLauncherService(),
       shizukuService: ShizukuService(),
-      onProgress: (m) => syncStatus.value = m,
+      onProgress: (m) {
+        syncStatus.value = m;
+        unawaited(HesNative.liveTask('Working on your phone', m));
+      },
     );
     e.event('system', 'Phone task: $goal');
     _task = ex;
     try {
-      final r = await ex.executeTask(goal, hints: hints);
+      final learned = Fixer(state.ext).hints(goal);
+      final r = await ex.executeTask(goal, hints: [if (hints.isNotEmpty) hints, if (learned.isNotEmpty) learned].join('\n\n'), steps: steps);
+      _afterPhone(ex.report);
       unawaited(_rememberScreen(screen, goal, r));
       return r;
     } catch (err) {
       return 'The phone task stopped: ${_plainError(err)}';
     } finally {
       if (identical(_task, ex)) _task = null;
+      unawaited(HesNative.liveTask(null));
     }
   }
 
