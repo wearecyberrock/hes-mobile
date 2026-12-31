@@ -655,14 +655,29 @@ class HesEngine {
 
   // ── Alarms ──────────────────────────────────────────────────────
 
-  HesAlarm addAlarm(int hour, int minute, {List<int> weekdays = const [], String label = 'Wake up', bool wakeQuest = true}) {
-    final a = HesAlarm(id: _id('alarm'), hour: hour, minute: minute, weekdays: [...weekdays], label: label, wakeQuest: wakeQuest);
+  HesAlarm addAlarm(int hour, int minute, {List<int> weekdays = const [], String label = 'Wake up', bool? wakeQuest}) {
+    final a = HesAlarm(id: _id('alarm'), hour: hour, minute: minute, weekdays: [...weekdays], label: label, wakeQuest: wakeQuest ?? HesAlarm.isWake(label));
     s.alarms.add(a);
     event('alarm', 'Alarm set: ${a.timeLabel} ${a.label}');
     return a;
   }
 
   /// Called when the person dismisses a ringing alarm. Waking within 5 minutes clears a wake quest.
+  /// Alarms made before HES could tell a wake alarm from a reminder all ran the wake quest. Fixed once, by their name.
+  int sortOldAlarms() {
+    if (s.ext['alarmsSorted'] == true) return 0;
+    s.ext['alarmsSorted'] = true;
+    final plan = s.ext['plan'], ids = plan is Map && plan['alarmIds'] is List ? {for (final x in plan['alarmIds'] as List) '$x'} : const <String>{};
+    var n = 0;
+    for (final a in s.alarms) {
+      if (a.wakeQuest && !ids.contains(a.id) && !HesAlarm.isWake(a.label)) {
+        a.wakeQuest = false;
+        n++;
+      }
+    }
+    return n;
+  }
+
   List<SystemNotice> alarmDismissed(String id, {required Duration lateBy}) {
     final a = s.alarms.where((x) => x.id == id).firstOrNull;
     if (a == null) return const [];

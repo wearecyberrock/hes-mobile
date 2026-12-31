@@ -31,6 +31,7 @@ import '../tools/termux_cli.dart';
 import '../wahgwan/cloud_folder.dart';
 import 'hes_self.dart';
 import '../sync/hes_api.dart';
+import 'action_guide.dart';
 import 'actions.dart';
 import 'game_master.dart';
 import 'skills.dart';
@@ -268,14 +269,14 @@ ANSWER FORMAT (one JSON object only): {"reply":"...","actions":[...],"cards":[..
 CORE & PHONE ACTIONS:
 {"type":"log","summary":"...","stat":"STR|VIT|INT|WIS|CHA|DSC","xp":20} | {"type":"meal","label":"...","calories":500,"protein":35} | {"type":"quest","title":"...","stat":"INT","target":1,"unit":"done"} | {"type":"complete_quest","match":"..."} | {"type":"remember","fact":"..."}
 {"type":"cloud","title":"...","text":"..."}  or  {"type":"cloud","path":"..."}  (the one Google Drive folder shared with HES on the laptop: use it when the player wants something shared, sent to the laptop or kept in the cloud; {"type":"read","what":"cloud","query":"..."} finds what either HES saved, "name" opens one; never keys or passwords)
-{"type":"alarm","hour":6,"minute":30,"label":"Gym"} | {"type":"guard","app":"tiktok","minutes":20,"mode":"dailyLimit|untilQuestsDone"} | {"type":"open_app","app":"..."} | {"type":"send_message","app":"whatsapp|sms","to":"...","text":"..."} | {"type":"phone_task","goal":"..."}
+{"type":"alarm","hour":6,"minute":30,"label":"Wake up"} | {"type":"guard","app":"tiktok","minutes":20,"mode":"dailyLimit|untilQuestsDone"} | {"type":"open_app","app":"..."} | {"type":"send_message","app":"whatsapp|sms","to":"...","text":"..."} | {"type":"phone_task","goal":"..."}
 {"type":"set_phone_setting","setting":"silent|ringer|dnd|volume|brightness|flashlight|wifi|bluetooth|media","value":"on|off|50"} | {"type":"hes_setting","key":"...","value":"..."} | {"type":"hes_open","page":"..."} | {"type":"ocr_screen"} | {"type":"diagnose_self"}
 {"type":"save_overlay","name":"...","mode":"banner|card","triggerKind":"interval|manual","intervalSeconds":30,"durationSeconds":5,"html":"..."} | {"type":"show_overlay","name":"..."} | {"type":"run_script","name":"..."} | {"type":"build","name":"...","brief":"..."} | {"type":"generate_image","prompt":"..."}
 COMPOSIO, SERPAPI, MCP & DATA READS (HES returns results for your next turn):
 {"type":"read","what":"composio_accounts"} | {"type":"read","what":"tools","query":"...","toolkit":"gmail|googlecalendar|googledrive|github|..."} | {"type":"read","what":"tool","slug":"...","args":{}} | {"type":"tool","slug":"...","args":{}} | {"type":"connect_app","toolkit":"..."}
 {"type":"read","what":"web","engine":"google|youtube|news|maps","query":"..."} | {"type":"web_search","query":"..."} | {"type":"youtube","query":"..."}
 {"type":"read","what":"mcp_tools"} | {"type":"mcp_tool","name":"...","args":{}} | {"type":"read","what":"events|meals|quests|facts|sensors|notifications|wahgwan|memory|system","query":"..."}
-${HesSelf.manual(e, compact: true)}${Addons(e).brief()}${Addons(e).dataBrief(recent: 1, budget: 900)}${selfBrief(e, compact: true)}Now: ${DateTime.now().toIso8601String()}
+${ActionGuide.text}${ActionGuide.now(s.ext, DateTime.now())}${HesSelf.manual(e, compact: true)}${Addons(e).brief()}${Addons(e).dataBrief(recent: 1, budget: 900)}${selfBrief(e, compact: true)}Now: ${DateTime.now().toIso8601String()}
 $extra''';
     }
     return '''
@@ -304,8 +305,10 @@ Action types:
 {"type":"block_site","site":"reddit.com"}  {"type":"unblock_site","site":"reddit.com"}
 {"type":"protect","what":"adult_sites|kill|auto|auto_limit|undo_seconds|pin|theft_word|login|api_key","on":false}  (auto and auto_limit need "kind":"send|comment|like|post|tools", limits perHour perDay gapSec, undo_seconds "value"; pin, theft_word, login and api_key open the page where the player types it: never ask for or repeat a secret)
 GUARDED CHANGES (lifting or loosening a shield, Pact, site block, lock or seal, all of protect, raising XP, level, coins or stats): when the player asks, send the action; HES then holds it and asks them why. Never say it is done, and never refuse on your own
-{"type":"alarm","hour":6,"minute":30,"days":[1,2,3,4,5],"label":"Gym"}
-{"type":"calendar","title":"Study COMP2140","start":"2026-12-06T18:00:00","minutes":90}
+{"type":"alarm","hour":6,"minute":30,"days":[1,2,3,4,5],"label":"Wake up"}
+{"type":"alert","title":"Drink water","body":"One full glass.","at":"14:00","every":120,"window":"08:00-22:00","style":"card","color":"blue","buttons":[{"label":"DRANK IT","as":"done"},{"label":"10 MIN","as":"snooze","min":10}],"hard":{"wait":5,"hold":2,"type":"I drank water"},"escalate":true,"done":"ack","watch":["tiktok"],"addon":"Water"}  (a POPUP on top of any app at a set time, even with HES closed: "at" HH:MM or "in" minutes, "every" minutes to repeat, "days" [1-7], style banner|card|full, buttons as done|ignore|snooze|open (+"log":{field:value} logs into the linked addon), "hard" makes it hard to dismiss, "done" ack|day|end = what DONE means. Ignored → it comes back sooner, bigger, louder. "watch" apps: opening one while it is not done shows it at once, one level up. Only "title" is required)
+{"type":"alert_cancel","id":"drink-water"}  {"type":"alert_bump","id":"drink-water","why":"no water logged since 9am"}  (bump = the data shows the player is not doing it: show it now, one level harder)
+${ActionGuide.text}{"type":"calendar","title":"Study COMP2140","start":"2026-12-06T18:00:00","minutes":90}
 {"type":"open_app","app":"spotify"}  {"type":"close_app","app":"tiktok"}
 {"type":"phone_task","goal":"multi-step job to do on the phone screen"}
 {"type":"delegate","to":"privatelm|pocketstrike|privateagent|auto","task":"the whole task in plain words","why":"..."}  (hand work to the shadow agent best at it; they share your brain and the result comes back to you. Who is best at what:
@@ -315,7 +318,7 @@ ${ShadowBrain.brief()})
 {"type":"cloud","title":"...","text":"..."}  or  {"type":"cloud","path":"..."}  (the one Google Drive folder shared with HES on the laptop: use it when the player wants something shared, sent to the laptop or kept in the cloud; {"type":"read","what":"cloud","query":"..."} finds what either HES saved, "name" opens one; never keys or passwords)
 {"type":"addon","name":"Sugar Tracker","domain":"nutrition","description":"...","fields":[{"key":"sugar","label":"Sugar","kind":"number","unit":"g"}],"goal":{"field":"sugar","op":"max","value":25,"per":"day"},"views":[{"kind":"today"},{"kind":"bars","field":"sugar","days":7},{"kind":"list"}],"log_words":["sugar","soda"],"skill":"how to estimate it"}  (see SKILL forge_addon)
 {"type":"track","addon":"Sugar Tracker","values":{"sugar":35},"note":"can of coke"}
-{"type":"read","addon":"Sugar Tracker","days":30}  or  {"type":"read","what":"events|meals|quests|facts|sensors|notifications|security|location|wahgwan","days":7}  (wahgwan = clients, WhatsApp chats, money and approvals from the linked laptop; when you need data that is not below: HES sends it back and asks you again; "sensors" = steps, motion, how the phone is held, compass, light, battery, network, sound; "notifications" = recent messages and alerts)
+{"type":"read","addon":"Sugar Tracker","days":30}  or  {"type":"read","what":"events|meals|quests|facts|sensors|notifications|security|location|wahgwan|alerts","days":7}  (wahgwan = clients, WhatsApp chats, money and approvals from the linked laptop; when you need data that is not below: HES sends it back and asks you again; "sensors" = steps, motion, how the phone is held, compass, light, battery, network, sound; "notifications" = recent messages and alerts)
 {"type":"send_message","app":"whatsapp|sms|telegram","to":"Mom or +18765551234","text":"On my way"}  (texts someone; HES finds the contact and presses Send)
 {"type":"voice_note","to":"Mom","text":"Running ten minutes late, save me a plate","app":"whatsapp"}  (records it in the player's own Fish voice and sends it as a WhatsApp voice message)
 {"type":"send_media","to":"Dana","app":"whatsapp","photo":true,"caption":"look at this"}  (sends the photo attached to this message; or "url":"https://…" / "path":"…" for another image, video or file)
@@ -364,7 +367,7 @@ ${AutoMode(s.ext).brief()}{"type":"auto_mode","kill":true}  (the kill switch, wh
 {"type":"hes_setting","key":"voice","value":"off"}  (change one of YOUR OWN settings when the player asks; keys in HES SELF below)
 {"type":"hes_open","page":"Brain & Voice"}  (open one of your own screens for the player)
 {"type":"read","what":"system"}  (your full self manual and current setup, when asked about yourself)
-${HesSelf.manual(e, compact: compact)}${Addons(e).brief()}${Addons(e).dataBrief(recent: compact ? 1 : 3, budget: compact ? 1200 : 5000)}${selfBrief(e, compact: compact)}${compact ? '' : manual}Now (local time): ${DateTime.now().toIso8601String()}$extra''';
+${HesSelf.manual(e, compact: compact)}${Addons(e).brief()}${Addons(e).dataBrief(recent: compact ? 1 : 3, budget: compact ? 1200 : 5000)}${selfBrief(e, compact: compact)}${compact ? '' : manual}${ActionGuide.now(s.ext, DateTime.now())}Now (local time): ${DateTime.now().toIso8601String()}$extra''';
   }
 
   /// How HES itself works, so the System can answer questions about its own screens and rules.
@@ -438,7 +441,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
     }
     if (what == 'tools' || what == 'tool') return _toolRead(a);
     if (const {'web', 'search', 'google', 'news', 'maps', 'youtube_search', 'videos'}.contains(what)) return webRead(a);
-    if (liveRead != null && const {'sensors', 'notifications', 'security', 'location', 'wahgwan'}.contains(what)) {
+    if (liveRead != null && ActionGuide.liveReads.contains(what)) {
       try {
         final r = await liveRead!(what, a.integer('days', 1).clamp(1, 30));
         if (r != null) return r;

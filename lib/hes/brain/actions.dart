@@ -44,6 +44,12 @@ class BrainAction {
     'brief', // {}  the morning brief chat object
     'stats', // {platform?, followers?, views?}  record or read follower / view numbers
     'costs', // {}  the cost watcher: bills due or failed
+    'alert', // {title, body?, at|in, every?, window?, days?, style?, color?, buttons?, hard?, escalate?, done?, watch?, addon?}  a popup (engine/alerts.dart)
+    'alert_cancel', // {id}
+    'alert_bump', // {id, why}  the data shows it is not being done: show it now, one level harder
+    'schedule', // {at: ISO, days?: [1-7], title?, do: {type, ...}}  HES does this later by itself (engine/jobs.dart)
+    'unschedule', // {match | id}
+    'quiet_hours', // {on?, from?: "22:30", to?: "06:30", per_day?}
     'sales', // {do: draft|approve|send|list|drop|approvers, handle?, platform?, note?, text?, names?}
     'watch', // {addon?, play?, stop?}  live commentary on an add-on the player is using (voice + chat)
     'addon_act', // {addon?, action:{...}}  act inside an open add-on through its live bridge
@@ -189,6 +195,56 @@ class InstantParser {
     return null;
   }
 
+  /// The next time [time] comes round, on [day] ("today", "tomorrow" or none).
+  static DateTime nextAt((int, int) time, DateTime now, [String? day]) {
+    var d = DateTime(now.year, now.month, now.day, time.$1, time.$2);
+    if (day == 'tomorrow') return DateTime(now.year, now.month, now.day + 1, time.$1, time.$2);
+    if (day == null && !d.isAfter(now)) d = DateTime(now.year, now.month, now.day + 1, time.$1, time.$2);
+    return d;
+  }
+
+  /// "remind me in 20 minutes to …", "at 5pm text mom I'm on my way", "text mom at 5pm: I'm outside".
+  static BrainResult? _later(String raw, String l, DateTime t) {
+    BrainResult r(String reply, List<BrainAction> a) => BrainResult(reply, a, 'instant');
+    const inPart = r'in (\d+|an?|half an) ?(minutes?|mins?|hours?|hrs?)';
+    int minutes(String n, String unit) {
+      final v = n == 'half an' ? 0.5 : (double.tryParse(n) ?? 1);
+      return (unit.startsWith('h') ? v * 60 : v).round();
+    }
+
+    final soon = RegExp('^remind me $inPart (?:to |that |about )?(.+)\$').firstMatch(l), soon2 = RegExp('^remind me (?:to |about )?(.+?) $inPart\$').firstMatch(l);
+    if (soon != null || soon2 != null) {
+      final what = soon != null ? soon.group(3)! : soon2!.group(1)!;
+      final min = soon != null ? minutes(soon.group(1)!, soon.group(2)!) : minutes(soon2!.group(2)!, soon2.group(3)!);
+      if (min > 0) return r('I will remind you in $min min.', [BrainAction('alert', {'title': _words(raw, what), 'at': t.add(Duration(minutes: min)).toIso8601String(), 'buttons': reminderButtons})]);
+    }
+
+    const verb = r'(text|sms|whatsapp|message|telegram)', clock = r'(\d{1,2}(?:[:.]\d{2})? ?(?:am|pm)?)';
+    const when = r'(?:(every day|daily|every weekday|weekdays|today|tomorrow) )?';
+    const who = r"((?:my )?[^\s:,]+|.+?(?= (?:saying|that)|:))";
+    final a = RegExp('^${when}at $clock(?: (every day|daily|every weekday|weekdays|today|tomorrow))?,? $verb $who(?: saying| that|:|,)? (.+)\$').firstMatch(l);
+    final b = RegExp('^$verb (.+?) (?:(every day|daily|every weekday|weekdays|today|tomorrow) )?at $clock(?: (every day|daily|every weekday|weekdays|today|tomorrow))?(?: saying| that|:|,)? (.+)\$').firstMatch(l);
+    if (a == null && b == null) return null;
+    final (day, at, app, to, text) = a != null
+        ? (a.group(1) ?? a.group(3), a.group(2)!, a.group(4)!, a.group(5)!, a.group(6)!)
+        : (b!.group(3) ?? b.group(5), b.group(4)!, b.group(1)!, b.group(2)!, b.group(6)!);
+    final time = parseTime(at);
+    if (time == null) return null;
+    final days = day == null || day == 'today' || day == 'tomorrow' ? const <int>[] : parseDays(day);
+    return r('Setting it.', [
+      BrainAction('schedule', {
+        'at': nextAt(time, t, days.isEmpty ? day : null).toIso8601String(),
+        if (days.isNotEmpty) 'days': days,
+        'do': {'type': 'send_message', 'app': app == 'whatsapp' ? 'whatsapp' : (app == 'telegram' ? 'telegram' : (app == 'message' ? 'whatsapp' : 'sms')), 'to': _words(raw, to.replaceFirst(RegExp(r'^my '), '')), 'text': raw.substring(l.lastIndexOf(text)).trim()},
+      }),
+    ]);
+  }
+
+  static const reminderButtons = [
+    {'label': 'DONE', 'as': 'done'},
+    {'label': '10 MIN', 'as': 'snooze', 'min': 10},
+  ];
+
   /// Parses times like "6", "6:30", "6.30am", "18:45", "7 pm".
   static (int, int)? parseTime(String raw) {
     final m = RegExp(r'(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?', caseSensitive: false).firstMatch(raw.trim());
@@ -222,6 +278,9 @@ class InstantParser {
       return r('Making ${seed.name}.', [BrainAction('build', {'name': seed.name, 'brief': seed.description, 'seed': seed.id})]);
     }
 
+    final later = _later(raw, l, t);
+    if (later != null) return later;
+
     // Alarm: "alarm 6:30", "set an alarm for 7am weekdays", "wake me up at 5:45"
     final alarm = RegExp(r'^(?:set (?:an? )?)?(?:alarm|wake me(?: up)?)(?: (?:for|at))? (.+)$').firstMatch(l);
     if (alarm != null) {
@@ -243,8 +302,19 @@ class InstantParser {
         var day = DateTime(t.year, t.month, t.day, time.$1, time.$2);
         if (remind.group(2) == 'tomorrow' || (remind.group(2) == null && !day.isAfter(t))) day = day.add(const Duration(days: 1));
         final title = raw.substring(l.indexOf(remind.group(1)!), l.indexOf(remind.group(1)!) + remind.group(1)!.length);
-        return r('Added "$title" to your calendar as a timed dungeon.', [
+        final pop = l.startsWith('remind me');
+        final hm = '${day.hour.toString().padLeft(2, '0')}:${day.minute.toString().padLeft(2, '0')}';
+        return r('Added "$title" to your calendar as a timed dungeon${pop ? ', and a popup reminds you at $hm' : ''}.', [
           BrainAction('calendar', {'title': title, 'start': day.toIso8601String(), 'minutes': 30}),
+          if (pop)
+            BrainAction('alert', {
+              'title': title,
+              'at': day.toIso8601String(),
+              'buttons': [
+                {'label': 'DONE', 'as': 'done'},
+                {'label': '10 MIN', 'as': 'snooze', 'min': 10},
+              ],
+            }),
         ]);
       }
     }

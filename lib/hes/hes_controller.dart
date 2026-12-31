@@ -48,6 +48,10 @@ import 'engine/script_engine.dart';
 import 'engine/upgrades.dart';
 import 'engine/addons.dart';
 import 'engine/diagram.dart';
+import 'engine/alerts.dart';
+import 'engine/jobs.dart';
+import 'engine/nudges.dart';
+import 'ui/ask_card.dart';
 import 'engine/engine.dart';
 import 'engine/editor.dart';
 import 'engine/models.dart';
@@ -82,6 +86,7 @@ import 'tools/termux_cli.dart';
 import 'tools/builtin_linux.dart';
 import 'ui/council_card.dart';
 import 'ui/self_pages.dart';
+import 'ui/popups_view.dart';
 import 'security/security_center.dart';
 import 'signals/phone_signals.dart';
 import 'sync/hes_api.dart';
@@ -94,6 +99,8 @@ import 'voice/hes_voice.dart';
 import 'wahgwan/cloud_folder.dart';
 import 'wahgwan/laptop_link.dart';
 import 'wahgwan/laptop_shield.dart';
+
+part 'controller/jobs_glue.dart';
 
 class ChatLine {
   final bool fromPlayer;
@@ -153,6 +160,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
   Completer<void>? _halt;
   @visibleForTesting
   Future<String> Function(String text, List<Map<String, String>> history)? thinkOverride;
+  final _popupRefused = <String>{};
   final passes = <String, int>{}; // package -> pass valid until (epoch ms)
   ChatSessions? sessions; // every chat with the Core; [chat] is the open one
   final coreAsk = Rxn<({int n, String draft})>(); // go to the Core tab, with words typed in the box
@@ -459,10 +467,13 @@ class HesController extends GetxService with WidgetsBindingObserver {
     }
     final launch = await HesNative.takeLaunchAlarm();
     if (launch != null) alarmRinging.value = launch;
+    unawaited(drainPopups(showWaiting: true));
     changed();
     await pushGuard();
+    if (e.sortOldAlarms() > 0) changed();
     await scheduleAlarms();
     await syncOverlaysNative();
+    unawaited(jobsTick());
     if (out.isNotEmpty) announce(out);
     unawaited(autoSync());
     if (state.settings.gameMaster) unawaited(review());
@@ -629,6 +640,9 @@ class HesController extends GetxService with WidgetsBindingObserver {
   /// Live data for the brain's "read" (sensors, notifications, security, location).
   Future<String?> _liveRead(String what, int days) async {
     switch (what) {
+      case 'alerts' || 'popups' || 'reminders':
+        await refreshPopups();
+        return popupsReport();
       case 'sensors':
         final s = await HesSenses.instance.read(maxAge: const Duration(seconds: 20));
         if (s != null) HesSenses.keepSteps(state.ext, s, DateTime.now());
@@ -673,6 +687,10 @@ class HesController extends GetxService with WidgetsBindingObserver {
   }
 
   final alarmRinging = Rxn<Map<String, dynamic>>();
+
+  /// HES's own yes/no card, which only the player can tap (tests answer it themselves).
+  Future<bool> Function(String title, String body, {String yes}) askYes = askCard;
+  bool _jobsBusy = false;
 
   int _wahgwanAt = 0;
 
@@ -745,6 +763,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     }
     if (DateTime.now().minute % 15 == 0) unawaited(autofillAddons());
     unawaited(_radarAndOverlayTick().catchError((_) {}));
+    unawaited(jobsTick().catchError((_) {}));
     unawaited(_phoneWork(full: DateTime.now().minute % 10 == 0));
     if (state.settings.gameMaster) unawaited(review());
     unawaited(apiSync());
@@ -922,7 +941,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
       if (next == null) {
         await HesNative.cancelAlarm(a.id);
       } else {
-        await HesNative.scheduleAlarm(id: a.id, at: next, label: a.label, weekdays: a.weekdays);
+        await HesNative.scheduleAlarm(id: a.id, at: next, label: a.label, weekdays: a.weekdays, wake: a.wakeQuest);
       }
     }
   }
@@ -1061,23 +1080,39 @@ class HesController extends GetxService with WidgetsBindingObserver {
     return p.nowLine();
   }
 
+  /// The alarm that is ringing is for waking up: only then is there a wake quest and a morning brief.
+  bool get ringingIsWake {
+    final a = alarmRinging.value;
+    return a != null && (state.alarms.where((x) => x.id == '${a['id']}').firstOrNull?.wakeQuest ?? false);
+  }
+
   Future<void> dismissAlarm() async {
     final a = alarmRinging.value;
+    if (a == null) return;
+    final wake = ringingIsWake;
     alarmRinging.value = null;
     await HesNative.stopRinging();
-    if (a == null) return;
     final at = DateTime.fromMillisecondsSinceEpoch((a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch);
-    final wake = state.alarms.where((x) => x.id == '${a['id']}').firstOrNull?.wakeQuest ?? true;
     announce(e.alarmDismissed('${a['id']}', lateBy: DateTime.now().difference(at)));
     changed();
     await scheduleAlarms();
     if (wake) {
       await briefing();
-    } else {
+    } else if ((state.ext['plan'] is Map ? (state.ext['plan'] as Map)['alarmIds'] : null) is List && ((state.ext['plan'] as Map)['alarmIds'] as List).contains(a['id'])) {
       final line = Plan(e).nowLine(); // a block of the plan starts: say which, not the whole morning
       chat.add(ChatLine(false, line, source: 'plan'));
       if (state.settings.voiceOn) await HesVoice.instance.say(line);
     }
+  }
+
+  /// Rings again in [minutes] (reminders, never the wake alarm: that one is meant to get you up).
+  Future<void> snoozeAlarm([int minutes = 10]) async {
+    final a = alarmRinging.value;
+    alarmRinging.value = null;
+    await HesNative.stopRinging();
+    if (a == null) return;
+    final label = state.alarms.where((x) => x.id == '${a['id']}').firstOrNull?.label ?? 'Reminder';
+    await HesNative.scheduleAlarm(id: 'snooze-${a['id']}', at: DateTime.now().add(Duration(minutes: minutes)), label: label, wake: false);
   }
 
   /// Morning briefing (after an alarm) or evening debrief.
@@ -1587,7 +1622,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
         return waits ?? 'Shield lifted from ${rule.label}.';
       case 'alarm':
         final days = ((a.args['days'] as List?) ?? const []).map((d) => (d as num).toInt()).where((d) => d >= 1 && d <= 7).toList();
-        final al = eng.addAlarm(a.integer('hour', 7).clamp(0, 23), a.integer('minute').clamp(0, 59), weekdays: days, label: a.str('label', 'Wake up'));
+        // Only an alarm for waking up runs the wake quest. Anything else that rings is a plain alarm.
+        final al = eng.addAlarm(a.integer('hour', 7).clamp(0, 23), a.integer('minute').clamp(0, 59), weekdays: days, label: a.str('label', 'Wake up'), wakeQuest: a.args['wake'] is bool ? a.args['wake'] as bool : null);
         await scheduleAlarms();
         if (!await HesNative.canExactAlarm()) return 'Allow "Alarms & reminders" for HES so it rings on time: System → Permissions.';
         final next = al.nextFire(DateTime.now());
@@ -1645,6 +1681,12 @@ class HesController extends GetxService with WidgetsBindingObserver {
         return updateStats(a);
       case 'costs':
         return costCheck(report: true);
+      case 'alert':
+        return setPopup(a.args);
+      case 'alert_cancel':
+        return cancelPopup(a.str('id', a.str('title', a.str('match'))));
+      case 'alert_bump':
+        return bumpPopup(a.str('id', a.str('title', a.str('match'))), a.str('why', a.str('reason', 'HES saw it was not done')));
       case 'sales':
         return salesAction(a);
       case 'post_queue':
@@ -1777,8 +1819,16 @@ class HesController extends GetxService with WidgetsBindingObserver {
           return '$err'.replaceFirst('Invalid argument(s): ', '');
         }
       case 'save_overlay':
-        final rule = HesOverlayRule.fromJson(a.args);
-        OverlayEngine(state.ext).upsert(rule, preserveGrants: false);
+        // What a brain writes can never allow itself anything: the player allows the powers, on their own card.
+        final rule = HesOverlayRule.fromJson({...a.args}..remove('grants'));
+        OverlayEngine(state.ext).upsert(rule);
+        final wants = rule.neededPerms.where((p) => p != 'overlay' && !rule.grants.contains(p)).toList();
+        if (wants.isNotEmpty) {
+          final ok = await askYes('Allow "${rule.name}"?', 'This popup wants to ${wants.map((p) => HesOverlayRule.permText[p] ?? p).join(', ')}, by itself, when it shows.', yes: 'ALLOW');
+          if (ok) OverlayEngine(state.ext).grantAll(rule.id);
+        } else {
+          OverlayEngine(state.ext).grantAll(rule.id);
+        }
         await syncOverlaysNative();
         if (rule.triggerKind == 'interval' || a.args['showNow'] == true) {
           final allowed = await HesNative.overlayPermissionOn();
@@ -1881,8 +1931,9 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'wake_word':
         final on = a.args['on'] != false && a.str('value', 'on').toLowerCase() != 'off';
         return await setWakeWord(on) ?? (on ? '"Hey HES" offline wake-word is ON.' : '"Hey HES" wake-word is OFF.');
+      default:
+        return _runMore(a, player: player);
     }
-    return null;
   }
 
   // ── v9: Biometric Boss Raids, Offline "Hey HES" Wake-Word, & Galaxy Watch Bridge ──
@@ -2029,6 +2080,12 @@ class HesController extends GetxService with WidgetsBindingObserver {
         try {
           final parsed = jsonDecode(raw);
           if (parsed is Map) {
+            // A popup's button can only do what its owner allowed that popup to do.
+            final no = rule == null ? 'That popup is not saved in HES, so its buttons cannot act.' : rule.refuses('${parsed['type'] ?? ''}');
+            if (no != null) {
+              chat.add(ChatLine(false, no, source: 'overlay'));
+              return;
+            }
             final res = await _agentCoreAction(parsed.cast<String, dynamic>());
             if (res.isNotEmpty) chat.add(ChatLine(false, res, source: 'overlay'));
           }
@@ -2063,6 +2120,11 @@ class HesController extends GetxService with WidgetsBindingObserver {
           final text = '${act['text'] ?? alert.message}'.trim();
           if (text.isNotEmpty) unawaited(HesVoice.instance.say(text));
         } else if (type.isNotEmpty) {
+          final no = rule.refuses(type);
+          if (no != null) {
+            if (_popupRefused.add('${rule.id}|$type')) chat.add(ChatLine(false, no, source: 'overlay')); // said once
+            continue;
+          }
           unawaited(_agentCoreAction(act).catchError((_) => ''));
         }
       }
@@ -2848,6 +2910,135 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
     }
     changed();
     return out.join('\n');
+  }
+
+  // ── Popups: reminders and alerts that get harder to ignore (engine/alerts.dart, HesAlerts.kt) ──
+
+  /// The popups Android has, as last read.
+  List<Map<String, dynamic>> popups = [];
+  final popupsRev = 0.obs;
+
+  Future<List<Map<String, dynamic>>> refreshPopups() async {
+    popups = AlertSpec.decodeList(await HesNative.alertList());
+    popupsRev.value++;
+    return popups;
+  }
+
+  Map<String, dynamic>? _findPopup(String q, {String? owner}) {
+    final t = q.trim().toLowerCase();
+    if (t.isEmpty) return null;
+    final mine = popups.where((p) => owner == null || p['owner'] == owner);
+    return mine.where((p) => '${p['id']}'.toLowerCase() == t).firstOrNull ??
+        mine.where((p) => '${p['title']}'.toLowerCase() == t).firstOrNull ??
+        mine.where((p) => '${p['id']}'.toLowerCase().endsWith(':$t') || '${p['title']}'.toLowerCase().contains(t)).firstOrNull;
+  }
+
+  /// Sets (or replaces) a popup from the brain, the Popups screen, or an add-on ([addon]: it owns the popup).
+  /// Throws [ArgumentError] / [Exception] with a plain reason when it cannot.
+  Future<String> setPopup(Map raw, {Map<String, dynamic>? addon}) async {
+    try {
+      final watch = <String>[];
+      final w = raw['watch'];
+      for (final x in (w is List ? w : (w == null || '$w'.trim().isEmpty ? const [] : '$w'.split(',')))) {
+        final app = await resolveApp('$x');
+        if (app == null) return 'I could not find "$x" on this phone to watch.';
+        watch.add(app.package);
+      }
+      // The brain can tie a popup to an add-on by name: its buttons can log into it and OPEN opens it.
+      final link = addon ?? (raw['addon'] != null ? Addons(e).find('${raw['addon']}') : null);
+      final owner = addon != null ? 'addon:${addon['id']}' : 'hes';
+      final spec = AlertSpec.clean(raw, now: DateTime.now(), owner: owner, ownerName: addon != null ? '${addon['name']}' : 'HES', watch: watch);
+      if (link != null) {
+        spec['addon'] = '${link['id']}';
+        spec['addonName'] = '${link['name']}';
+      }
+      await refreshPopups();
+      final others = popups.where((p) => p['id'] != spec['id']);
+      if (addon != null && others.where((p) => p['owner'] == owner).length >= AlertSpec.maxPerAddon) {
+        return '${addon['name']} already has ${AlertSpec.maxPerAddon} popups. Remove one first.';
+      }
+      if (others.length >= AlertSpec.maxAll) return 'HES already has ${AlertSpec.maxAll} popups. Remove some in System → Popups.';
+      final next = await HesNative.alertSet(spec);
+      e.event('alert', 'Popup set: ${spec['title']}${addon != null ? ' (by ${addon['name']})' : ''}', meta: {'id': spec['id']});
+      await refreshPopups();
+      changed();
+      final at = next > 0 ? DateTime.fromMillisecondsSinceEpoch(next) : null;
+      final every = (spec['every'] as num).toInt();
+      final esc = (spec['escalate'] as Map)['on'] == true;
+      return 'Popup "${spec['title']}" set: ${at == null ? 'it shows when you open ${watch.map(ScreenMemory.appName).join(' or ')}' : 'first at ${_hm(at.millisecondsSinceEpoch)}${at.day != DateTime.now().day ? ' on ${at.month}/${at.day}' : ''}'}'
+          '${every > 0 ? ', then every ${every >= 60 && every % 60 == 0 ? '${every ~/ 60} h' : '$every min'}' : ''}'
+          '${spec['window'] != null ? ' between ${spec['window']}' : ''}'
+          '${esc ? '. Ignore it and it comes back sooner and harder to dismiss' : ''}.';
+    } on ArgumentError catch (err) {
+      return '${err.message}';
+    } catch (err) {
+      return 'The popup was not set: ${'$err'.replaceFirst('Exception: ', '')}';
+    }
+  }
+
+  Future<String> cancelPopup(String q, {String? owner}) async {
+    await refreshPopups();
+    final p = _findPopup(q, owner: owner);
+    if (p == null) return 'No popup called "$q".';
+    await HesNative.alertCancel('${p['id']}');
+    e.event('alert', 'Popup removed: ${p['title']}');
+    await refreshPopups();
+    changed();
+    return 'Popup "${p['title']}" removed.';
+  }
+
+  /// The owner is doing it wrong (by the data): the popup goes one level up and shows now.
+  Future<String> bumpPopup(String q, String why, {String? owner}) async {
+    await refreshPopups();
+    final p = _findPopup(q, owner: owner);
+    if (p == null) return 'No popup called "$q".';
+    final ok = await HesNative.alertBump('${p['id']}', why.length > 200 ? why.substring(0, 200) : why);
+    await refreshPopups();
+    return ok ? 'Popup "${p['title']}" shown again, one level harder: $why' : 'Popup "${p['title']}" could not be shown.';
+  }
+
+  /// What the popups did while HES was away: a log the brain reads, button logs into add-ons, OPEN buttons.
+  /// [showWaiting]: when no overlay can be drawn (HES accessibility off), HES shows a waiting popup itself.
+  Future<void> drainPopups({bool showWaiting = false}) async {
+    final events = AlertSpec.decodeList(await HesNative.alertDrain());
+    if (events.isNotEmpty) {
+      await refreshPopups();
+      final log = ((state.ext['alertLog'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+      String? open;
+      for (final ev in events) {
+        log.add(ev);
+        if ('${ev['id']}'.startsWith('hes-') && (ev['kind'] == 'done' || ev['kind'] == 'ignored')) Nudges(state.ext).answered('${ev['id']}'.substring(4), used: ev['kind'] == 'done');
+        if (ev['kind'] != 'done') continue;
+        final q = state.quests.where((q) => !q.completed && q.title.toLowerCase() == '${ev['title']}'.toLowerCase()).firstOrNull;
+        if (q != null) announce(e.completeQuest(q.id), speak: false);
+        final p = popups.where((x) => x['id'] == ev['id']).firstOrNull;
+        final btn = ((p?['buttons'] as List?) ?? const []).whereType<Map>().where((b) => b['id'] == ev['detail']).firstOrNull;
+        final addon = p?['addon'] == null ? null : Addons(e).find('${p!['addon']}');
+        if (addon != null && btn?['log'] is Map) {
+          try {
+            addonLog(addon, (btn!['log'] as Map).cast<String, dynamic>(), note: 'from the popup "${p!['title']}"');
+          } catch (err) {
+            debugPrint('[HES] popup log failed: $err');
+          }
+        }
+        if (btn?['as'] == 'open' && addon != null) open = '${addon['id']}';
+      }
+      state.ext['alertLog'] = log.length > 300 ? log.sublist(log.length - 300) : log;
+      changed();
+      if (open != null) PopupsView.openAddon(open);
+    }
+    if (showWaiting && !await HesNative.alertOverlayOn()) {
+      final raw = await HesNative.alertShowing();
+      if (raw != null) PopupPage.show(raw);
+    }
+  }
+
+  /// Popups for the brain: each one with its level and how often it was ignored, and what happened lately.
+  String popupsReport() {
+    final now = DateTime.now();
+    final log = ((state.ext['alertLog'] as List?) ?? const []).whereType<Map>().where((m) => m['kind'] != 'shown').toList();
+    return 'POPUPS (${popups.length}):\n${popups.isEmpty ? 'none' : popups.map((p) => '- ${AlertSpec.line(p, now: now)}').join('\n')}'
+        '\nLATELY:\n${log.isEmpty ? 'nothing yet' : log.reversed.take(25).toList().reversed.map((m) => '${_hm((m['at'] as num?)?.toInt() ?? 0)} ${AlertSpec.eventLine(m)}').join('\n')}';
   }
 
   /// COST WATCHER: billing emails (Gmail via Composio) and notifications → warnings before a renewal fails.
@@ -3676,7 +3867,40 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
   AddonCapabilities? _caps;
 
   /// Add-on permissions: the owner's approvals, limits and the fetch log (`state.ext['addonFetchLog']`).
-  AddonCapabilities get addonCaps => _caps ??= AddonCapabilities(AddonGate(() => state.ext), PhoneAddonIo.build(), changed: changed);
+  AddonCapabilities get addonCaps => _caps ??= AddonCapabilities(AddonGate(() => state.ext), PhoneAddonIo.build(popup: addonPopup), changed: changed);
+
+  /// An add-on's popups (the "alerts" permission): it can only see and change its own.
+  Future<Map<String, dynamic>> addonPopup(Map<String, dynamic> addon, String cap, Map<String, dynamic> m) async {
+    final owner = 'addon:${addon['id']}';
+    switch (cap) {
+      case 'alert':
+        final spec = m['spec'] is Map ? Map<String, dynamic>.from(m['spec'] as Map) : <String, dynamic>{};
+        spec.remove('addon'); // its own popup is tied to itself
+        final said = await setPopup(spec, addon: addon);
+        if (!said.startsWith('Popup "')) return {'error': said};
+        String? id;
+        try {
+          id = '${AlertSpec.clean(spec, now: DateTime.now(), owner: owner, ownerName: '${addon['name']}', watch: const [])['id']}';
+        } catch (_) {}
+        return {'ok': true, 'id': id, 'said': said};
+      case 'alert_cancel':
+        final said = await cancelPopup('${m['alert'] ?? ''}', owner: owner);
+        return said.endsWith('removed.') ? {'ok': true} : {'error': said};
+      case 'alert_bump':
+        final said = await bumpPopup('${m['alert'] ?? ''}', '${m['why'] ?? '${addon['name']} saw it was not done'}', owner: owner);
+        return said.contains('one level harder') ? {'ok': true} : {'error': said};
+      default:
+        await refreshPopups();
+        final log = ((state.ext['alertLog'] as List?) ?? const []).whereType<Map>().where((e) => e['owner'] == owner && e['kind'] != 'shown').toList();
+        return {
+          'alerts': [
+            for (final p in popups.where((p) => p['owner'] == owner))
+              {'id': p['id'], 'title': p['title'], 'every': p['every'], 'style': p['style'], ...AlertSpec.stateOf(p)}
+          ],
+          'events': [for (final e in log.reversed.take(50).toList().reversed) {'id': e['id'], 'kind': e['kind'], 'detail': e['detail'], 'level': e['level'], 'at': e['at']}],
+        };
+    }
+  }
 
   /// A capability request from an add-on's bridge (location, map tiles, web images, YouTube, camera, files).
   Future<Map<String, dynamic>> addonCapability(Map<String, dynamic> addon, Map<String, dynamic> m) => addonCaps.handle(addon, m);

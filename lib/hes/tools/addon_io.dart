@@ -115,7 +115,7 @@ class PhoneAddonIo {
     }
   }
 
-  static AddonIo build() => AddonIo(
+  static AddonIo build({Future<Map<String, dynamic>> Function(Map<String, dynamic> addon, String cap, Map<String, dynamic> m)? popup}) => AddonIo(
         location: HesNative.currentLocation,
         tile: (z, x, y) async => (await tiles()).tile(z, x, y),
         image: (url, {allowHost}) => AddonFetch.image(url, allowHost: allowHost),
@@ -125,5 +125,6 @@ class PhoneAddonIo {
         pickFile: pickFile,
         consent: consent,
         peer: peer,
+        popup: popup,
       );
 }

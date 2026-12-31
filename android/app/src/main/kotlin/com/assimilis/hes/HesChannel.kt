@@ -76,10 +76,33 @@ object HesChannel {
                     "scheduleAlarm" -> {
                         HesAlarms.schedule(
                             ctx, call.argument<String>("id")!!, (call.argument<Number>("at")!!).toLong(),
-                            call.argument<String>("label") ?: "Wake up", call.argument<String>("days") ?: "",
+                            call.argument<String>("label") ?: "Wake up", call.argument<String>("days") ?: "", call.argument<Boolean>("wake") ?: true,
                         )
                         result.success(true)
                     }
+                    // ── Scheduled jobs (HesJobs.kt) ──
+                    "syncJobs" -> { HesJobs.sync(ctx, call.argument<String>("jobs") ?: "[]"); result.success(true) }
+                    "drainJobs" -> result.success(HesJobs.drain(ctx))
+                    "fireJob" -> { HesJobs.fire(ctx, call.argument<String>("id") ?: ""); result.success(true) }
+                    "phoneLocked" -> result.success(HesJobs.locked(ctx))
+                    // ── HES popups: reminders and alerts that get harder to ignore (HesAlerts.kt) ──
+                    "alertSet" -> {
+                        val r = runCatching { HesAlerts.set(ctx, call.argument<String>("spec") ?: "{}") }
+                        r.fold({ result.success(it) }, { e -> result.error("HES_ALERT", e.message ?: e.toString(), null) })
+                    }
+                    "alertCancel" -> { HesAlerts.cancel(ctx, call.argument<String>("id") ?: ""); result.success(true) }
+                    "alertList" -> result.success(HesAlerts.list(ctx))
+                    "alertBump" -> result.success(HesAlerts.bump(ctx, call.argument<String>("id") ?: "", call.argument<String>("why") ?: ""))
+                    "alertShowNow" -> { HesAlerts.show(ctx, call.argument<String>("id") ?: "", call.argument<String>("why") ?: ""); result.success(true) }
+                    "alertReset" -> { HesAlerts.resetLevel(ctx, call.argument<String>("id") ?: ""); result.success(true) }
+                    "alertRespond" -> {
+                        HesAlerts.press(ctx, call.argument<String>("id") ?: "", call.argument<String>("button") ?: "",
+                            call.argument<String>("as") ?: "done", call.argument<Int>("min") ?: 10)
+                        result.success(true)
+                    }
+                    "alertDrain" -> result.success(HesAlerts.drain(ctx))
+                    "alertShowing" -> result.success(HesAlerts.showing(ctx))
+                    "alertOverlayOn" -> result.success(AgentAccessibilityService.isRunning())
                     // ── Assimilis popups while HES is closed (HesPopupWatch.kt) ──
                     "popupWatch" -> { HesPopupWatch.configure(ctx, call.argument<String>("pairing")); result.success(true) }
                     "clearPopupNotes" -> { HesPopupWatch.clearNotes(ctx); result.success(true) }
@@ -435,6 +458,8 @@ object HesChannel {
         if (Build.VERSION.SDK_INT >= 31) c.getSystemService(android.telephony.SmsManager::class.java) else android.telephony.SmsManager.getDefault()
 
     /** Sends an SMS directly (SEND_SMS). Null when sent, else why not. */
+    fun sendSmsNow(c: Context, to: String, text: String): String? = sendSms(c, to, text)
+
     private fun sendSms(c: Context, to: String, text: String): String? {
         if (to.isBlank() || text.isBlank()) return "No number or no text."
         if (c.checkSelfPermission(android.Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) return "SMS permission is off"

@@ -33,6 +33,8 @@ import '../engine/overlay_engine.dart';
 import '../engine/script_engine.dart';
 import '../engine/upgrades.dart';
 import 'boss_raid_view.dart';
+import '../engine/wake_scan.dart';
+import 'alarm_ring.dart';
 import 'hes_ui.dart';
 import 'launcher_view.dart';
 import 'memory_vault_view.dart';
@@ -42,6 +44,7 @@ import 'phone_views.dart';
 import 'plan_view.dart';
 import 'script_studio_view.dart';
 import 'system_health_view.dart';
+import 'popups_view.dart';
 import 'upgrades_view.dart';
 import 'work_view.dart';
 import 'linux_view.dart';
@@ -147,6 +150,7 @@ class SystemTab extends StatelessWidget {
         const SysHeader('Phone, automation & security', color: Hes.red),
         tile(Icons.bolt, 'Auto mode', AutoMode(hes.state.ext).killed ? 'KILL SWITCH ON · everything asks first' : '${AutoMode.kinds.where(AutoMode(hes.state.ext).isOn).length} of ${AutoMode.kinds.length} on · send, comment, like, post, tools', () => const AutoModeView(),
             color: AutoMode(hes.state.ext).killed ? Hes.red : Hes.gold),
+        tile(Icons.notifications_active_outlined, 'Reminders & popups', 'Shown over any app, even when HES is closed · harder to dismiss each time you ignore them', () => const PopupsView(), color: Hes.gold),
         tile(Icons.mark_chat_unread_outlined, 'Messages & auto-reply', 'Notification feed · HES answers WhatsApp for you', () => const AutoReplyView()),
         tile(Icons.sensors, 'Senses', 'Steps, motion, compass, light, battery, signal, location', () => const SensesView(), color: Hes.green),
         tile(Icons.lock_outline, 'Security', 'App locks, seals, anti-theft · confidence ${hes.ownerConfidence.value}/100', () => const SecurityView(), color: hes.ownerConfidence.value < 70 ? Hes.red : Hes.sysSoft),
@@ -192,8 +196,20 @@ class AlarmsView extends StatelessWidget {
       body: Obx(() {
         hes.rev.value;
         final list = hes.state.alarms;
-        if (list.isEmpty) return const HudNote('No alarms. Tap + or tell the Core "wake me at 6:30 on weekdays".');
         return ListView(padding: const EdgeInsets.all(14), children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: SysPanel(
+              accent: Hes.gold,
+              onTap: () => Get.to(() => const WakeScanView())?.then((_) => hes.rev.value++),
+              child: Row(children: [
+                const Icon(Icons.qr_code_scanner, color: Hes.gold, size: 20),
+                const SizedBox(width: 10),
+                Expanded(child: Text(WakeScan(hes.state.ext).on ? 'Scan to stop is ON: the wake alarm stops at your code' : 'Scan to stop: a code in the bathroom turns the wake alarm off', style: AssimilisBrand.body(13))),
+              ]),
+            ),
+          ),
+          if (list.isEmpty) const HudNote('No alarms. Tap + or tell the Core "wake me at 6:30 on weekdays".'),
           for (final a in list)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -203,7 +219,19 @@ class AlarmsView extends StatelessWidget {
                   Row(children: [
                     Text(a.timeLabel, style: AssimilisBrand.display(30, color: a.enabled ? AssimilisBrand.text : AssimilisBrand.faint)),
                     const SizedBox(width: 12),
-                    Expanded(child: Text(a.label, style: AssimilisBrand.label(11))),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(a.label, style: AssimilisBrand.label(11)),
+                        InkWell(
+                          onTap: () async {
+                            a.wakeQuest = !a.wakeQuest;
+                            hes.changed();
+                            await hes.scheduleAlarms();
+                          },
+                          child: Text(a.wakeQuest ? 'Wake up alarm · tap to make it a reminder' : 'Reminder · tap to make it a wake up alarm', style: AssimilisBrand.label(9, color: a.wakeQuest ? Hes.gold : AssimilisBrand.muted)),
+                        ),
+                      ]),
+                    ),
                     Switch(
                       value: a.enabled,
                       onChanged: (v) async {

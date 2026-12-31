@@ -20,6 +20,7 @@ class AddonPerms {
     'camera': 'a photo from the camera (you press the shutter each time)',
     'files': 'a file you pick (you choose it each time)',
     'multiplayer': 'local Bluetooth & Wi-Fi peer-to-peer multiplayer rooms (offline, no internet)',
+    'alerts': 'popups on top of any app at times it sets, even with HES closed (you can remove them in System → Popups)',
   };
 
   /// Short names for the settings screen.
@@ -31,6 +32,7 @@ class AddonPerms {
     'camera': 'Camera',
     'files': 'Files',
     'multiplayer': 'Local Multiplayer',
+    'alerts': 'Popups',
   };
 
   /// Per add-on: at most this many uses a minute and a day.
@@ -42,6 +44,7 @@ class AddonPerms {
     'camera': (perMinute: 4, perDay: 40),
     'files': (perMinute: 4, perDay: 40),
     'multiplayer': (perMinute: 1800, perDay: 200000),
+    'alerts': (perMinute: 10, perDay: 100),
   };
 
   /// The bridge functions that need each capability (an add-on that calls one needs it, declared or not).
@@ -53,6 +56,7 @@ class AddonPerms {
     'camera': ['hesCamera('],
     'files': ['hesPickFile('],
     'multiplayer': ['hesPeer.'],
+    'alerts': ['hesAlert(', 'hesAlertCancel(', 'hesAlertBump(', 'hesAlerts('],
   };
 
   static String? norm(Object? p) {
@@ -76,6 +80,10 @@ class AddonPerms {
       'wifi_direct': 'multiplayer',
       'peer': 'multiplayer',
       'coop': 'multiplayer',
+      'alert': 'alerts',
+      'popup': 'alerts',
+      'popups': 'alerts',
+      'reminders': 'alerts',
     };
     final k = alias[t] ?? t;
     return all.containsKey(k) ? k : null;

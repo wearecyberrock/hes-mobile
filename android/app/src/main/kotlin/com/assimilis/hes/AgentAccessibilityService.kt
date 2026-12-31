@@ -48,9 +48,13 @@ class AgentAccessibilityService : AccessibilityService() {
     var guard: HesGuard? = null
         private set
 
+    /** HES popups drawn over any app (HesAlerts). */
+    val alerts by lazy { AlertOverlay(this) }
+
     private val screenReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: android.content.Context?, i: Intent?) {
             guard?.setScreenOn(i?.action != Intent.ACTION_SCREEN_OFF)
+            if (i?.action == Intent.ACTION_SCREEN_ON && c != null) runCatching { HesAlerts.screenOn(c) }
         }
     }
 
@@ -84,6 +88,7 @@ class AgentAccessibilityService : AccessibilityService() {
             guard?.onForeground(p)
             HesSecurity.onForeground(this, p)
             if (p != null && p != ownPackageName) HesWebOverlay.tick(this, p)
+            runCatching { HesAlerts.onApp(this, p) }
         }
         val pkg = event.packageName?.toString()
         if (pkg != null && guard != null && isBrowser(pkg) && (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
@@ -136,6 +141,7 @@ class AgentAccessibilityService : AccessibilityService() {
         runCatching { unregisterReceiver(screenReceiver) }
         guard?.stop()
         guard = null
+        alerts.stop()
         super.onDestroy()
         instance = null
     }

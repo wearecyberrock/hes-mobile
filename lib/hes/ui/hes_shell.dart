@@ -12,6 +12,7 @@ import '../voice/hes_voice.dart';
 import '../wahgwan/laptop_link.dart';
 import '../wahgwan/wahgwan_tab.dart';
 import 'core_tab.dart';
+import 'alarm_ring.dart';
 import 'hes_ui.dart';
 import 'holo_widgets.dart';
 import 'launcher_view.dart';
@@ -60,6 +61,10 @@ class _HesShellState extends State<HesShell> {
             await hes.reconcile();
           case 'notificationPosted' || 'securityEvent':
             hes.nativeEvent(m);
+          case 'jobDue':
+            await hes.jobsTick();
+          case 'alertEvent':
+            await hes.drainPopups();
           case 'orbTap' || 'coreOrbTap':
             Get.until((r) => r.isFirst);
             _home.value = false;
@@ -113,7 +118,7 @@ class _HesShellState extends State<HesShell> {
         return Stack(children: [
           Positioned.fill(child: body),
           const Positioned.fill(child: _Notices()),
-          if (hes.alarmRinging.value != null) const Positioned.fill(child: _AlarmRing()),
+          if (hes.alarmRinging.value != null) const Positioned.fill(child: AlarmRing()),
         ]);
       }),
     );
@@ -265,44 +270,3 @@ class _NoticeCardState extends State<_NoticeCard> {
 }
 
 /// Full-screen wake quest shown when an alarm rings.
-class _AlarmRing extends StatelessWidget {
-  const _AlarmRing();
-  @override
-  Widget build(BuildContext context) {
-    final hes = HesController.to;
-    final a = hes.alarmRinging.value ?? const {};
-    final alarm = hes.state.alarms.where((x) => x.id == a['id']).firstOrNull;
-    final now = DateTime.now();
-    return Material(
-      color: const Color(0xF20A0712),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(children: [
-            const Spacer(),
-            Text('[ SYSTEM // WAKE QUEST ]', style: AssimilisBrand.label(12, color: Hes.sysSoft)),
-            const SizedBox(height: 12),
-            Text(hm(now.hour, now.minute), style: AssimilisBrand.display(64).copyWith(shadows: [const Shadow(color: Hes.sys, blurRadius: 24)])),
-            const SizedBox(height: 8),
-            Text(alarm?.label ?? 'Wake up', style: AssimilisBrand.display(18, color: Hes.sysSoft)),
-            const SizedBox(height: 16),
-            Text('Rise within 5 minutes for the full reward. Lingering costs XP.', textAlign: TextAlign.center, style: AssimilisBrand.body(14, color: AssimilisBrand.muted)),
-            const Spacer(),
-            SizedBox(
-              width: double.infinity,
-              height: 64,
-              child: FilledButton(
-                onPressed: () {
-                  HesVoice.instance.stop();
-                  hes.dismissAlarm();
-                },
-                child: Text('I AM AWAKE', style: AssimilisBrand.display(16, color: Hes.sysSoft)),
-              ),
-            ),
-            const SizedBox(height: 24),
-          ]),
-        ),
-      ),
-    );
-  }
-}
