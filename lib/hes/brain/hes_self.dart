@@ -257,7 +257,7 @@ ${SelfUpdates(s.ext).brief(last: 4)}$nowLine
 
 /// The screen names, kept here so the brain needs no UI import.
 class SelfPagesInfo {
-  static String names = 'Plan (today, calendar, timetable, skills, gym, weekly score, library), Growth (follow-through, patterns, stat tests, why your stats), Places (your places, trips, rooms, what is around), Gym, Focus Shield, Alarms, Brain & Voice, Memory & Soul Vault, Reminders & popups, Popups & Code Forge, Automation Scripts, Boss Raids & Watch, System Health HUD, '
+  static String names = 'Plan (today, calendar, timetable, skills, gym, weekly score, library), Growth (follow-through, patterns, stat tests, why your stats), Places (your places, trips, rooms, what is around), Money (spending, budgets, subscriptions), Vault (passwords and cards, only they can see), Gym, Focus Shield, Alarms, Brain & Voice, Memory & Soul Vault, Reminders & popups, Popups & Code Forge, Automation Scripts, Boss Raids & Watch, System Health HUD, '
       'Sync to Assimilis, Home screen, System Shop, Skills, Addons, Upgrades, Log, Shadow Army, Senses, Auto mode, Connected apps, '
       'Messages & auto-reply, Security, Permissions, Updates & backup, Settings, Built-in Linux';
 }

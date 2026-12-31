@@ -55,6 +55,8 @@ class BrainAction {
     'watcher', // {do: add|remove|list, title, url|query|app, when, every?, then?}  (engine/watchers.dart)
     'place', // {do: save|find|here|go|time|leave_by|remove|follow|map, name?, query?, from?, to?, at?, km?, on?}
     'room', // {do: walk|stop|here|where|way|remove, name?, from?, to?}  learning a house by walking it
+    'money', // {do: add|report|budget|rate|afford|subs|kind|remove|scan, amount?, currency?, who?, cat?, in?, months?}
+    'vault', // {do: open|list}  never carries a value
     'stat_test', // {id, value}  a measured test result (engine/stat_lab.dart)
     'stats_auto', // {on?} or {undo: true}
     'evening', // {good, hard, tomorrow}  the evening talk

@@ -36,6 +36,7 @@ import 'boss_raid_view.dart';
 import '../engine/wake_scan.dart';
 import 'alarm_ring.dart';
 import 'growth_view.dart';
+import 'money_view.dart';
 import 'places_view.dart';
 import 'hes_ui.dart';
 import 'launcher_view.dart';
@@ -142,6 +143,7 @@ class SystemTab extends StatelessWidget {
 
         const SysHeader('RPG & discipline', color: Hes.gold),
         tile(Icons.trending_up, 'Growth', 'How you follow through · patterns · stat tests · old you, new you', () => const GrowthView(), color: Hes.gold),
+        tile(Icons.payments_outlined, 'Money', 'What came in, what went out, budgets, subscriptions', () => const MoneyView(), color: Hes.green),
         tile(Icons.shield_outlined, 'Focus Shield', '$shields app${shields == 1 ? '' : 's'} guarded · warnings, closes, Pacts', () => const GuardView(), color: Hes.red),
         tile(Icons.alarm, 'Alarms', alarms == 0 ? 'Wake quests that ring through Do Not Disturb' : '$alarms active', () => const AlarmsView(), color: Hes.sys),
         tile(Icons.storefront_outlined, 'System Shop', '${hes.state.coins} coins', () => const ShopView(), f: HesFeature.shop, color: Hes.gold),
@@ -155,6 +157,7 @@ class SystemTab extends StatelessWidget {
         tile(Icons.mark_chat_unread_outlined, 'Messages & auto-reply', 'Notification feed · HES answers WhatsApp for you', () => const AutoReplyView()),
         tile(Icons.place_outlined, 'Places', 'Your places, trips, rooms, and what is around you', () => const PlacesView(), color: Hes.green),
         tile(Icons.sensors, 'Senses', 'Steps, motion, compass, light, battery, signal, location', () => const SensesView(), color: Hes.green),
+        tile(Icons.key_outlined, 'Vault', 'Passwords, cards and codes · your fingerprint or PIN opens it, the AI never sees it', () => const VaultView(), color: Hes.gold),
         tile(Icons.lock_outline, 'Security', 'App locks, seals, anti-theft · confidence ${hes.ownerConfidence.value}/100', () => const SecurityView(), color: hes.ownerConfidence.value < 70 ? Hes.red : Hes.sysSoft),
         tile(Icons.home_outlined, 'Home screen', 'Make HES your phone\'s home, with every app in the drawer', () => const LauncherSettingsView(), f: HesFeature.launcher),
 

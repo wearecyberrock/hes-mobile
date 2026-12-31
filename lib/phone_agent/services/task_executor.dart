@@ -38,6 +38,9 @@ class TaskExecutor {
   /// How the last job went: what is left, what went wrong, what worked instead.
   TaskReport report = const TaskReport('');
 
+  /// Asks HES to put one field of a vault item into the input at (x, y). Null = done, else why not. The value never comes here.
+  Future<String?> Function(String item, String field, int x, int y)? vaultFill;
+
   /// Set to true to cancel the running task
   bool _cancelled = false;
   Completer<void>? _cancelCompleter;
@@ -230,6 +233,7 @@ Rules:
     var screen = const ScreenIndex([]);
     final ledger = StepLedger();
     TaskPlan? plan;
+    ScreenAutomationService.yourTurn = null;
     var sent = false; // a Send / Post / Pay button was pressed: never start that part again
     var doubted = 0; // "part done" without proof on the screen
     var trouble = '';
@@ -618,6 +622,17 @@ Step ${step + 1}/$limit. Look at the text dump and coordinates. What is the next
           }
           break;
 
+        case 'fill_from_vault':
+          final i = (params['index'] as num?)?.toInt(), target = i == null ? null : screen.byIndex(i);
+          if (vaultFill == null || target == null || !target.hasBounds) {
+            actionResult = vaultFill == null ? 'There is no vault here' : 'There is no element [$i] on this screen: use an index from the CURRENT dump';
+            break;
+          }
+          final no = await vaultFill!('${params['item'] ?? ''}', '${params['field'] ?? ''}', target.cx.round(), target.cy.round());
+          success = no == null;
+          actionResult = no ?? 'Filled ${params['field']} from "${params['item']}" (hidden from you on purpose; an empty or •••• field is fine)';
+          break;
+
         case 'click_text':
           final text = params['text'] as String? ?? '';
           success = await _screenService.clickByText(text);
@@ -731,6 +746,16 @@ Step ${step + 1}/$limit. Look at the text dump and coordinates. What is the next
 
         default:
           actionResult = 'Unknown action: $action';
+      }
+
+      // The card is filled in and the next button pays: that one is theirs.
+      final theirs = ScreenAutomationService.yourTurn;
+      if (theirs != null) {
+        ScreenAutomationService.yourTurn = null;
+        tell(step);
+        await TaskHistoryLogger.logTask(userGoal, 'Success', totalTokens, step, results);
+        await _screenService.showToast(theirs);
+        return theirs;
       }
 
       // Something may have gone out: remember it, whatever happens next.

@@ -19,7 +19,7 @@ extension HesPlacesGlue on HesController {
 
   Future<String?> _runPlaces(BrainAction a) async {
     if (a.type == 'room') return _runRoom(a);
-    if (a.type != 'place') return null;
+    if (a.type != 'place') return _runMoney(a);
     final p = places, name = a.str('name', a.str('to', a.str('query')));
     switch (a.str('do', a.str('query').isNotEmpty ? 'find' : 'here')) {
       case 'save':

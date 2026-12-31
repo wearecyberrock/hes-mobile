@@ -113,6 +113,17 @@ object HesChannel {
                     "calendarEvents" -> result.success(events(ctx, call.argument<Int>("days") ?: 7))
                     "healthAsk" -> result.success(HesHealth.ask(activity))
                     "healthRead" -> background(activity, result) { HesHealth.read(ctx, call.argument<Int>("days") ?: 14) }
+                    "vaultState" -> result.success(HesVault.state(ctx))
+                    "vaultPut" -> HesVault.put(ctx, org.json.JSONObject(call.argument<String>("item") ?: "{}")) { result.success(it ?: "ok") }
+                    "vaultShow" -> HesVault.show(ctx, call.argument<String>("id") ?: "") { v, no -> result.success(mapOf("fields" to v, "why" to no)) }
+                    "vaultRemove" -> HesVault.remove(ctx, call.argument<String>("id") ?: "") { result.success(it ?: "ok") }
+                    "vaultReset" -> { HesVault.reset(ctx); result.success(true) }
+                    "vaultFill" -> HesVault.fill(ctx, call.argument<String>("id") ?: "", call.argument<String>("field") ?: "", call.argument<Int>("x") ?: 0, call.argument<Int>("y") ?: 0) { result.success(it ?: "ok") }
+                    "secureScreen" -> {
+                        val f = android.view.WindowManager.LayoutParams.FLAG_SECURE
+                        if (call.argument<Boolean>("on") == true) activity.window.addFlags(f) else activity.window.clearFlags(f)
+                        result.success(true)
+                    }
                     "placesConfig" -> { HesPlaces.configure(ctx, call.argument<Boolean>("on") == true, call.argument<String>("places") ?: "[]"); result.success(true) }
                     "placesDrain" -> result.success(HesPlaces.drain(ctx))
                     "placesWipe" -> { HesPlaces.wipe(ctx); result.success(true) }

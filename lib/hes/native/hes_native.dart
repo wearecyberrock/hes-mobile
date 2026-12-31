@@ -181,6 +181,30 @@ class HesNative {
     }
   }
 
+  // ── The vault (HesVault.kt). Values only pass through here for the vault page. ──
+  static Future<({bool lock, List<({String id, String name, String kind, List<String> fields})> items})> vaultState() async {
+    final r = await _call<Map>('vaultState') ?? const {};
+    Object? l;
+    try {
+      l = jsonDecode('${r['items'] ?? '[]'}');
+    } catch (_) {}
+    return (lock: r['lock'] == true, items: [for (final x in (l is List ? l : const [])) if (x is Map) (id: '${x['id']}', name: '${x['name']}', kind: '${x['kind']}', fields: [for (final f in (x['fields'] as List? ?? const [])) '$f'])]);
+  }
+
+  static Future<String?> vaultPut({String id = '', required String name, required String kind, required Map<String, String> fields}) async => _vaultSaid(await _call<String>('vaultPut', {'item': jsonEncode({'id': id, 'name': name, 'kind': kind, 'fields': fields})}));
+
+  /// No answer is never taken for "done".
+  static String? _vaultSaid(String? r) => r == 'ok' ? null : r ?? 'The vault did not answer.';
+  static Future<({Map<String, String>? fields, String? why})> vaultShow(String id) async {
+    final r = await _call<Map>('vaultShow', {'id': id}) ?? const {};
+    return (fields: (r['fields'] as Map?)?.map((k, v) => MapEntry('$k', '$v')), why: r['fields'] == null ? '${r['why'] ?? 'The vault did not answer.'}' : null);
+  }
+
+  static Future<String?> vaultRemove(String id) async => _vaultSaid(await _call<String>('vaultRemove', {'id': id}));
+  static Future<void> vaultReset() => _call('vaultReset');
+  static Future<String?> vaultFill(String id, String field, int x, int y) async => _vaultSaid(await _call<String>('vaultFill', {'id': id, 'field': field, 'x': x, 'y': y}));
+  static Future<void> secureScreen(bool on) => _call('secureScreen', {'on': on});
+
   static Future<void> placesWipe() => _call('placesWipe');
   static Future<Map<String, int>> wifiPrint() async => {for (final e in (await _call<Map>('wifiPrint') ?? const {}).entries) if (e.value is num) '${e.key}': (e.value as num).toInt()};
 

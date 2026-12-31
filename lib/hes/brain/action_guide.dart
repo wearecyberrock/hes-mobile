@@ -1,5 +1,6 @@
 import '../engine/jobs.dart';
 import '../engine/missions.dart';
+import '../engine/money.dart';
 import '../engine/places.dart';
 import '../engine/pulse.dart';
 import '../engine/watchers.dart';
@@ -19,6 +20,8 @@ WORK: {"type":"phone_task","goal":"...","steps":300}  ("steps" only when they as
 PLACES: {"type":"place","do":"here"} what shop or place is this, where am I  {"type":"place","do":"save","name":"school"} (where they stand now; add "query" to look it up instead)  {"type":"place","do":"find","query":"pharmacy open now"}  {"type":"place","do":"go","to":"school"} opens the map  {"type":"place","do":"time","from":"home","to":"school"} their own usual time and steps  {"type":"place","do":"leave_by","to":"school","at":"2026-12-06T08:00:00"}  {"type":"place","do":"follow","on":true}  {"type":"place","do":"map","km":15} saves the map around them for offline
 ROOMS at home: {"type":"room","do":"walk","from":"front door","to":"my room"} then {"type":"room","do":"stop"}  {"type":"room","do":"way","from":"kitchen","to":"my room"} steps and turns  {"type":"room","do":"here","name":"kitchen"}  {"type":"room","do":"where"}
 WHEN SOMETHING HAPPENS: "schedule" and "alert" take "when" in place of a time: {"kind":"arrive|leave","place":"school"} or {"kind":"charge_on|charge_off|headphones_on|headphones_off"}; "always":true for every time. {"type":"alert","title":"Buy milk","when":{"kind":"arrive","place":"supermarket"}}
+MONEY (HES counts it from bank alerts, receipts and what they tell you; use its numbers): {"type":"money","do":"add","amount":1200,"who":"lunch at Juici","cat":"food"} ("in":true for money that came in, "currency" only when not their own)  {"type":"money","do":"report","months":1}  {"type":"money","do":"budget","cat":"food|all","amount":15000}  {"type":"money","do":"afford","amount":9000}  {"type":"money","do":"rate","currency":"USD","amount":158}  "do" can also be subs, kind (who + cat), remove, scan
+VAULT: passwords, cards and codes. You never see them and never ask for them in the chat: {"type":"vault","do":"open"} lets them add or read one. For a login or checkout use phone_task and name the vault item; HES fills it and they press Pay.
 FOLLOWING THROUGH: use the counted numbers under FOLLOW-THROUGH, never guess how they are doing. {"type":"review","what":"week|patterns|old_new"}  {"type":"rescue"} makes today the short list (bad day, sick, overwhelmed)  {"type":"ask_why","on":true}  {"type":"stat_test","id":"pushups|rest","value":32}  {"type":"stats_auto","on":true} or {"undo":true}
 {"type":"evening","good":"...","hard":"...","tomorrow":"one thing"}  save it when the evening talk is done
 WHAT IF: for "what if I..." questions, use their real numbers (stats, money, plan, calendar): say what changes in a week, a month and a year, best and worst case, then what you would do. Say what you assumed.
@@ -38,7 +41,7 @@ Reminders are "alert" with "at"; "alarm" only wakes. {"type":"schedule","at":"IS
 
   /// What is coming and running, for the prompt.
   static String now(Map<String, dynamic> ext, DateTime now) {
-    final out = [Jobs(ext).brief(now), Missions(ext).brief(), Watchers(ext).brief(), Pulse(ext, now).brief(), Places(ext).brief(null), _evening(ext, now)].where((x) => x.isNotEmpty);
+    final out = [Jobs(ext).brief(now), Missions(ext).brief(), Watchers(ext).brief(), Pulse(ext, now).brief(), Places(ext).brief(null), Money(ext, now).brief(), _evening(ext, now)].where((x) => x.isNotEmpty);
     return out.isEmpty ? '' : '${out.join('\n')}\n';
   }
 }

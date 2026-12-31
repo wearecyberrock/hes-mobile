@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max;
 
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/foundation.dart';
@@ -53,6 +54,7 @@ import 'engine/alerts.dart';
 import 'engine/calendar.dart';
 import 'engine/fixer.dart';
 import 'engine/missions.dart';
+import 'engine/money.dart';
 import 'engine/places.dart';
 import 'engine/pulse.dart';
 import 'engine/scam.dart';
@@ -98,6 +100,7 @@ import 'tools/termux_cli.dart';
 import 'tools/builtin_linux.dart';
 import 'ui/council_card.dart';
 import 'ui/self_pages.dart';
+import 'ui/money_view.dart';
 import 'ui/places_view.dart';
 import 'ui/popups_view.dart';
 import 'security/security_center.dart';
@@ -117,6 +120,7 @@ part 'controller/jobs_glue.dart';
 part 'controller/hands_glue.dart';
 part 'controller/growth_glue.dart';
 part 'controller/places_glue.dart';
+part 'controller/money_glue.dart';
 
 class ChatLine {
   final bool fromPlayer;
@@ -190,14 +194,32 @@ class HesController extends GetxService with WidgetsBindingObserver {
   Timer? _saveTimer;
   Timer? _tick;
   File? _file;
+  File? get _privateFile => _file == null ? null : File('${_file!.parent.path}/hes_private.json');
 
   HesEngine get e => HesEngine(state);
+
+  /// The state with its private part put back.
+  static Future<HesState> readState(File f, File private) async {
+    final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+    if (await private.exists()) {
+      try {
+        j['ext'] = {...((j['ext'] as Map?) ?? const {}), ...(jsonDecode(await private.readAsString()) as Map)};
+      } catch (err) {
+        debugPrint('[HES] private file unreadable, keeping a copy: $err');
+        await private.copy('${private.path}.broken-${DateTime.now().millisecondsSinceEpoch}');
+      }
+    }
+    return HesState.fromJson(j);
+  }
+
+  @visibleForTesting
+  void debugFile(File f) => _file = f;
 
   Future<HesController> init() async {
     _file = File('${(await getApplicationDocumentsDirectory()).path}/hes_state.json');
     try {
       if (await _file!.exists()) {
-        state = HesState.fromJson(jsonDecode(await _file!.readAsString()) as Map<String, dynamic>);
+        state = await readState(_file!, _privateFile!);
       } else {
         state = HesEngine.newPlayer();
       }
@@ -450,9 +472,17 @@ class HesController extends GetxService with WidgetsBindingObserver {
     _saveTimer?.cancel();
     final f = _file;
     if (f == null) return;
-    final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(jsonEncode(state.toJson()));
-    await tmp.rename(f.path); // atomic replace: a crash never leaves half a file
+    // Body, places and money live in their own file, which Android's cloud backup must not take (res/xml/hes_backup.xml).
+    // It is written first: a crash in between leaves them in both files, never in none.
+    final j = state.toJson(), ext = (j['ext'] as Map).cast<String, dynamic>();
+    for (final (file, body) in [
+      (_privateFile!, {for (final x in ext.entries) if (HesSnapshot.phoneOnly.contains(x.key)) x.key: x.value}),
+      (f, {...j, 'ext': {for (final x in ext.entries) if (!HesSnapshot.phoneOnly.contains(x.key)) x.key: x.value}}),
+    ]) {
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(jsonEncode(body));
+      await tmp.rename(file.path); // atomic replace: a crash never leaves half a file
+    }
   }
 
   // ── Notices & voice ──
@@ -506,7 +536,10 @@ class HesController extends GetxService with WidgetsBindingObserver {
   /// Android said something happened (a message came in, a wrong PIN): handle it within a few seconds.
   void nativeEvent(String what) {
     _nativeTimer?.cancel();
-    _nativeTimer = Timer(Duration(seconds: what == 'securityEvent' ? 1 : 4), () => unawaited(_phoneWork()));
+    _nativeTimer = Timer(Duration(seconds: what == 'securityEvent' ? 1 : 4), () {
+      unawaited(_phoneWork());
+      if (what == 'notificationPosted') unawaited(_notesTick().catchError((_) => 0));
+    });
   }
 
   /// Pushes the security and auto-reply settings to Android, takes in its reports, answers queued messages and
@@ -721,7 +754,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   /// HES's own yes/no card, which only the player can tap (tests answer it themselves).
   Future<bool> Function(String title, String body, {String yes}) askYes = askCard;
-  bool _placesBusy = false, _jobsBusy = false, _handsBusy = false, _handsStop = false, _missionBusy = false, _watchersBusy = false;
+  bool _placesBusy = false, _jobsBusy = false, _handsBusy = false, _handsStop = false, _missionBusy = false, _watchersBusy = false, _notesBusy = false;
 
   int _wahgwanAt = 0;
 
@@ -798,6 +831,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     unawaited(watchersTick().catchError((_) {}));
     unawaited(growthTick().catchError((_) {}));
     unawaited(placesTick().catchError((_) {}));
+    unawaited(moneyTick().catchError((_) {}));
     unawaited(missionsTick().catchError((_) {}));
     unawaited(_phoneWork(full: DateTime.now().minute % 10 == 0));
     if (state.settings.gameMaster) unawaited(review());
@@ -2854,8 +2888,9 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
     e.event('system', 'Phone task: $goal');
     _task = ex;
     try {
-      final learned = Fixer(state.ext).hints(goal);
-      final r = await ex.executeTask(goal, hints: [if (hints.isNotEmpty) hints, if (learned.isNotEmpty) learned].join('\n\n'), steps: steps);
+      final learned = Fixer(state.ext).hints(goal), vault = await _vaultHints();
+      ex.vaultFill = _vaultFill;
+      final r = await ex.executeTask(goal, hints: [if (hints.isNotEmpty) hints, if (learned.isNotEmpty) learned, if (vault.isNotEmpty) vault].join('\n\n'), steps: steps);
       _afterPhone(ex.report);
       unawaited(_rememberScreen(screen, goal, r));
       return r;
@@ -3806,7 +3841,9 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
   Future<String> restore(String text) async {
     final back = parseBackup(text);
     final f = _file;
-    if (f != null && await f.exists()) await f.copy('${f.path}.before-restore-${DateTime.now().millisecondsSinceEpoch}');
+    final n0 = DateTime.now().millisecondsSinceEpoch;
+    if (f != null && await f.exists()) await f.copy('${f.path}.before-restore-$n0');
+    if (f != null && await _privateFile!.exists()) await _privateFile!.copy('${_privateFile!.path}.before-restore-$n0');
     state = back;
     e.rollover();
     e.event('backup', 'Restored from a backup');

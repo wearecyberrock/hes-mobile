@@ -183,8 +183,8 @@ class AgentAccessibilityService : AccessibilityService() {
         val rect = Rect()
         node.getBoundsInScreen(rect)
 
-        val text = node.text?.toString() ?: ""
-        val contentDesc = node.contentDescription?.toString() ?: ""
+        val text = HesVault.mask(node.text?.toString() ?: "")
+        val contentDesc = HesVault.mask(node.contentDescription?.toString() ?: "")
         val className = node.className?.toString() ?: ""
         val viewId = node.viewIdResourceName ?: ""
 
@@ -243,7 +243,7 @@ class AgentAccessibilityService : AccessibilityService() {
             if (depth > 40 || out.size >= 150) return
             if (n.isVisibleToUser && !n.isPassword) {
                 val t = (n.text ?: n.contentDescription)?.toString()?.trim().orEmpty()
-                if (t.isNotEmpty()) out.add(t.take(300))
+                if (t.isNotEmpty()) out.add(HesVault.mask(t).take(300))
             }
             for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1) }
         }
@@ -254,6 +254,7 @@ class AgentAccessibilityService : AccessibilityService() {
     /** Capture screenshot as Base64 string */
     @RequiresApi(Build.VERSION_CODES.R)
     fun takeScreenshot(callback: (String?) -> Unit) {
+        if (HesVault.hot()) return callback(null) // a secret from the vault is probably on the screen
         takeScreenshot(
             Display.DEFAULT_DISPLAY,
             mainExecutor,
@@ -587,8 +588,25 @@ class AgentAccessibilityService : AccessibilityService() {
             root.recycle()
             if (parts.isNotEmpty()) break
         }
-        return parts.joinToString(" | ")
+        return HesVault.mask(parts.joinToString(" | "))
     }
+
+    /** Types into the field at (x, y), for the vault. Only a real text field. */
+    fun fillAt(x: Int, y: Int, value: String): Boolean {
+        for (window in windows) {
+            val root = window.root ?: continue
+            if (root.packageName?.toString() == ownPackageName) continue
+            var n: AccessibilityNodeInfo? = deepestAt(root, x, y)
+            var hops = 0
+            while (n != null && !n.isEditable && hops++ < 3) n = n.parent
+            if (n == null || !n.isEditable) continue
+            n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) })
+        }
+        return false
+    }
+
+    fun isWeb(pkg: String) = isBrowser(pkg)
 
     private fun deepestAt(node: AccessibilityNodeInfo, x: Int, y: Int): AccessibilityNodeInfo? {
         val r = Rect()

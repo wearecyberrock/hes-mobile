@@ -196,6 +196,9 @@ class HesGuard(private val service: AccessibilityService) {
         return null
     }
 
+    /** The address in the browser [pkg], or null. */
+    fun siteIn(pkg: String): String? = service.windows.firstNotNullOfOrNull { w -> w.root?.takeIf { it.packageName?.toString() == pkg }?.let { addressBar(pkg, it) } }
+
     /** Called on browser window changes. Blocks adult sites (on unless turned off) and the player's own list. */
     fun onBrowser(pkg: String, root: AccessibilityNodeInfo?) {
         if (root == null) return
