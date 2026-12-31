@@ -14,6 +14,7 @@ class BootReceiver : BroadcastReceiver() {
             HesAlarms.restore(context)
             HesAlerts.restore(context)
             HesJobs.restore(context)
+            HesPlaces.start(context)
             HesPopupWatch.schedule(context)
         }
     }

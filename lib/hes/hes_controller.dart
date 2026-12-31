@@ -53,9 +53,12 @@ import 'engine/alerts.dart';
 import 'engine/calendar.dart';
 import 'engine/fixer.dart';
 import 'engine/missions.dart';
+import 'engine/places.dart';
 import 'engine/pulse.dart';
 import 'engine/scam.dart';
 import 'engine/stat_lab.dart';
+import 'engine/triggers.dart';
+import 'tools/map_search.dart';
 import 'engine/watchers.dart';
 import 'tools/researcher.dart';
 import 'engine/jobs.dart';
@@ -95,6 +98,7 @@ import 'tools/termux_cli.dart';
 import 'tools/builtin_linux.dart';
 import 'ui/council_card.dart';
 import 'ui/self_pages.dart';
+import 'ui/places_view.dart';
 import 'ui/popups_view.dart';
 import 'security/security_center.dart';
 import 'signals/phone_signals.dart';
@@ -690,7 +694,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
         return SecurityCenter(state.ext).brief(now: DateTime.now());
       case 'location':
         final l = await HesNative.currentLocation();
-        return l == null ? 'LOCATION: not available (allow Location for HES).' : 'LOCATION: ${l['lat']},${l['lng']} (±${l['accuracyM']} m, ${l['ageMin']} min old${l['speedKmh'] != null ? ', ${l['speedKmh']} km/h' : ''}) ${l['maps']}';
+        final at = l == null ? null : Places(state.ext).at((l['lat'] as num).toDouble(), (l['lng'] as num).toDouble(), acc: (l['accuracyM'] as num?)?.toDouble() ?? 50);
+        return l == null ? 'LOCATION: not available (allow Location for HES).' : 'LOCATION: ${at == null ? '' : 'at ${at.named ? at.name : 'a place without a name yet'}, '}${l['lat']},${l['lng']} (±${l['accuracyM']} m, ${l['ageMin']} min old${l['speedKmh'] != null ? ', ${l['speedKmh']} km/h' : ''}) ${l['maps']}';
     }
     return null;
   }
@@ -716,7 +721,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   /// HES's own yes/no card, which only the player can tap (tests answer it themselves).
   Future<bool> Function(String title, String body, {String yes}) askYes = askCard;
-  bool _jobsBusy = false, _handsBusy = false, _handsStop = false, _missionBusy = false, _watchersBusy = false;
+  bool _placesBusy = false, _jobsBusy = false, _handsBusy = false, _handsStop = false, _missionBusy = false, _watchersBusy = false;
 
   int _wahgwanAt = 0;
 
@@ -792,6 +797,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     unawaited(jobsTick().catchError((_) {}));
     unawaited(watchersTick().catchError((_) {}));
     unawaited(growthTick().catchError((_) {}));
+    unawaited(placesTick().catchError((_) {}));
     unawaited(missionsTick().catchError((_) {}));
     unawaited(_phoneWork(full: DateTime.now().minute % 10 == 0));
     if (state.settings.gameMaster) unawaited(review());
@@ -2988,7 +2994,14 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
       // The brain can tie a popup to an add-on by name: its buttons can log into it and OPEN opens it.
       final link = addon ?? (raw['addon'] != null ? Addons(e).find('${raw['addon']}') : null);
       final owner = addon != null ? 'addon:${addon['id']}' : 'hes';
+      final wait = Trigger.parse(raw['when'], _placeFor);
+      if (wait != null) raw = {...raw, 'at': 0}..remove('every');
       final spec = AlertSpec.clean(raw, now: DateTime.now(), owner: owner, ownerName: addon != null ? '${addon['name']}' : 'HES', watch: watch);
+      if (wait != null) {
+        spec['when'] = wait;
+        if (raw['always'] == true) spec['always'] = true;
+        if (raw['escalate'] == null) spec['escalate'] = {...spec['escalate'] as Map, 'on': false};
+      }
       if (link != null) {
         spec['addon'] = '${link['id']}';
         spec['addonName'] = '${link['name']}';
@@ -3006,7 +3019,7 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
       final at = next > 0 ? DateTime.fromMillisecondsSinceEpoch(next) : null;
       final every = (spec['every'] as num).toInt();
       final esc = (spec['escalate'] as Map)['on'] == true;
-      return 'Popup "${spec['title']}" set: ${at == null ? 'it shows when you open ${watch.map(ScreenMemory.appName).join(' or ')}' : 'first at ${_hm(at.millisecondsSinceEpoch)}${at.day != DateTime.now().day ? ' on ${at.month}/${at.day}' : ''}'}'
+      return 'Popup "${spec['title']}" set: ${wait != null ? 'it shows ${Trigger.label(wait)}${raw['always'] == true ? ', every time' : ''}${Trigger.needsPlace('${wait['kind']}') && !Places(state.ext).on ? '. Turn on following in Places so I notice' : ''}' : at == null ? 'it shows when you open ${watch.map(ScreenMemory.appName).join(' or ')}' : 'first at ${_hm(at.millisecondsSinceEpoch)}${at.day != DateTime.now().day ? ' on ${at.month}/${at.day}' : ''}'}'
           '${every > 0 ? ', then every ${every >= 60 && every % 60 == 0 ? '${every ~/ 60} h' : '$every min'}' : ''}'
           '${spec['window'] != null ? ' between ${spec['window']}' : ''}'
           '${esc ? '. Ignore it and it comes back sooner and harder to dismiss' : ''}.';

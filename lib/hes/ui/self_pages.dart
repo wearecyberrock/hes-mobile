@@ -10,6 +10,7 @@ import 'boss_raid_view.dart';
 import 'brain_view.dart';
 import 'connectors_view.dart';
 import 'growth_view.dart';
+import 'places_view.dart';
 import 'guard_view.dart';
 import 'launcher_view.dart';
 import 'linux_view.dart';
@@ -31,6 +32,7 @@ class SelfPages {
     'shield': ('Focus Shield', () => const GuardView()),
     'plan': ('Plan', () => const PlanView()),
     'growth': ('Growth', () => const GrowthView()),
+    'places': ('Places', () => const PlacesView()),
     'gym': ('Gym', () => const PlanView(initialTab: PlanView.gym)),
     'alarms': ('Alarms', () => const AlarmsView()),
     'brain': ('Brain & Voice', () => const BrainView()),
@@ -62,7 +64,7 @@ class SelfPages {
 
   static const aliases = {
     'work': 'library', 'projects': 'library', 'scheduled': 'plan', 'jobs': 'plan', 'explore': 'library', 'work panel': 'library', 'agenda': 'calendar', 'month': 'calendar', 'timetable': 'plan', 'schedule': 'plan', 'my plan': 'plan', 'four mode': 'plan', 'workout': 'gym', 'focus shield': 'shield', 'guard': 'shield', 'voice': 'brain', 'brain and voice': 'brain', 'brain & voice': 'brain',
-    'stats': 'growth', 'stat tests': 'growth', 'progress': 'growth', 'slipping': 'growth', 'patterns': 'growth', 'memory vault': 'memory', 'facts': 'memory', 'icm': 'memory', 'soul': 'soul_body', 'body': 'soul_body', 'soul and body': 'soul_body',
+    'location': 'places', 'map': 'places', 'where am i': 'places', 'trips': 'places', 'rooms': 'places', 'stats': 'growth', 'stat tests': 'growth', 'progress': 'growth', 'slipping': 'growth', 'patterns': 'growth', 'memory vault': 'memory', 'facts': 'memory', 'icm': 'memory', 'soul': 'soul_body', 'body': 'soul_body', 'soul and body': 'soul_body',
     'code forge': 'overlays', 'paste code': 'overlays', 'notifications code': 'overlays',
     'script': 'scripts', 'macros': 'scripts', 'follow me': 'scripts', 'recorder': 'scripts',
     'boss raid': 'raids', 'boss raids': 'raids', 'watch': 'raids', 'galaxy watch': 'raids', 'biometric': 'raids', 'step gate': 'raids',

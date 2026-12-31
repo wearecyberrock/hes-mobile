@@ -17,6 +17,10 @@ Add a section here in the same commit as any change the player can notice, in pl
 - "Watch this page / price / search": I tell you when it changes or drops below your number.
 - Missions: give me a big goal. I split it up, work on it by myself for days, and ask when I need you.
 - "Is this a scam?" works with no internet.
+- Places: I learn where you go, how long each way takes you, and tell you when to leave. It never leaves this phone, and WIPE is one tap.
+- "What is this place?", "find a pharmacy", "take me to school". SAVE THE MAP makes it work with no internet.
+- Rooms: walk through the house with me once. I learn the steps and turns, and which room you are in.
+- "Remind me to buy milk when I get to the supermarket." Popups and jobs can now wait for a place, the charger or your headphones.
 - Growth: I compare you with your own normal, tell you when you slip and why, and offer a short list for bad days.
 - Back after days away? One small thing is enough. No wall of red.
 - Stats you can explain: real tests (push-ups, plank, memory, sums, self-control…), and I place your points where your real work was, with the reason. UNDO is there.

@@ -17,7 +17,7 @@ class SerpHit {
       SerpHit('${j['t'] ?? ''}', '${j['u'] ?? ''}', '${j['s'] ?? ''}', (j['x'] as Map?)?.cast<String, Object?>() ?? const {});
 
   String get line {
-    final x = extra.entries.where((e) => e.value != null && '${e.value}'.isNotEmpty).map((e) => '${e.key}: ${e.value}').join(', ');
+    final x = extra.entries.where((e) => e.key != 'lat' && e.key != 'lng' && e.value != null && '${e.value}'.isNotEmpty).map((e) => '${e.key}: ${e.value}').join(', ');
     return '$title${x.isEmpty ? '' : ' ($x)'}\n  $url${snippet.isEmpty ? '' : '\n  $snippet'}';
   }
 }
@@ -88,7 +88,8 @@ class Serp {
         if (local.isEmpty && j['place_results'] is Map) local.add((j['place_results'] as Map).cast<String, dynamic>());
         for (final p in local) {
           out.add(SerpHit('${p['title'] ?? ''}', '${p['website'] ?? p['link'] ?? ''}', '${p['address'] ?? ''}',
-              {'rating': p['rating'], 'reviews': p['reviews'], 'phone': p['phone'], 'type': p['type'], 'hours': p['hours'] is String ? p['hours'] : null}));
+              {'rating': p['rating'], 'reviews': p['reviews'], 'phone': p['phone'], 'type': p['type'], 'hours': p['hours'] is String ? p['hours'] : null,
+               if (p['gps_coordinates'] is Map) ...{'lat': p['gps_coordinates']['latitude'], 'lng': p['gps_coordinates']['longitude']}}));
         }
       default:
         if (j['answer_box'] is Map) {

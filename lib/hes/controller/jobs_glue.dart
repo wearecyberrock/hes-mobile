@@ -30,7 +30,14 @@ extension HesJobsGlue on HesController {
     final inner = a.args['do'] is Map ? (a.args['do'] as Map).cast<String, dynamic>() : <String, dynamic>{};
     final at = DateTime.tryParse(a.str('at'));
     if (inner.isEmpty) return 'What should I do then?';
-    if (at == null) return 'I need a time for that.';
+    final Map<String, dynamic>? wait;
+    try {
+      wait = Trigger.parse(a.args['when'], _placeFor);
+    } on ArgumentError catch (err) {
+      return '${err.message}';
+    }
+    if (at == null && wait == null) return 'I need a time for that.';
+    if (wait != null && inner['type'] == 'alert') return setPopup({...inner, 'when': wait, 'always': a.args['always'] == true});
     final days = [for (final d in (a.args['days'] is List ? a.args['days'] as List : const [])) if (d is num && d >= 1 && d <= 7) d.toInt()];
     final now = DateTime.now();
     if (inner['type'] == 'send_message') {
@@ -45,12 +52,12 @@ extension HesJobsGlue on HesController {
     }
     final Job job;
     try {
-      job = Jobs(state.ext).add(inner, at.toLocal(), days: days, title: a.str('title'), now: now);
+      job = Jobs(state.ext).add(inner, (at ?? now).toLocal(), days: days, title: a.str('title'), when: wait, always: a.args['always'] == true, now: now);
     } on ArgumentError catch (err) {
       return '${err.message}';
     }
     changed();
-    final when = '${HesController._when(DateTime.fromMillisecondsSinceEpoch(job.at))}${days.isEmpty ? '' : ', then ${days.length == 7 ? 'every day' : 'on ${days.map((d) => Plan.dayNames[d - 1]).join(', ')}'}'}';
+    final when = job.when != null ? '${Trigger.label(job.when)}${job.always ? ', every time' : ''}' : '${HesController._when(DateTime.fromMillisecondsSinceEpoch(job.at))}${days.isEmpty ? '' : ', then ${days.length == 7 ? 'every day' : 'on ${days.map((d) => Plan.dayNames[d - 1]).join(', ')}'}'}';
     if (job.status == 'needs_ok') {
       final ok = await askYes('Do this $when?', _jobText(job), yes: 'YES, DO IT THEN');
       if (!ok) return 'Saved for $when, but it waits for your yes: Plan → Coming up → APPROVE. "${job.title}"';
@@ -71,7 +78,7 @@ extension HesJobsGlue on HesController {
 
   Future<void> approveJob(String id) async {
     final j = Jobs(state.ext).byId(id);
-    if (j == null || !await askYes('Do this ${HesController._when(DateTime.fromMillisecondsSinceEpoch(j.at))}?', _jobText(j), yes: 'YES, DO IT THEN')) return;
+    if (j == null || !await askYes('Do this ${j.when != null ? Trigger.label(j.when) : HesController._when(DateTime.fromMillisecondsSinceEpoch(j.at))}?', _jobText(j), yes: 'YES, DO IT THEN')) return;
     Jobs(state.ext).approve(id);
     changed();
     await syncJobs();
@@ -91,7 +98,7 @@ extension HesJobsGlue on HesController {
     await HesNative.syncJobs([
       for (final j in Jobs(state.ext).upcoming)
         if (j.status == 'ready' && !(killed && Jobs.outward.contains(j.type)))
-          {'id': j.id, 'at': j.at, 'days': j.days.join(','), 'title': j.title, if (_plainText(j)) ...{'to': j.action['number'], 'text': j.action['text'], 'name': j.action['to']}},
+          {'id': j.id, 'at': j.at, 'days': j.days.join(','), 'title': j.title, 'when': ?j.when, if (j.always) 'always': true, if (_plainText(j)) ...{'to': j.action['number'], 'text': j.action['text'], 'name': j.action['to']}},
     ]);
   }
 
@@ -105,6 +112,11 @@ extension HesJobsGlue on HesController {
       final jobs = Jobs(state.ext);
       var touched = false;
       for (final r in AlertSpec.decodeList(await HesNative.drainJobs())) {
+        if (r['started'] == true) {
+          jobs.happened('${r['id']}', (r['at'] as num?)?.toInt() ?? 0);
+          touched = true;
+          continue;
+        }
         final j = jobs.byId('${r['id']}');
         if (j == null || j.at != (r['at'] as num?)?.toInt()) continue;
         jobs.finish(j.id, '${r['result']}', ok: r['ok'] == true, now: DateTime.now());

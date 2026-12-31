@@ -39,7 +39,7 @@ class HesCalendar {
             // Android keeps all-day events at midnight UTC: the date is what counts, not the hour here.
             ? _utcDay(ms(e['start'])).isBefore(next) && _utcDay(ms(e['end'])).isAfter(d)
             : here(ms(e['start']), ms(e['end']).isAfter(ms(e['start'])) ? ms(e['end']) : ms(e['start']).add(const Duration(minutes: 1))))
-          CalItem('event', '${e['title'] ?? 'Event'}', e['allDay'] == true ? d : ms(e['start']), end: ms(e['end']), id: '${e['id'] ?? ''}', allDay: e['allDay'] == true),
+          CalItem('event', '${e['title'] ?? 'Event'}', e['allDay'] == true ? d : ms(e['start']), end: ms(e['end']), id: '${e['id'] ?? ''}', allDay: e['allDay'] == true, note: '${e['where'] ?? ''}'),
       if (planBlocks && plan.on)
         for (final b in plan.day(d.weekday, d == today ? plan.mode : plan.modeOn(d)))
           if (b.from != null)

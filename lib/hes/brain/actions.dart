@@ -53,6 +53,8 @@ class BrainAction {
     'research', // {question, deep?}  searches, reads the pages, writes it up with sources (tools/researcher.dart)
     'scam_check', // {text}  (engine/scam.dart)
     'watcher', // {do: add|remove|list, title, url|query|app, when, every?, then?}  (engine/watchers.dart)
+    'place', // {do: save|find|here|go|time|leave_by|remove|follow|map, name?, query?, from?, to?, at?, km?, on?}
+    'room', // {do: walk|stop|here|where|way|remove, name?, from?, to?}  learning a house by walking it
     'stat_test', // {id, value}  a measured test result (engine/stat_lab.dart)
     'stats_auto', // {on?} or {undo: true}
     'evening', // {good, hard, tomorrow}  the evening talk

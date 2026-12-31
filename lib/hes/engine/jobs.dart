@@ -1,3 +1,5 @@
+import 'triggers.dart';
+
 /// SCHEDULED JOBS: something HES does by itself later ("at 5pm text Mom I'm on my way", "every weekday at 6 read me my
 /// brief", "tonight at 9 post it"). Kept in `state.ext['jobs']`; Android wakes HES for them (HesJobs.kt).
 ///
@@ -19,14 +21,18 @@ class Job {
   int runs;
   int? wentAt;
 
-  Job({required this.id, required this.title, required this.action, required this.at, this.days = const [], this.status = 'ready', this.lastRun = 0, this.result = '', this.runs = 0, this.wentAt});
+  /// Waits for this instead of a time (engine/triggers.dart); [at] stays 0 until it happens. [always] = every time.
+  Map<String, dynamic>? when;
+  bool always;
+
+  Job({required this.id, required this.title, required this.action, required this.at, this.days = const [], this.status = 'ready', this.lastRun = 0, this.result = '', this.runs = 0, this.wentAt, this.when, this.always = false});
 
   String get type => '${action['type'] ?? ''}';
   bool get open => status == 'ready' || status == 'needs_ok';
 
   Map<String, dynamic> toJson() => {
         'id': id, 'title': title, 'action': action, 'at': at, if (days.isNotEmpty) 'days': days, 'status': status, //
-        if (lastRun > 0) 'lastRun': lastRun, if (result.isNotEmpty) 'result': result, if (runs > 0) 'runs': runs, if (wentAt != null) 'wentAt': wentAt,
+        if (lastRun > 0) 'lastRun': lastRun, if (result.isNotEmpty) 'result': result, if (runs > 0) 'runs': runs, if (wentAt != null) 'wentAt': wentAt, 'when': ?when, if (always) 'always': true,
       };
 
   factory Job.fromJson(Map j) => Job(
@@ -40,6 +46,8 @@ class Job {
         result: '${j['result'] ?? ''}',
         runs: (j['runs'] as num?)?.toInt() ?? 0,
         wentAt: (j['wentAt'] as num?)?.toInt(),
+        when: j['when'] is Map ? (j['when'] as Map).cast<String, dynamic>() : null,
+        always: j['always'] == true,
       );
 }
 
@@ -111,25 +119,29 @@ class Jobs {
   }
 
   /// Adds a job. Throws [ArgumentError] with a plain reason when it cannot be one.
-  Job add(Map<String, dynamic> action, DateTime at, {List<int> days = const [], String title = '', bool approved = false, required DateTime now}) {
+  Job add(Map<String, dynamic> action, DateTime at, {List<int> days = const [], String title = '', bool approved = false, Map<String, dynamic>? when, bool always = false, required DateTime now}) {
     final type = '${action['type'] ?? ''}';
     if (!kinds.contains(type)) throw ArgumentError('I cannot schedule "$type".');
     if (type == 'send_message' && ('${action['to'] ?? ''}'.trim().isEmpty || '${action['text'] ?? ''}'.trim().isEmpty)) throw ArgumentError('Who should get it, and what should it say?');
     if (all.where((j) => j.open).length >= max) throw ArgumentError('There are already $max jobs waiting. Remove some on the Plan page.');
-    var when = at;
-    if (!when.isAfter(now.subtract(const Duration(minutes: 1)))) {
+    var due = at;
+    if (when != null) {
+      due = DateTime.fromMillisecondsSinceEpoch(0);
+    } else if (!due.isAfter(now.subtract(const Duration(minutes: 1)))) {
       if (days.isEmpty) throw ArgumentError('That time has passed.');
-      when = nextOn(at, days, now)!;
-    } else if (days.isNotEmpty && !days.contains(when.weekday)) {
-      when = nextOn(at, days, now) ?? when;
+      due = nextOn(at, days, now)!;
+    } else if (days.isNotEmpty && !days.contains(due.weekday)) {
+      due = nextOn(at, days, now) ?? due;
     }
     final said = describe(action);
     final job = Job(
       id: 'job-${now.microsecondsSinceEpoch}',
       title: title.trim().isEmpty ? (said.length > 90 ? '${said.substring(0, 90)}…' : said) : title.trim(),
       action: action,
-      at: when.millisecondsSinceEpoch,
-      days: days,
+      at: due.millisecondsSinceEpoch,
+      days: when == null ? days : const [],
+      when: when,
+      always: when != null && always,
       status: outward.contains(type) && !approved ? 'needs_ok' : 'ready',
     );
     put(job);
@@ -157,7 +169,7 @@ class Jobs {
     final ms = now.millisecondsSinceEpoch;
     final run = <Job>[], missed = <Job>[];
     for (final j in all) {
-      if (!j.open || j.at > ms || j.lastRun == j.at) continue;
+      if (!j.open || j.at <= 0 || j.at > ms || j.lastRun == j.at) continue;
       final late = ms - j.at > grace(j.type).inMilliseconds;
       if (late || j.status == 'needs_ok') {
         if (!late) continue; // still time to say yes
@@ -167,6 +179,12 @@ class Jobs {
       }
     }
     return (run: run, missed: missed);
+  }
+
+  /// What [id] waited for happened at [at]: it is due now.
+  void happened(String id, int at) {
+    final j = byId(id);
+    if (j != null && j.when != null && j.open) put(j..at = at);
   }
 
   /// Marks the run for its planned time before it starts, so a crash or a second tick can never do it twice.
@@ -188,7 +206,9 @@ class Jobs {
         ..wentAt = now.millisecondsSinceEpoch;
     }
     final next = j.days.isEmpty ? null : nextOn(DateTime.fromMillisecondsSinceEpoch(j.at), j.days, now);
-    if (next != null) {
+    if (j.when != null && j.always) {
+      j.at = 0; // back to waiting for the next time it happens
+    } else if (next != null) {
       j.at = next.millisecondsSinceEpoch; // it keeps its yes: the same words, every time
     } else {
       j.status = missed ? 'missed' : (ok ? 'done' : 'failed');
@@ -213,6 +233,6 @@ class Jobs {
   String brief(DateTime now) {
     final l = upcoming.take(8).toList();
     if (l.isEmpty) return '';
-    return 'SCHEDULED: ${l.map((j) => '${j.id} ${DateTime.fromMillisecondsSinceEpoch(j.at).toString().substring(0, 16)}${j.days.isEmpty ? '' : ' repeats ${j.days.join(',')}'}: ${j.title}${j.status == 'needs_ok' ? ' (waits for their yes)' : ''}').join(' | ')}';
+    return 'SCHEDULED: ${l.map((j) => '${j.id} ${j.when != null ? Trigger.label(j.when) : DateTime.fromMillisecondsSinceEpoch(j.at).toString().substring(0, 16)}${j.days.isEmpty ? '' : ' repeats ${j.days.join(',')}'}: ${j.title}${j.status == 'needs_ok' ? ' (waits for their yes)' : ''}').join(' | ')}';
   }
 }

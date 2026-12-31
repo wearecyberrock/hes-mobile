@@ -36,6 +36,7 @@ import 'boss_raid_view.dart';
 import '../engine/wake_scan.dart';
 import 'alarm_ring.dart';
 import 'growth_view.dart';
+import 'places_view.dart';
 import 'hes_ui.dart';
 import 'launcher_view.dart';
 import 'memory_vault_view.dart';
@@ -152,6 +153,7 @@ class SystemTab extends StatelessWidget {
             color: AutoMode(hes.state.ext).killed ? Hes.red : Hes.gold),
         tile(Icons.notifications_active_outlined, 'Reminders & popups', 'Shown over any app, even when HES is closed · harder to dismiss each time you ignore them', () => const PopupsView(), color: Hes.gold),
         tile(Icons.mark_chat_unread_outlined, 'Messages & auto-reply', 'Notification feed · HES answers WhatsApp for you', () => const AutoReplyView()),
+        tile(Icons.place_outlined, 'Places', 'Your places, trips, rooms, and what is around you', () => const PlacesView(), color: Hes.green),
         tile(Icons.sensors, 'Senses', 'Steps, motion, compass, light, battery, signal, location', () => const SensesView(), color: Hes.green),
         tile(Icons.lock_outline, 'Security', 'App locks, seals, anti-theft · confidence ${hes.ownerConfidence.value}/100', () => const SecurityView(), color: hes.ownerConfidence.value < 70 ? Hes.red : Hes.sysSoft),
         tile(Icons.home_outlined, 'Home screen', 'Make HES your phone\'s home, with every app in the drawer', () => const LauncherSettingsView(), f: HesFeature.launcher),

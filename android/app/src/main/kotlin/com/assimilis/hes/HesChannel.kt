@@ -113,6 +113,13 @@ object HesChannel {
                     "calendarEvents" -> result.success(events(ctx, call.argument<Int>("days") ?: 7))
                     "healthAsk" -> result.success(HesHealth.ask(activity))
                     "healthRead" -> background(activity, result) { HesHealth.read(ctx, call.argument<Int>("days") ?: 14) }
+                    "placesConfig" -> { HesPlaces.configure(ctx, call.argument<Boolean>("on") == true, call.argument<String>("places") ?: "[]"); result.success(true) }
+                    "placesDrain" -> result.success(HesPlaces.drain(ctx))
+                    "placesWipe" -> { HesPlaces.wipe(ctx); result.success(true) }
+                    "wifiPrint" -> HesPlaces.wifi(ctx) { result.success(it) }
+                    "walkStart" -> result.success(HesWalk.start(ctx))
+                    "walkCount" -> result.success(HesWalk.count())
+                    "walkStop" -> result.success(HesWalk.stop(ctx))
                     "liveTask" -> {
                         HesLive.show(ctx, call.argument<String>("title"), call.argument<String>("text") ?: "")
                         result.success(true)
@@ -602,13 +609,13 @@ object HesChannel {
         val out = ArrayList<Map<String, Any?>>()
         c.contentResolver.query(
             uri,
-            arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.RRULE),
+            arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.RRULE, CalendarContract.Instances.EVENT_LOCATION),
             null, null, "${CalendarContract.Instances.BEGIN} ASC",
         )?.use { cur ->
             while (cur.moveToNext() && out.size < max) {
                 out.add(mapOf(
                     "title" to cur.getString(0), "start" to cur.getLong(1), "end" to cur.getLong(2), "allDay" to (cur.getInt(3) == 1),
-                    "id" to cur.getLong(4), "repeats" to !cur.getString(5).isNullOrEmpty(),
+                    "id" to cur.getLong(4), "repeats" to !cur.getString(5).isNullOrEmpty(), "where" to (cur.getString(6) ?: ""),
                 ))
             }
         }

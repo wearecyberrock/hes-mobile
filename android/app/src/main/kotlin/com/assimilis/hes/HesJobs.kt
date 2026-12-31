@@ -43,7 +43,9 @@ object HesJobs {
         val old = all(c)
         val list = runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
         val next = JSONObject()
-        for (i in 0 until list.length()) list.optJSONObject(i)?.let { next.put(it.optString("id"), it) }
+        // A one-time job that already got its moment never waits for a second one, whatever Dart still thinks.
+        val fired = (prefs(c).getString("fired", "") ?: "").split("\n").toSet()
+        for (i in 0 until list.length()) list.optJSONObject(i)?.let { if (it.optString("id") in fired) it.remove("when"); next.put(it.optString("id"), it) }
         for (id in old.keys()) if (!next.has(id)) am.cancel(pending(c, id))
         prefs(c).edit().putString("all", next.toString()).apply()
         val now = System.currentTimeMillis()
@@ -57,6 +59,7 @@ object HesJobs {
         val now = System.currentTimeMillis()
         val l = all(c)
         for (id in l.keys()) {
+            if (l.getJSONObject(id).has("when")) continue // waits for something, not for a time
             val at = l.getJSONObject(id).optLong("at")
             // One that came due while the phone was off: fire() decides if it is still worth doing.
             arm(c, id, if (at > now) at else now + 20_000)
@@ -100,6 +103,25 @@ object HesJobs {
         if (HesChannel.channel != null) tell() else runCatching {
             c.startActivity(Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("hes_job", id))
         }
+    }
+
+    /** What a job waited for happened. It is due now; Dart is told the moment, so both agree on the run. */
+    fun trigger(c: Context, kind: String, value: String) {
+        val l = all(c)
+        val now = System.currentTimeMillis()
+        val hit = l.keys().asSequence().filter { HesTriggers.matches(l.getJSONObject(it).optJSONObject("when"), kind, value) }.toList()
+        for (id in hit) {
+            val o = l.getJSONObject(id).put("at", now)
+            if (!o.optBoolean("always")) {
+                o.remove("when")
+                val fired = (prefs(c).getString("fired", "") ?: "").split("\n").filter { it.isNotEmpty() }
+                prefs(c).edit().putString("fired", (fired + id).takeLast(100).joinToString("\n")).commit()
+            }
+            report(c, JSONObject().put("id", id).put("at", now).put("started", true))
+        }
+        if (hit.isEmpty()) return
+        prefs(c).edit().putString("all", l.toString()).apply()
+        for (id in hit) fire(c, id)
     }
 
     private fun tell() = Handler(Looper.getMainLooper()).post { runCatching { HesChannel.channel?.invokeMethod("jobDue", null) } }

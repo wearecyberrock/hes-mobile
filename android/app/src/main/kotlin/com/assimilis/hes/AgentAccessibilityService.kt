@@ -62,6 +62,7 @@ class AgentAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         guard = HesGuard(this).also { it.start() }
+        HesTriggers.start(applicationContext)
         HesWebOverlay.ensureScheduler(this)
         val f = android.content.IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -139,6 +140,7 @@ class AgentAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(screenReceiver) }
+        HesTriggers.stop(applicationContext)
         guard?.stop()
         guard = null
         alerts.stop()

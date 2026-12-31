@@ -50,6 +50,8 @@ extension HesGrowthGlue on HesController {
     switch (kind) {
       case 'slip' when button == 'rescue':
         chat.add(ChatLine(false, await rescue(), source: 'system'));
+      case 'place' when button == 'name':
+        SelfView.open(const PlacesView());
       case 'evening' when button == 'talk':
         openCore(draft: 'Evening talk: ');
       case 'mission':

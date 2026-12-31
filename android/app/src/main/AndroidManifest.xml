@@ -132,6 +132,7 @@
         <receiver android:name=".HesAlarmReceiver" android:exported="false" />
         <receiver android:name=".HesAlertReceiver" android:exported="false" />
         <receiver android:name=".HesJobReceiver" android:exported="false" />
+        <receiver android:name=".HesPlaceReceiver" android:exported="false" />
         <receiver android:name=".HesLiveReceiver" android:exported="false" />
         <receiver android:name=".TermuxResultReceiver" android:exported="false" />
         <receiver android:name=".HesUndoReceiver" android:exported="false" />

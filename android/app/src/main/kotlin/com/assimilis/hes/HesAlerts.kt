@@ -329,6 +329,20 @@ object HesAlerts {
         (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(notifId(id))
         if (ns.next > 0 && !ns.ended) schedule(c, id, ns.next) else unschedule(c, id)
         if (ns.ended && o.optBoolean("once", false)) cancel(c, id)
+        // "When I get to the shop, remind me": answered once, it is over. "Every time" keeps it.
+        if (kind == "done" && o.has("when") && !o.optBoolean("always")) cancel(c, id)
+    }
+
+    /** What a popup waited for happened (HesTriggers): it shows now, if its days and hours allow. */
+    fun trigger(c: Context, kind: String, value: String) {
+        val all = all(c)
+        val now = System.currentTimeMillis()
+        for (id in all.keys().asSequence().toList()) {
+            val o = all.optJSONObject(id) ?: continue
+            if (!HesTriggers.matches(o.optJSONObject("when"), kind, value)) continue
+            if (o.optJSONObject("state")?.optBoolean("showing") == true || !AlertLadder.allowed(ladder(o), now)) continue
+            show(c, id)
+        }
     }
 
     /** A watched app came to the front while its popup is waiting to be done: that is doing it wrong. */

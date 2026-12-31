@@ -170,6 +170,25 @@ class HesNative {
     return (l ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
   }
 
+  // ── Places (HesPlaces.kt) ──
+  static Future<void> placesConfig({required bool on, required List<Map<String, dynamic>> places}) => _call('placesConfig', {'on': on, 'places': jsonEncode(places)});
+  static Future<List<Map>> placesDrain() async {
+    try {
+      final j = jsonDecode(await _call<String>('placesDrain') ?? '[]');
+      return [for (final x in (j is List ? j : const [])) if (x is Map) x];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<void> placesWipe() => _call('placesWipe');
+  static Future<Map<String, int>> wifiPrint() async => {for (final e in (await _call<Map>('wifiPrint') ?? const {}).entries) if (e.value is num) '${e.key}': (e.value as num).toInt()};
+
+  /// Null when counting started, else why not.
+  static Future<String?> walkStart() => _call<String>('walkStart');
+  static Future<int> walkCount() async => await _call<int>('walkCount') ?? 0;
+  static Future<Map<String, dynamic>> walkStop() async => (await _call<Map>('walkStop'))?.cast<String, dynamic>() ?? const {};
+
   /// Opens the Health Connect permission page. Null when it opened, else why not.
   static Future<String?> healthAsk() => _call<String>('healthAsk');
 
