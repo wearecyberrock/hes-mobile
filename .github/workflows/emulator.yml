@@ -16,7 +16,7 @@ concurrency:
 jobs:
   phone:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 50
     env:
       HES_VULKAN: "false"
       ASSIMILIS_ALLOW_DEBUG_RELEASE_SIGNING: "true"
@@ -48,11 +48,10 @@ jobs:
           disk-size: 8G
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            flutter test integration_test/phone_test.dart -d emulator-5554 --timeout 15m || (adb logcat -d -t 400 AndroidRuntime:E flutter:V *:S; adb exec-out screencap -p > screen.png; exit 1)
+          script: bash tool/emulator_test.sh
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         continue-on-error: true
         with:
-          name: emulator-screen
-          path: screen.png
+          name: emulator-report
+          path: emulator-out

@@ -13,12 +13,15 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   testWidgets('HES starts, Android answers, every page opens', (t) async {
+    // HES puts in its own error catcher at start. The test needs this one back, or a broken page would go unseen.
+    final onError = FlutterError.onError;
     app.main();
     for (var i = 0; i < 60 && !Get.isRegistered<HesController>(); i++) {
       await t.pump(const Duration(seconds: 1));
     }
     expect(Get.isRegistered<HesController>(), isTrue, reason: 'HES did not start in a minute');
     await t.pump(const Duration(seconds: 5));
+    FlutterError.onError = onError;
     expect(find.byType(MaterialApp), findsWidgets);
 
     final at = await HesNative.alertSet({'id': 'emulator', 'title': 'Test', 'body': 'Test', 'at': DateTime.now().add(const Duration(hours: 1)).toIso8601String(), 'style': 'banner', 'buttons': const [{'label': 'OK', 'as': 'done'}]});
@@ -31,6 +34,7 @@ void main() {
 
     final broken = <String>[];
     for (final p in SelfPages.pages.entries) {
+      debugPrint('PAGE ${p.key}');
       final nav = Get.key.currentState!;
       nav.push(MaterialPageRoute<void>(builder: (_) => p.value.$2()));
       await t.pump(const Duration(milliseconds: 700));
