@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +16,7 @@ import '../../services/download_service.dart';
 import '../../services/inference_service.dart';
 import '../engine/addon_live.dart';
 import '../engine/addons.dart';
+import '../engine/code_map.dart';
 import '../engine/engine.dart';
 import '../engine/icm_memory.dart';
 import '../engine/models.dart';
@@ -429,6 +431,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   static Future<String> readAsync(HesEngine e, BrainAction a) async {
     final what = a.str('what');
     if (what == 'mcp_tools' || what == 'mcp') return HesMcpBridge.describeTools();
+    if (what == 'code') return CodeMap.find(await rootBundle.loadString('assets/code_map.txt'), a.str('query'), limit: 15);
     if (what == 'cloud') return CloudFolder.read(query: a.str('query'), name: a.str('name'));
     if (what == 'composio_accounts' || what == 'connected_apps') {
       try {

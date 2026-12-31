@@ -37,6 +37,7 @@ import '../engine/wake_scan.dart';
 import 'alarm_ring.dart';
 import 'growth_view.dart';
 import 'money_view.dart';
+import 'team_view.dart';
 import 'places_view.dart';
 import 'hes_ui.dart';
 import 'launcher_view.dart';
@@ -135,6 +136,7 @@ class SystemTab extends StatelessWidget {
         tile(Icons.calendar_month, 'Plan', '${Plan(e).on ? '${Plan(e).modeName(Plan(e).mode)} day · ' : ''}Today · calendar · timetable · skills · gym · library', () => const PlanView(), color: Hes.gold),
         const SysHeader('AI, brains & connections', color: Hes.purple),
         tile(Icons.psychology_outlined, 'Brain & Voice', 'Unified model router · Assimilis, ChatGPT, CLIs, Local GGUF & Lending, Fish voice', () => const BrainView(), color: Hes.sys),
+        tile(Icons.groups_outlined, 'Operations', 'My team, what they did and why, undo, lessons, the weekly exam', () => const TeamView(), color: Hes.purple),
         tile(Icons.hub_outlined, 'Connected apps', 'Embedded Composio 1-tap OAuth · Gmail, Drive, GitHub, Slack, Notion (250+)', () => const ConnectorsView(), color: Hes.green),
         tile(Icons.memory_outlined, 'Compute, MCP & Media', 'MCP Servers · Local Models · AI Gallery · A2A Mesh · RAM Cluster · LAN Server', () => const ComputeHubView(), color: Hes.purple),
         tile(Icons.extension_outlined, 'Addons', '${hes.state.addons.length} built · forged on demand (3D games, tools, tutors)${hes.building.isEmpty ? '' : ' · building ${hes.building.length}'}', () => const AddonsView(), f: HesFeature.addons, color: Hes.sys),

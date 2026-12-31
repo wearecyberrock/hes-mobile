@@ -89,7 +89,7 @@ void main() {
   });
 
   test('unblocking a site: asked why, reasoned, tapped, then done', () async {
-    model = [act('GUARD: ok. HEART: ok.', agree)];
+    model = [act('JUDGE 1: ok. JUDGE 2: ok.', agree)];
     await hes.send('unblock reddit.com');
     expect(blocked(), isTrue);
     expect(hes.chat.last.text, contains('Why do you want this now'));

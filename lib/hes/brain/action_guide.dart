@@ -3,6 +3,7 @@ import '../engine/missions.dart';
 import '../engine/money.dart';
 import '../engine/places.dart';
 import '../engine/pulse.dart';
+import '../engine/team.dart';
 import '../engine/watchers.dart';
 
 /// The newer actions, told to every brain (brain_router.dart puts this in both prompts). One short line each.
@@ -22,6 +23,7 @@ ROOMS at home: {"type":"room","do":"walk","from":"front door","to":"my room"} th
 WHEN SOMETHING HAPPENS: "schedule" and "alert" take "when" in place of a time: {"kind":"arrive|leave","place":"school"} or {"kind":"charge_on|charge_off|headphones_on|headphones_off"}; "always":true for every time. {"type":"alert","title":"Buy milk","when":{"kind":"arrive","place":"supermarket"}}
 MONEY (HES counts it from bank alerts, receipts and what they tell you; use its numbers): {"type":"money","do":"add","amount":1200,"who":"lunch at Juici","cat":"food"} ("in":true for money that came in, "currency" only when not their own)  {"type":"money","do":"report","months":1}  {"type":"money","do":"budget","cat":"food|all","amount":15000}  {"type":"money","do":"afford","amount":9000}  {"type":"money","do":"rate","currency":"USD","amount":158}  "do" can also be subs, kind (who + cat), remove, scan
 VAULT: passwords, cards and codes. You never see them and never ask for them in the chat: {"type":"vault","do":"open"} lets them add or read one. For a login or checkout use phone_task and name the vault item; HES fills it and they press Pay.
+TEAM: {"type":"team","do":"court","question":"should I ..."} for a hard decision (the judges, the lawyer, and the crowd when they disagree)  {"type":"team","do":"ask","who":"lawyer|fixer|efficiency|judge1|judge2|crowd|updater","question":"..."}  {"type":"team","do":"talk","who":"lawyer"} they want to talk to that one ("who":"hes" to come back)  {"type":"team","do":"undo"}  {"type":"read","what":"why"} before you answer "why did you do that"  {"type":"read","what":"code","query":"alarms"} finds the right file in your own code
 FOLLOWING THROUGH: use the counted numbers under FOLLOW-THROUGH, never guess how they are doing. {"type":"review","what":"week|patterns|old_new"}  {"type":"rescue"} makes today the short list (bad day, sick, overwhelmed)  {"type":"ask_why","on":true}  {"type":"stat_test","id":"pushups|rest","value":32}  {"type":"stats_auto","on":true} or {"undo":true}
 {"type":"evening","good":"...","hard":"...","tomorrow":"one thing"}  save it when the evening talk is done
 WHAT IF: for "what if I..." questions, use their real numbers (stats, money, plan, calendar): say what changes in a week, a month and a year, best and worst case, then what you would do. Say what you assumed.
@@ -33,7 +35,7 @@ Reminders are "alert" with "at"; "alarm" only wakes. {"type":"schedule","at":"IS
 ''';
 
   /// What "read" can ask the phone for, live (HesController._liveRead).
-  static const liveReads = {'sensors', 'notifications', 'security', 'location', 'wahgwan', 'alerts', 'popups', 'reminders', 'calendar', 'free'};
+  static const liveReads = {'sensors', 'notifications', 'security', 'location', 'wahgwan', 'alerts', 'popups', 'reminders', 'calendar', 'free', 'team', 'why', 'operations'};
 
   static String _evening(Map<String, dynamic> ext, DateTime now) => ext['eveningOpen'] is num && now.millisecondsSinceEpoch < (ext['eveningOpen'] as num)
       ? 'EVENING TALK IS OPEN: if they come to talk, ask ONE short question at a time: what went well today, what got in the way, then the one thing for tomorrow. Listen, do not lecture. Then use "evening".'
@@ -41,7 +43,7 @@ Reminders are "alert" with "at"; "alarm" only wakes. {"type":"schedule","at":"IS
 
   /// What is coming and running, for the prompt.
   static String now(Map<String, dynamic> ext, DateTime now) {
-    final out = [Jobs(ext).brief(now), Missions(ext).brief(), Watchers(ext).brief(), Pulse(ext, now).brief(), Places(ext).brief(null), Money(ext, now).brief(), _evening(ext, now)].where((x) => x.isNotEmpty);
+    final out = [Jobs(ext).brief(now), Missions(ext).brief(), Watchers(ext).brief(), Pulse(ext, now).brief(), Places(ext).brief(null), Money(ext, now).brief(), _evening(ext, now), Team(ext).brief(now.millisecondsSinceEpoch)].where((x) => x.isNotEmpty);
     return out.isEmpty ? '' : '${out.join('\n')}\n';
   }
 }

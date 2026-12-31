@@ -23,6 +23,7 @@ import 'script_studio_view.dart';
 import 'system_health_view.dart';
 import 'popups_view.dart';
 import 'system_tab.dart';
+import 'team_view.dart';
 import 'upgrades_view.dart';
 
 /// HES's own screens by name, so the Core (and agent CLIs) can open them: the `hes_open` action.
@@ -34,6 +35,7 @@ class SelfPages {
     'plan': ('Plan', () => const PlanView()),
     'growth': ('Growth', () => const GrowthView()),
     'places': ('Places', () => const PlacesView()),
+    'operations': ('Operations', () => const TeamView()),
     'money': ('Money', () => const MoneyView()),
     'vault': ('Vault', () => const VaultView()),
     'gym': ('Gym', () => const PlanView(initialTab: PlanView.gym)),
@@ -67,7 +69,7 @@ class SelfPages {
 
   static const aliases = {
     'work': 'library', 'projects': 'library', 'scheduled': 'plan', 'jobs': 'plan', 'explore': 'library', 'work panel': 'library', 'agenda': 'calendar', 'month': 'calendar', 'timetable': 'plan', 'schedule': 'plan', 'my plan': 'plan', 'four mode': 'plan', 'workout': 'gym', 'focus shield': 'shield', 'guard': 'shield', 'voice': 'brain', 'brain and voice': 'brain', 'brain & voice': 'brain',
-    'budget': 'money', 'spending': 'money', 'subscriptions': 'money', 'passwords': 'vault', 'cards': 'vault', 'password manager': 'vault', 'location': 'places', 'map': 'places', 'where am i': 'places', 'trips': 'places', 'rooms': 'places', 'stats': 'growth', 'stat tests': 'growth', 'progress': 'growth', 'slipping': 'growth', 'patterns': 'growth', 'memory vault': 'memory', 'facts': 'memory', 'icm': 'memory', 'soul': 'soul_body', 'body': 'soul_body', 'soul and body': 'soul_body',
+    'team': 'operations', 'evolution': 'operations', 'exam': 'operations', 'minds': 'operations', 'budget': 'money', 'spending': 'money', 'subscriptions': 'money', 'passwords': 'vault', 'cards': 'vault', 'password manager': 'vault', 'location': 'places', 'map': 'places', 'where am i': 'places', 'trips': 'places', 'rooms': 'places', 'stats': 'growth', 'stat tests': 'growth', 'progress': 'growth', 'slipping': 'growth', 'patterns': 'growth', 'memory vault': 'memory', 'facts': 'memory', 'icm': 'memory', 'soul': 'soul_body', 'body': 'soul_body', 'soul and body': 'soul_body',
     'code forge': 'overlays', 'paste code': 'overlays', 'notifications code': 'overlays',
     'script': 'scripts', 'macros': 'scripts', 'follow me': 'scripts', 'recorder': 'scripts',
     'boss raid': 'raids', 'boss raids': 'raids', 'watch': 'raids', 'galaxy watch': 'raids', 'biometric': 'raids', 'step gate': 'raids',

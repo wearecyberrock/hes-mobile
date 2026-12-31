@@ -25,6 +25,11 @@ Add a section here in the same commit as any change the player can notice, in pl
 - Vault: passwords, cards and codes behind your fingerprint or PIN. I can fill a checkout for you without ever seeing the numbers, and you press Pay yourself.
 - "Tell me when an app sends…" watchers now really watch your notifications.
 - Android's cloud backup no longer takes your body, places or money data.
+- My team: Judge 1 and Judge 2 (they were Guard and Heart), a Lawyer, a Crowd, the Fixer, the Updater and Efficiency. Each has its own memory. Ask one, talk to one, or say "ask the court if I should…".
+- Operations: everything my team does by itself, with the reason, and UNDO. "Why did you do that?" is answered from it.
+- Night shift on the charger: I look at errors, learn from the times you said "no, not that", and tidy my memory.
+- A weekly exam of twenty messages. A new lesson only stays if my score does not get worse.
+- I know my own code now, from one small map file.
 - Growth: I compare you with your own normal, tell you when you slip and why, and offer a short list for bad days.
 - Back after days away? One small thing is enough. No wall of red.
 - Stats you can explain: real tests (push-ups, plank, memory, sums, self-control…), and I place your points where your real work was, with the reason. UNDO is there.

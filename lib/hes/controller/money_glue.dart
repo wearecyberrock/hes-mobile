@@ -6,7 +6,7 @@ extension HesMoneyGlue on HesController {
 
   Future<String?> _runMoney(BrainAction a) async {
     if (a.type == 'vault') return _vaultAction(a);
-    if (a.type != 'money') return null;
+    if (a.type != 'money') return _runTeam(a);
     final m = money, amt = double.tryParse(a.str('amount').replaceAll(RegExp(r'[^\d.]'), ''));
     final cur = a.str('currency', m.home).toUpperCase();
     switch (a.str('do', amt == null ? 'report' : 'add')) {

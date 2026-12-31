@@ -29,6 +29,7 @@ import '../phone_agent/services/task_plan.dart';
 import '../workstation/features/agent/domain/agent_tool.dart';
 import '../hub/shadow_brain.dart';
 import '../hub/shadow_runners.dart';
+import 'brain/action_guide.dart';
 import 'brain/actions.dart';
 import 'brain/brain_router.dart';
 import 'brain/hes_self.dart';
@@ -56,6 +57,7 @@ import 'engine/fixer.dart';
 import 'engine/missions.dart';
 import 'engine/money.dart';
 import 'engine/places.dart';
+import 'engine/team.dart';
 import 'engine/pulse.dart';
 import 'engine/scam.dart';
 import 'engine/stat_lab.dart';
@@ -121,6 +123,7 @@ part 'controller/hands_glue.dart';
 part 'controller/growth_glue.dart';
 part 'controller/places_glue.dart';
 part 'controller/money_glue.dart';
+part 'controller/team_glue.dart';
 
 class ChatLine {
   final bool fromPlayer;
@@ -692,6 +695,9 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'alerts' || 'popups' || 'reminders':
         await refreshPopups();
         return popupsReport();
+      case 'team' || 'why' || 'operations':
+        return 'WHAT MY TEAM DID AND WHY (newest first):\n${team.ops.isEmpty ? 'nothing yet' : team.ops.reversed.take(15).map(Team.line).join('\n')}\n'
+            'GAME MASTER:\n${state.events.where((x) => x.kind == 'gm').take(8).map((x) => '${_hm(x.at)} ${x.summary}').join('\n')}\n${popupsReport()}';
       case 'calendar' || 'free':
         final now = DateTime.now();
         await refreshPopups();
@@ -754,7 +760,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   /// HES's own yes/no card, which only the player can tap (tests answer it themselves).
   Future<bool> Function(String title, String body, {String yes}) askYes = askCard;
-  bool _placesBusy = false, _jobsBusy = false, _handsBusy = false, _handsStop = false, _missionBusy = false, _watchersBusy = false, _notesBusy = false;
+  bool _placesBusy = false, _jobsBusy = false, _handsBusy = false, _handsStop = false, _missionBusy = false, _watchersBusy = false, _notesBusy = false, _shiftBusy = false;
 
   int _wahgwanAt = 0;
 
@@ -832,6 +838,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     unawaited(growthTick().catchError((_) {}));
     unawaited(placesTick().catchError((_) {}));
     unawaited(moneyTick().catchError((_) {}));
+    unawaited(teamTick().catchError((_) {}));
     unawaited(missionsTick().catchError((_) {}));
     unawaited(_phoneWork(full: DateTime.now().minute % 10 == 0));
     if (state.settings.gameMaster) unawaited(review());
@@ -1422,6 +1429,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     final halt = _halt = Completer<void>();
     try {
       final history = _history(sid, line);
+      _hearMiss(t, line);
       final co = Council(state.ext)..hear(t, DateTime.now());
       final c = co.open(DateTime.now());
       if (c != null && Council.canOverrule(c) && Council.decides(t)) {
@@ -1429,7 +1437,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
         changed();
         return said;
       }
-      final thought = thinkOverride != null ? thinkOverride!(t, history).then((s) => BrainResult(s, const [], 'test')) : HesBrain.instance.think(t, e, history: history, imagePath: imagePath, extra: '${co.brief(DateTime.now())}${LaptopLink.focus(LaptopLink.instance.home.value)}${await signalsBrief()}${await sensesBrief()}$screen', skill: skill, fast: voice, talk: c != null);
+      final thought = thinkOverride != null ? thinkOverride!(t, history).then((s) => BrainResult(s, const [], 'test')) : HesBrain.instance.think(t, e, history: history, imagePath: imagePath, extra: '${team.voice}${co.brief(DateTime.now())}${LaptopLink.focus(LaptopLink.instance.home.value)}${await signalsBrief()}${await sensesBrief()}$screen', skill: skill, fast: voice, talk: c != null);
       final r = await Future.any<BrainResult?>([thought, halt.future.then((_) => null)]);
       if (r == null) return _answer(sid, ChatLine(false, 'Stopped.', source: 'system'));
       final results = <String>[];
@@ -1543,7 +1551,14 @@ class HesController extends GetxService with WidgetsBindingObserver {
     if (c == null) return 'There is nothing waiting to be decided.';
     if (player == null) return 'Only the player can answer the Council, in the Core chat.';
     final said = Council.answers(c), why = v.str('why', said.isEmpty ? '' : said.last);
+    void keep(String how) {
+      for (final id in ['judge1', 'judge2', 'lawyer']) {
+        team.note(id, '${c['title']}: ${said.isEmpty ? 'no reason' : '"${said.last}"'}. $how', DateTime.now().millisecondsSinceEpoch);
+      }
+    }
+
     if (v.str('do') == 'drop') {
+      keep('They let it go.');
       co.close();
       e.event('system', 'Council: left alone (${c['title']})');
       changed();
@@ -1556,11 +1571,13 @@ class HesController extends GetxService with WidgetsBindingObserver {
     final a = Council.action(c), minutes = v.integer('minutes').clamp(0, 1440);
     final timed = minutes > 0 && (a.type == 'unguard' || Council.reverse(a) != null) ? minutes : 0;
     if (c['care'] != Care.reason.name && !await councilTap(c, why, timed)) {
+      keep('They changed their mind at the last tap.');
       co.close();
       e.event('system', 'Council: the player left it (${c['title']})');
       changed();
       return 'Left as it was. Good call either way.';
     }
+    keep('Agreed${timed > 0 ? ' for $timed minutes' : ''}.');
     co.close();
     e.event('system', 'Council: agreed to ${c['title']}${timed > 0 ? ' for $timed min' : ''}. Reason: $why');
     String? res;
