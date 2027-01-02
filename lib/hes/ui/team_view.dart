@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 
 import '../brain/actions.dart';
 import '../brain/token_meter.dart';
+import '../engine/act_log.dart';
 import '../engine/team.dart';
 import '../hes_controller.dart';
 import 'hes_ui.dart';
@@ -134,6 +135,35 @@ class _TeamViewState extends State<TeamView> {
     );
   }
 
+  bool allActs = false;
+
+  /// Every action, with what was asked, what HES said and what really changed.
+  List<Widget> _acts() {
+    final l = ActLog(hes.state.ext).all.reversed.toList();
+    return [
+      const SysHeader('Action log'),
+      Text(l.isEmpty ? 'Nothing yet. Everything I do for you is written here, with what really changed.' : 'What I did, what I said, and what really changed. The last part is checked in my saved data, not my word.', style: dim),
+      const SizedBox(height: 8),
+      for (final x in l.take(allActs ? ActLog.max : 5))
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: SysPanel(
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+            accent: _proofColor(x),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${_when(x['at'])} · ${x['asked']}', style: AssimilisBrand.body(11, color: AssimilisBrand.muted)),
+              Text('${'${x['type']}'.replaceAll('_', ' ')}${'${x['what']}'.isEmpty ? '' : ' · ${x['what']}'}', style: AssimilisBrand.body(13.5, w: FontWeight.w600)),
+              if ('${x['said']}'.isNotEmpty) Text('I said: ${x['said']}', style: dim),
+              Text(ActLog.proofLine(x), style: AssimilisBrand.body(12.5, color: _proofColor(x))),
+            ]),
+          ),
+        ),
+      if (l.length > 5) TextButton(onPressed: () => setState(() => allActs = !allActs), child: Text(allActs ? 'SHOW LESS' : 'SHOW ALL ${l.length}')),
+    ];
+  }
+
+  static Color _proofColor(Map x) => switch (ActLog.proof(x)) { 'changed' => Hes.green, 'nothing' || 'failed' => Hes.red, 'phone' => Hes.gold, _ => Hes.sys };
+
   @override
   Widget build(BuildContext context) => HesPage(
         title: 'Operations',
@@ -144,6 +174,8 @@ class _TeamViewState extends State<TeamView> {
           return ListView(padding: const EdgeInsets.fromLTRB(14, 12, 14, 40), children: [
             Text('Today ${TokenMeter.short(TokenMeter.instance.today.value)} tokens · since install ${TokenMeter.short(TokenMeter.instance.total.value)} (estimated)', style: dim),
             const SizedBox(height: 8),
+            ..._acts(),
+            const SysHeader('The team'),
             for (final m in Team.minds) _member(m, t),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [

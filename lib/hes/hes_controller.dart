@@ -55,6 +55,7 @@ import 'engine/diagram.dart';
 import 'engine/alerts.dart';
 import 'engine/calendar.dart';
 import 'engine/fixer.dart';
+import 'engine/act_log.dart';
 import 'engine/manner.dart';
 import 'engine/missions.dart';
 import 'engine/money.dart';
@@ -754,7 +755,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'decisions':
         return 'DECISIONS (oldest first):\n${LifeBook(state.ext).decisions.reversed.take(60).toList().reversed.map(LifeBook.decisionLine).join('\n')}\n${LifeBook(state.ext).record}';
       case 'team' || 'why' || 'operations':
-        return 'WHAT MY TEAM DID AND WHY (newest first):\n${team.ops.isEmpty ? 'nothing yet' : team.ops.reversed.take(15).map(Team.line).join('\n')}\n'
+        return 'MY LAST ACTIONS, and what really changed (newest first):\n${ActLog(state.ext).all.reversed.take(12).map((x) => '${_hm(x['at'] as int)} ${ActLog.line(x)}').join('\n')}\n'
+            'WHAT MY TEAM DID AND WHY (newest first):\n${team.ops.isEmpty ? 'nothing yet' : team.ops.reversed.take(15).map(Team.line).join('\n')}\n'
             'GAME MASTER:\n${state.events.where((x) => x.kind == 'gm').take(8).map((x) => '${_hm(x.at)} ${x.summary}').join('\n')}\n${popupsReport()}';
       case 'calendar' || 'free':
         final now = DateTime.now();
@@ -1805,7 +1807,29 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   /// Runs one action. Returns a short result line for the chat (or null).
   /// [player]: the player's own words, only when they are talking to the Core; [agreed]: the Council let it through.
+  /// Does one action and writes it in the action log, with what really changed (engine/act_log.dart).
   Future<String?> run(BrainAction a, {String? imagePath, List<VideoHit>? videos, List<WebHit>? links, String? player, bool agreed = false}) async {
+    // Inside an action that is already being logged, its changes are part of that one.
+    if (agreed) return _run(a, imagePath: imagePath, videos: videos, links: links, player: player, agreed: true);
+    // Reminders are kept by Android: read back from there, so the log shows what the phone really holds.
+    Future<Map<String, String>> snap() async => ActLog.snap({...state.toJson(), if (a.type.startsWith('alert')) 'reminders': await refreshPopups()});
+    final was = await snap();
+    String? said;
+    var failed = true;
+    try {
+      said = await _run(a, imagePath: imagePath, videos: videos, links: links, player: player);
+      failed = false;
+      return said;
+    } catch (err) {
+      said = _plainError(err);
+      rethrow;
+    } finally {
+      ActLog(state.ext).add(type: a.type, args: a.args, asked: player == 'button' ? 'You pressed a button' : player ?? 'By itself', said: said, changed: ActLog.diff(was, await snap()), now: DateTime.now().millisecondsSinceEpoch, failed: failed);
+      changed();
+    }
+  }
+
+  Future<String?> _run(BrainAction a, {String? imagePath, List<VideoHit>? videos, List<WebHit>? links, String? player, bool agreed = false}) async {
     final eng = e;
     a = Council.normal(a);
     if (a.type == 'council') return _council(a, player);

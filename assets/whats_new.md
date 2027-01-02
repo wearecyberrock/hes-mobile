@@ -16,6 +16,10 @@ Add a section here in the same commit as any change the player can notice, in pl
 - "Read my last WhatsApp message" reads one message, not the last six. Missed calls and "new messages from 1 chat" are no longer read as messages.
 - When the keyboard opens in the chat, the big circle makes room, so you can see what we said.
 
+## Operations shows everything I do, and what really changed
+- There is an action log at the top now: what you asked, what I did, what I said, and what really changed. I compare my saved data before and after, so it is not only my word. It stays on this phone.
+- Green is a real change. Red means nothing changed or it broke. Yellow was done on the phone itself, so look there.
+
 ## Operations shows what each member costs and keeps
 - Every member of my team has its own line now: tokens today and in all, how many jobs, how many memories, and when it last did something.
 

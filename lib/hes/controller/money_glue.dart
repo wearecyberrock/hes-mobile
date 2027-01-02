@@ -50,6 +50,7 @@ extension HesMoneyGlue on HesController {
       case 'scan':
         return moneyScan();
     }
+    if (a.integer('days') > 0) return m.lately(a.integer('days').clamp(1, 366));
     final back = a.integer('months', 0);
     return m.report(back <= 0 ? null : DateTime(DateTime.now().year, DateTime.now().month - back));
   }

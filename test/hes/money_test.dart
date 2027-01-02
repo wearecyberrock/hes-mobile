@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hes/hes/brain/actions.dart';
 import 'package:hes/hes/engine/engine.dart';
+import 'package:hes/hes/brain/action_guide.dart';
 import 'package:hes/hes/engine/money.dart';
 import 'package:hes/hes/hes_controller.dart';
 import 'package:hes/hes/native/hes_native.dart';
@@ -224,5 +225,15 @@ void main() {
       File('${dir.path}/hes_state.json').writeAsStringSync(jsonEncode(hes.state.toJson()));
       expect((await HesController.readState(File('${dir.path}/hes_state.json'), File('${dir.path}/hes_private.json'))).ext['money'], isNotEmpty);
     });
+  });
+
+  test('this week also counts what was spent before the month began', () {
+    final now = DateTime(2027, 1, 2, 12);
+    Map<String, dynamic> t(DateTime at, num amt) => {'id': '$at', 'at': at.millisecondsSinceEpoch, 'amt': amt, 'cur': 'JMD', 'who': 'Lunch', 'cat': 'food', 'src': 'you'};
+    final m = Money({'money': [t(DateTime(2026, 12, 20), 900), t(DateTime(2026, 12, 29), 500), t(DateTime(2027, 1, 2, 11), 1200)]}, now);
+    expect(m.lately(7), contains(r'Out J$1,700 in the last 7 days'));
+    expect(m.lately(1), contains(r'Out J$1,200 today'));
+    expect(Money({}, now).lately(7), 'I have no money movements in the last 7 days.');
+    expect(ActionGuide.text, contains('"months":1 = LAST month'));
   });
 }

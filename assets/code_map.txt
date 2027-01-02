@@ -64,6 +64,7 @@ lib/hes/controller/terminal_glue.dart | Whole jobs for an agent CLI in HES's own
 lib/hes/devices/buds.dart | HES in the earbuds: what it may say by itself while headphones are on. | Buds
 lib/hes/devices/nearby.dart | What goes to another HES close by. | Nearby
 lib/hes/devices/tv.dart | One television in the house. | Tv, TvRemote, CastLink, TvPage
+lib/hes/engine/act_log.dart | THE ACTION LOG: every action HES takes, what was asked, what HES said about it, and what really changed. | ActLog
 lib/hes/engine/addon_builder.dart | The addon builder: turns "make me chess", "a card game", "a maths helper that teaches me fractions step by step" into a working app inside HES. | AddonBuilder
 lib/hes/engine/addon_live.dart | One thing that happened inside an add-on: a user action ("move", "tap", "answer") or a state change. | AddonEvent, AddonLive, AddonWatcher, AddonCommentary
 lib/hes/engine/addon_perms.dart | Add-on permissions: what a forged add-on may reach beyond its sealed web view. | AddonPerms, AddonGate
