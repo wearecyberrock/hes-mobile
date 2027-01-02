@@ -3,6 +3,15 @@
 Newest first. HES reads this after every update and keeps it in its own memory (engine/self_updates.dart).
 Add a section here in the same commit as any change the player can notice, in plain words.
 
+## Lighter on the battery, better at plain requests
+- With the screen off I rest: "Hey HES" listens only on the charger then, sensors are off when nobody looks, and my every-minute work runs every five minutes. Reminders, alarms and messages still come on time. Say "listen for Hey HES always" if you want it back; it uses a lot of battery.
+- Scrolling in other apps no longer wakes me (Android 13 and newer), and the home page draws less when nothing happens.
+- "Open WhatsApp and read my messages" is done as one job, not as an app with that name. Questions like "did Mom text me" are no longer written down as something you did.
+- "Remind me to call Mom at 5" means five in the afternoon. "Remind me every day at 8 to stretch" comes back every day.
+- "Set a 10 minute timer" starts the phone's own timer. "Block TikTok for 2 hours" closes it for 2 hours, then your old rule is back.
+- "Stop", "shut up" and "never mind" work at once, also in the middle of an answer.
+- "Hey HES, can you please …" is the same as the order without it.
+
 ## It listens, reads, and knows when to stop
 - "Read my messages", "what did Mom say", "any new WhatsApp messages": I read them to you, through the speaker too, not only in earbuds. Gmail too when it is connected.
 - "Read my previous messages with Dana": I open the chat, scroll up, and read back who said what.

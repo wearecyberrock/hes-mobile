@@ -10,7 +10,7 @@ import android.view.accessibility.AccessibilityEvent
  */
 object HesActionRecorder {
     @Volatile var recording: Boolean = false
-        private set
+        private set(v) { field = v; AgentAccessibilityService.instance?.listen() }
 
     private val lock = Any()
     private val events = mutableListOf<Map<String, Any?>>()

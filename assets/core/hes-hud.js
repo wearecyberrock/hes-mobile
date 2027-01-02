@@ -298,18 +298,19 @@
       }
     }
 
-    var lastFrame = 0;
+    var lastFrame = 0, nap = 0;
     function tick() {
+      if (nap) { clearTimeout(nap); nap = 0; }
       if (!running || document.hidden) { raf = 0; return; }
       var nowMs = performance.now();
       var activeState = S.state !== 'idle' || S.flash > 0.05 || S.beat > 0.05 || S.waves.length > 0;
-      var minInterval = activeState ? 16 : 33; // 60fps active, 30fps smooth idle to save battery
-      if (nowMs - lastFrame < minInterval) {
-        raf = requestAnimationFrame(tick);
+      var minInterval = activeState ? 16 : 66; // 60 fps when something happens, 15 when idle: this face is the home screen, all day
+      if (nowMs - lastFrame < minInterval - 4) {
+        next(minInterval - (nowMs - lastFrame));
         return;
       }
       lastFrame = nowMs;
-      var now = nowMs / 1000, dt = Math.min(0.05, now - last);
+      var now = nowMs / 1000, dt = Math.min(0.1, now - last);
       last = now; t += dt;
       var think = S.state === 'thinking';
       S.scan += dt * (think ? 4.5 : 0.8);
@@ -319,7 +320,18 @@
       S.beatTarget *= Math.pow(0.02, dt);
       S.flash *= Math.pow(0.05, dt);
       draw();
-      if (running) raf = requestAnimationFrame(tick);
+      if (running) next(minInterval);
+    }
+    // Between idle frames the page sleeps, instead of being woken 60 times a second to do nothing.
+    function next(ms) {
+      if (ms < 20) { raf = requestAnimationFrame(tick); return; }
+      raf = 0;
+      nap = setTimeout(function () { nap = 0; raf = requestAnimationFrame(tick); }, ms - 8);
+    }
+    function wake() {
+      if (!running || !nap) return;
+      clearTimeout(nap); nap = 0;
+      raf = requestAnimationFrame(tick);
     }
 
     function setGraph(g) {
@@ -337,20 +349,20 @@
 
     var api = {
       start: function () { if (!running) { running = true; last = performance.now() / 1000; lastFrame = 0; raf = requestAnimationFrame(tick); } },
-      pause: function () { running = false; if (raf) { cancelAnimationFrame(raf); raf = 0; } },
+      pause: function () { running = false; if (nap) { clearTimeout(nap); nap = 0; } if (raf) { cancelAnimationFrame(raf); raf = 0; } },
       setGraph: setGraph,
-      setState: function (s) { S.state = s || 'idle'; },
+      setState: function (s) { S.state = s || 'idle'; wake(); },
       setTheme: function (n) { theme = THEMES[n] || theme; },
-      beat: function (l) { S.beatTarget = Math.max(S.beatTarget, Math.min(1, l || 0.6)); },
-      react: function () { S.flash = 1; S.waves.push({ at: t, col: theme.accent }); },
+      beat: function (l) { S.beatTarget = Math.max(S.beatTarget, Math.min(1, l || 0.6)); wake(); },
+      react: function () { S.flash = 1; S.waves.push({ at: t, col: theme.accent }); wake(); },
       pulse: function () { S.flash = Math.max(S.flash, 0.6); },
       // test hook: jump the clock so stills show motion states deterministically
       _at: function (sec) { t = sec; S.scan = sec * 0.8; draw(); },
     };
     window.addEventListener('resize', resize);
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) { if (raf) { cancelAnimationFrame(raf); raf = 0; } }
-      else if (running && !raf) { last = performance.now() / 1000; raf = requestAnimationFrame(tick); }
+      if (document.hidden) { if (nap) { clearTimeout(nap); nap = 0; } if (raf) { cancelAnimationFrame(raf); raf = 0; } }
+      else if (running && !raf && !nap) { last = performance.now() / 1000; raf = requestAnimationFrame(tick); }
     });
     resize();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { if (!running) draw(); });

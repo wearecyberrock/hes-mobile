@@ -282,17 +282,11 @@ COMPOSIO, SERPAPI, MCP & DATA READS (HES returns results for your next turn):
 ${ActionGuide.compact}${ActionGuide.now(s.ext, DateTime.now())}${HesSelf.manual(e, compact: true)}${Addons(e).brief()}${Addons(e).dataBrief(recent: 1, budget: 900)}${selfBrief(e, compact: true)}Now: ${DateTime.now().toIso8601String()}
 $extra''';
     }
+    // What never changes comes first and what changes all day comes last: a provider that has read the start before
+    // does not read it again, and answers sooner.
     return '''
 You are HES, the Human Efficiency System: ${s.profile.name}'s real-life manhwa [SYSTEM] and personal Jarvis on their Android phone.
 Speak as a $persona Keep replies under 80 words. Push them to improve (looksmaxing, moneymaxing, personalitymaxing, physique, mind, discipline) with concrete next steps.
-
-PLAYER: Lv ${e.level.level} · Rank ${e.rank} · ${s.coins} coins · ${s.ap} AP · streak ${s.streak} · momentum ${(s.momentum * 100).round()}%${e.inPenaltyZone ? ' · IN PENALTY ZONE' : ''}
-Class: ${s.profile.mainClass}${s.profile.subclass.isEmpty ? '' : ' / ${s.profile.subclass}'} · Paths: ${s.profile.paths.map((p) => p.label).join(', ')}
-Stats: ${s.stats.entries.map((x) => '${x.key.name} ${x.value.toStringAsFixed(1)}').join(' · ')}
-Today: ${meals.calories}/${s.settings.caloriesTarget} kcal, ${meals.protein}/${s.settings.proteinTarget} g protein
-Open quests:
-${open.isEmpty ? '- none' : open}
-Guarded apps: ${s.guardRules.where((r) => r.enabled).map((r) => '${r.label} (${r.mode.name}${r.mode == GuardMode.dailyLimit ? ' ${r.dailyLimitMin}m' : ''})').join(', ')}
 
 ANSWER FORMAT: one JSON object, nothing else:
 {"actions": [ ... ], "reply": "what you say out loud", "cards": [ ... ]}  (in this order: decide what to do first, then say it)
@@ -370,7 +364,14 @@ ${AutoMode(s.ext).brief()}{"type":"auto_mode","kill":true}  (the kill switch, wh
 {"type":"hes_setting","key":"voice","value":"off"}  (change one of YOUR OWN settings when the player asks; keys in HES SELF below)
 {"type":"hes_open","page":"Brain & Voice"}  (open one of your own screens for the player)
 {"type":"read","what":"system"}  (your full self manual and current setup, when asked about yourself)
-${HesSelf.manual(e, compact: compact)}${Addons(e).brief()}${Addons(e).dataBrief(recent: compact ? 1 : 3, budget: compact ? 1200 : 5000)}${selfBrief(e, compact: compact)}${compact ? '' : manual}${ActionGuide.now(s.ext, DateTime.now())}Now (local time): ${DateTime.now().toIso8601String()}$extra''';
+${HesSelf.manual(e, compact: compact)}${Addons(e).brief()}${Addons(e).dataBrief(recent: compact ? 1 : 3, budget: compact ? 1200 : 5000)}${selfBrief(e, compact: compact)}${compact ? '' : manual}PLAYER: Lv ${e.level.level} · Rank ${e.rank} · ${s.coins} coins · ${s.ap} AP · streak ${s.streak} · momentum ${(s.momentum * 100).round()}%${e.inPenaltyZone ? ' · IN PENALTY ZONE' : ''}
+Class: ${s.profile.mainClass}${s.profile.subclass.isEmpty ? '' : ' / ${s.profile.subclass}'} · Paths: ${s.profile.paths.map((p) => p.label).join(', ')}
+Stats: ${s.stats.entries.map((x) => '${x.key.name} ${x.value.toStringAsFixed(1)}').join(' · ')}
+Today: ${meals.calories}/${s.settings.caloriesTarget} kcal, ${meals.protein}/${s.settings.proteinTarget} g protein
+Open quests:
+${open.isEmpty ? '- none' : open}
+Guarded apps: ${s.guardRules.where((r) => r.enabled).map((r) => '${r.label} (${r.mode.name}${r.mode == GuardMode.dailyLimit ? ' ${r.dailyLimitMin}m' : ''})').join(', ')}
+${ActionGuide.now(s.ext, DateTime.now())}Now (local time): ${DateTime.now().toIso8601String()}$extra''';
   }
 
   /// How HES itself works, so the System can answer questions about its own screens and rules.

@@ -173,6 +173,8 @@ class AlertSpec {
     if (fromAddon && !id.startsWith(prefix)) id = '$prefix$id';
 
     var every = _minutes(raw['every'] ?? raw['repeat'] ?? raw['every_minutes']);
+    // Days of the week mean again and again, also when whoever wrote it forgot to say "every".
+    if (every == 0 && raw['days'] != null && raw['when'] is! Map && '${raw['days']}' != '[]' && (raw['days'] is List || raw['days'] is String)) every = 1440;
     final minGap = fromAddon ? addonMinGap : 1;
     if (every > 0 && every < minGap) every = minGap;
     final pkgs = <String>{

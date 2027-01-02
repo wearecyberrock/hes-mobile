@@ -33,6 +33,21 @@ class HesWakeWordService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private val power = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) = HesWakeWord.onPower(c ?: this@HesWakeWordService)
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        val f = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
+        runCatching { registerReceiver(power, f) }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(CH_ID) == null) {
@@ -62,6 +77,7 @@ class HesWakeWordService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(power) }
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         super.onDestroy()
     }
@@ -78,7 +94,7 @@ class HesWakeWordService : Service() {
  *   runs immediately and bare "Hey HES" activates the Core mic / Hands-Free Voice Loop.
  */
 object HesWakeWord {
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }
     private var recognizer: SpeechRecognizer? = null
     private var appCtx: Context? = null
 
@@ -94,7 +110,23 @@ object HesWakeWord {
         if (enabled && !paused) startListeningInternal()
     }
 
-    fun start(ctx: Context, customPhrases: List<String>? = null): String? {
+    /** With the screen off and no charger the microphone rests: listening all night is what empties a battery. */
+    @Volatile private var asleep = false
+    @Volatile private var always = false
+
+    fun rests(lit: Boolean, charging: Boolean, always: Boolean) = !lit && !charging && !always
+
+    fun onPower(c: Context) {
+        val lit = (c.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive != false
+        val charging = (c.getSystemService(Context.BATTERY_SERVICE) as? android.os.BatteryManager)?.isCharging == true
+        val now = rests(lit, charging, always)
+        if (now == asleep) return
+        asleep = now
+        main.removeCallbacks(restartTask)
+        if (now) main.post { destroyInternal() } else main.postDelayed(restartTask, 400)
+    }
+
+    fun start(ctx: Context, customPhrases: List<String>? = null, listenAlways: Boolean = false): String? {
         val c = ctx.applicationContext
         if (c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return "Allow Microphone permission for HES before enabling Hey HES wake-word."
@@ -107,6 +139,8 @@ object HesWakeWord {
             phrases = customPhrases.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }
         }
         enabled = true
+        always = listenAlways
+        asleep = false
         paused = false
         consecutiveErrors = 0
         runCatching {
@@ -149,7 +183,7 @@ object HesWakeWord {
 
     private fun startListeningInternal() {
         val c = appCtx ?: return
-        if (!enabled || paused || HesCoreOrb.talking) return
+        if (!enabled || paused || asleep || HesCoreOrb.talking) return
         destroyInternal()
         runCatching {
             val sr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(c)) {
@@ -165,7 +199,7 @@ object HesWakeWord {
                 override fun onEndOfSpeech() {}
 
                 override fun onError(error: Int) {
-                    if (!enabled || paused) return
+                    if (!enabled || paused || asleep) return
                     val delay = when (error) {
                         SpeechRecognizer.ERROR_NO_MATCH,
                         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {

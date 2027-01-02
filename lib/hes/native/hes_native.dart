@@ -229,6 +229,8 @@ class HesNative {
   static Future<Map<String, dynamic>> healthRead({int days = 14}) async => (await _call<Map>('healthRead', {'days': days}))?.cast<String, dynamic>() ?? const {};
 
   /// The "HES is working" notification with a STOP button (null takes it away). STOP comes back as 'stopTask'.
+  static Future<bool> screenLit() async => await _call<bool>('screenLit') ?? true;
+
   /// The notice that HES is at work (null ends it). [hands]: it is working the screen, so a STOP button floats over every app.
   static Future<void> liveTask(String? title, {String text = '', bool hands = false}) => _call('liveTask', {'title': title, 'text': text, 'hands': hands});
 
@@ -443,9 +445,10 @@ class HesNative {
 
   // ── Offline "Hey HES" Wake-Word Engine (HesWakeWord.kt) ──
   static Future<bool> wakeWordOn() async => await _call<bool>('wakeWordOn') ?? false;
-  static Future<String?> setWakeWord(bool on, {List<String>? phrases}) async {
+  /// [always]: also with the screen off and no charger.
+  static Future<String?> setWakeWord(bool on, {List<String>? phrases, bool always = false}) async {
     if (!_android) return 'Wake-word listening works on Android only.';
-    return _call<String>('setWakeWord', {'on': on, if (phrases != null) 'phrases': phrases});
+    return _call<String>('setWakeWord', {'on': on, 'always': always, if (phrases != null) 'phrases': phrases});
   }
 
   static Future<void> pauseWakeWord(bool paused) => _call('pauseWakeWord', {'paused': paused});

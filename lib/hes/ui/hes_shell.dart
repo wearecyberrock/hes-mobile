@@ -174,12 +174,16 @@ class _HesShellState extends State<HesShell> {
                 top: _tab.value == 2,
                 child: IndexedStack(
                   index: _tab.value,
+                  // A tab behind another one stands still: no animation, no live sensors.
                   children: [
-                    const StatusTab(),
-                    const QuestsTab(),
-                    CoreTab(active: _tab.value == 2),
-                    WahgwanTab(active: _tab.value == 3),
-                    const SystemTab(),
+                    for (final (i, t) in [
+                      StatusTab(active: _tab.value == 0 && !_home.value),
+                      const QuestsTab(),
+                      CoreTab(active: _tab.value == 2),
+                      WahgwanTab(active: _tab.value == 3),
+                      const SystemTab(),
+                    ].indexed)
+                      TickerMode(enabled: _tab.value == i, child: t),
                   ],
                 ),
               ),

@@ -36,6 +36,7 @@ object AgentChannel {
     fun register(engine: FlutterEngine, context: Context) {
         MethodChannel(engine.dartExecutor.binaryMessenger, METHODS).setMethodCallHandler { call, result ->
             val service = AgentAccessibilityService.instance
+            service?.hands()
             fun needService(block: (AgentAccessibilityService) -> Unit) {
                 if (service == null) result.error("SERVICE_NOT_RUNNING", "Accessibility service is not running", null)
                 else block(service)

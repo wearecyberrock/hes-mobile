@@ -17,6 +17,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../assimilis/links/hermes_link.dart';
+import '../phone_agent/services/alarm_service.dart';
 import '../phone_agent/services/ai_service.dart';
 import '../phone_agent/services/app_launcher_service.dart';
 import '../phone_agent/services/navigator.dart';
@@ -373,10 +374,13 @@ class HesController extends GetxService with WidgetsBindingObserver {
     e.rollover(); // today's board is ready before the first frame
     unawaited(reconcile()); // native work (guard, alarms, reports) must never hold up boot: HES may be the home screen
     LiveTelemetry.instance.onTick = _onBiometricTick;
+    LiveTelemetry.instance.needed = () => BiometricRaidEngine(state.ext).activeRaids.isNotEmpty;
+    BiometricRaidEngine(state.ext).forget(DateTime.now().millisecondsSinceEpoch);
     if (BiometricRaidEngine(state.ext).activeRaids.isNotEmpty) {
+      _raidTelemetryHeld = true;
       unawaited(LiveTelemetry.instance.acquire());
     }
-    _tick = Timer.periodic(const Duration(minutes: 1), (_) => _minute());
+    _tick = Timer.periodic(const Duration(minutes: 1), (_) => unawaited(_maybeMinute()));
     return this;
   }
 
@@ -391,8 +395,14 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.resumed) reconcile();
+    if (s == AppLifecycleState.resumed) {
+      _seen = true;
+      unawaited(LiveTelemetry.instance.away(false));
+      reconcile();
+    }
     if (s == AppLifecycleState.paused) {
+      _seen = false;
+      unawaited(LiveTelemetry.instance.away(true));
       saveNow();
       unawaited(saveChats());
     }
@@ -861,6 +871,25 @@ class HesController extends GetxService with WidgetsBindingObserver {
     announce([SystemNotice('BILLS', fresh.length == 1 ? 'BILL DUE' : '${fresh.length} BILLS DUE', fresh.map((k) => due[k]).join(' · '), NoticeLevel.gold)], speak: false);
   }
 
+  @visibleForTesting
+  static Future<String> Function(int seconds, String label)? timerOverride;
+
+  bool _seen = true; // HES is on the screen
+  int _minuteAt = 0;
+
+  /// Whether the every-minute work may wait: nobody looks at a dark phone. Alarms, popups and jobs have their own
+  /// Android alarms and messages wake HES by themselves, so nothing is late because of this.
+  @visibleForTesting
+  static bool mayWait({required bool seen, required bool lit, required DateTime now, required int lastMs}) =>
+      !seen && !lit && now.minute % 5 != 0 && now.millisecondsSinceEpoch - lastMs < 5 * 60000;
+
+  Future<void> _maybeMinute() async {
+    final lit = _seen || await HesNative.screenLit();
+    if (mayWait(seen: _seen, lit: lit, now: DateTime.now(), lastMs: _minuteAt)) return;
+    _minuteAt = DateTime.now().millisecondsSinceEpoch;
+    _minute();
+  }
+
   void _minute() {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     unawaited(_wahgwanTick(nowMs).catchError((_) {}));
@@ -876,6 +905,10 @@ class HesController extends GetxService with WidgetsBindingObserver {
     final out = e.rollover();
     final pacts = e.settlePacts();
     passes.removeWhere((_, until) => until < DateTime.now().millisecondsSinceEpoch);
+    if (state.guardRules.where((r) => r.lapse(nowMs)).toList().isNotEmpty) {
+      changed();
+      pushGuard();
+    }
     if (out.isNotEmpty || pacts.isNotEmpty || before != state.lastDayKey) {
       changed();
       pushGuard();
@@ -1422,6 +1455,16 @@ class HesController extends GetxService with WidgetsBindingObserver {
   }
 
   /// Stops the answer being written; nothing it wanted to do is done. What is waiting is answered next.
+  /// "Stop" ends the answer, the voice and the phone work at once. With nothing going on it is an ordinary message.
+  bool _stopNow(String t, String? shown, {required bool always}) {
+    if (!always) return false;
+    chat.add(ChatLine(true, shown ?? t));
+    final hands = stopHands(), answer = stopAnswer();
+    unawaited(HesVoice.instance.stop());
+    if (hands && !answer) chat.add(ChatLine(false, 'Stopped.', source: 'system'));
+    return true;
+  }
+
   bool stopAnswer() {
     final h = _halt;
     if (h == null || h.isCompleted) return false;
@@ -1468,6 +1511,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
   Future<ChatLine?> send(String text, {String? imagePath, String? skill, String? shown, bool voice = false, bool aloud = false, String screen = ''}) async {
     final t = text.trim();
     if (t.isEmpty && imagePath == null) return null;
+    if (imagePath == null && skill == null && InstantParser.isStop(t) && _stopNow(t, shown, always: busy.value || handsBusy || HesVoice.instance.speaking.value)) return null;
     if (imagePath == null && skill == null && t.startsWith('/') && await _slash(t)) return null;
     if (imagePath == null && skill == null && DiagramSpec.asksForPlan(t)) {
       chat.add(ChatLine(true, shown ?? t));
@@ -1789,8 +1833,9 @@ class HesController extends GetxService with WidgetsBindingObserver {
         final app = await resolveApp(a.str('app'));
         if (app == null) return 'I could not find "${a.str('app')}" on this phone.';
         if (essential(app.package)) return '${app.label} is essential (calls, messages, camera, settings). The System never blocks it.';
-        final mode = guardModeFrom(a.str('mode', 'dailyLimit'));
+        final span = a.integer('for', a.integer('hours') * 60), mode = span > 0 ? GuardMode.always : guardModeFrom(a.str('mode', 'dailyLimit'));
         var rule = state.guardRules.where((r) => r.packageName == app.package).firstOrNull;
+        final was = rule?.was ?? {'enabled': rule?.enabled ?? false, 'mode': (rule?.mode ?? GuardMode.dailyLimit).name};
         if (rule == null) {
           rule = GuardRule(id: 'rule-${DateTime.now().millisecondsSinceEpoch}', packageName: app.package, label: app.label, mode: mode, dailyLimitMin: a.integer('minutes', 20));
           state.guardRules.add(rule);
@@ -1799,6 +1844,16 @@ class HesController extends GetxService with WidgetsBindingObserver {
           if (agreed) rule.pact = false; // the Council let this one through: no wait, and it stays a Pact after
           eng.updateGuardRule(rule, enabled: true, mode: mode, dailyLimitMin: a.args['minutes'] == null ? null : a.integer('minutes'));
           rule.pact = pact;
+        }
+        if (span > 0) {
+          final end = DateTime.now().add(Duration(minutes: span));
+          rule
+            ..until = end.millisecondsSinceEpoch
+            ..was = was;
+          passes.remove(app.package);
+          eng.event('guard', '${app.label} closed until ${_when(end)}');
+        } else {
+          rule.until = rule.was = null;
         }
         eng.event('guard', 'Focus Shield on ${app.label} (${rule.mode.name}${rule.mode == GuardMode.dailyLimit ? ' ${rule.dailyLimitMin} min' : ''})');
         final ok = await HesNative.accessibilityOn();
@@ -1811,7 +1866,18 @@ class HesController extends GetxService with WidgetsBindingObserver {
         if (agreed) rule.pact = false;
         final waits = eng.updateGuardRule(rule, enabled: false);
         rule.pact = pact;
+        if (waits == null) rule.until = rule.was = null;
         return waits ?? 'Shield lifted from ${rule.label}.';
+      case 'timer':
+        final sec = a.integer('seconds', a.integer('minutes') * 60 + a.integer('hours') * 3600);
+        if (sec <= 0) return 'For how long?';
+        final label = a.str('label', a.str('title'));
+        if (sec <= 86400) {
+          final said = await timerOverride?.call(sec, label) ?? await AlarmService().setTimer(seconds: sec, label: label.isEmpty ? null : label);
+          if (!said.startsWith('Error')) return null;
+        }
+        // No clock app that takes timers: HES counts by itself.
+        return setPopup({'title': label.isEmpty ? 'Time is up' : label, 'at': DateTime.now().add(Duration(seconds: sec)).toIso8601String(), 'voice': true});
       case 'alarm':
         final days = ((a.args['days'] as List?) ?? const []).map((d) => (d as num).toInt()).where((d) => d >= 1 && d <= 7).toList();
         // Only an alarm for waking up runs the wake quest. Anything else that rings is a plain alarm.
@@ -2140,7 +2206,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
   set watchPrePopup(bool v) => state.ext['watch_pre_popup'] = v;
 
   Future<String?> setWakeWord(bool on) async {
-    final err = await HesNative.setWakeWord(on);
+    final err = await HesNative.setWakeWord(on, always: state.ext['wakeAlways'] == true);
     if (err != null) {
       wakeWordOn.value = false;
       return err;

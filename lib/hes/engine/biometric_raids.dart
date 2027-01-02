@@ -249,6 +249,17 @@ class BiometricRaidEngine {
     ext['biometric_raids'] = [for (final r in list.take(24)) r.toJson()];
   }
 
+  /// A raid nobody finished within a day is over: it would keep the sensors running for ever.
+  void forget(int now) {
+    final l = all;
+    final old = l.where((r) => r.active && !r.completed && r.startedAt > 0 && now - r.startedAt > 86400000).toList();
+    if (old.isEmpty) return;
+    for (final r in old) {
+      r.active = false;
+    }
+    _save(l);
+  }
+
   List<BiometricRaid> get activeRaids => all.where((r) => r.active && !r.completed).toList();
   List<BiometricRaid> get clearedRaids => all.where((r) => r.completed).toList();
 

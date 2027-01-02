@@ -97,6 +97,7 @@ class HesSelf {
     'brain_order': 'who Auto asks first, from chatgpt, cli, laptop, apikey, local, e.g. chatgpt, cli, laptop',
     'brain_cli': 'claude|agy|gemini|codex: which agent CLI thinks when brain = cli',
     'cli_host': 'builtin|termux: where the agent CLIs run',
+    'wake_word_always': 'on|off: listen for "Hey HES" also with the screen off and no charger (uses a lot of battery)',
   };
 
   static bool _on(String v) => const {'on', 'true', 'yes', '1', 'enable', 'enabled'}.contains(v.trim().toLowerCase());
@@ -121,6 +122,11 @@ class HesSelf {
         if (p == null) return 'Persona is solo, constellation or jarvis.';
         st.persona = p;
         return 'Persona: ${p.name}.';
+      case 'wake_word_always':
+        final f = flag();
+        if (f == null) return 'wake_word_always takes on or off.';
+        s.ext['wakeAlways'] = f;
+        return f ? 'I listen for "Hey HES" with the screen off too. It uses a lot of battery.' : 'With the screen off I listen for "Hey HES" only on the charger.';
       case 'game_master':
         final f = flag();
         if (f == null) return 'Game Master takes on or off.';
