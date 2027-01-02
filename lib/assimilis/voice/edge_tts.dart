@@ -43,6 +43,7 @@ class EdgeTts {
     String voice = 'en-GB-RyanNeural',
     int ratePercent = -6,
     int pitchHz = -3,
+    int volumePercent = 0,
     Duration timeout = const Duration(seconds: 20),
   }) async {
     final url = '$_base?TrustedClientToken=$_token&ConnectionId=${_id()}'
@@ -89,7 +90,7 @@ class EdgeTts {
     ws.add('X-RequestId:${_id()}\r\nContent-Type:application/ssml+xml\r\n'
         'X-Timestamp:${_stamp()}\r\nPath:ssml\r\n\r\n'
         "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>"
-        "<voice name='$voice'><prosody pitch='$pitch' rate='$rate' volume='+0%'>"
+        "<voice name='$voice'><prosody pitch='$pitch' rate='$rate' volume='+${volumePercent.clamp(0, 100)}%'>"
         '${_escape(text)}</prosody></voice></speak>');
 
     try {

@@ -37,6 +37,10 @@ class HesVoice {
   AudioPlayer? _player;
   final _cache = <String, Uint8List>{};
   final _queue = <_SpeechItem>[];
+  /// How loud to speak: decibels on top, and the media volume to speak at (null = as it stands). Set by HesController.
+  static int Function()? gain;
+  static Future<Future<void> Function()?> Function()? raise;
+
   bool _draining = false;
   int _generation = 0;
   Completer<void> _hushed = Completer<void>(); // completes when stop is pressed: a line cut off never holds up the next
@@ -137,6 +141,7 @@ class HesVoice {
   Future<void> _drain() async {
     if (_draining) return;
     _draining = true;
+    final back = speakerOverride == null ? await raise?.call().catchError((_) => null) : null;
     try {
       while (_queue.isNotEmpty) {
         final gen = _generation;
@@ -155,6 +160,7 @@ class HesVoice {
     } finally {
       _now = null;
       _draining = false;
+      unawaited(back?.call().catchError((_) {}));
       speaking.value = false;
       queued.value = _queue.length;
     }
@@ -194,27 +200,27 @@ class HesVoice {
 
   /// [text] as sound in the best voice there is; null = the phone's own voice has to say it.
   Future<Uint8List?> _sound(String text) async {
-    final had = _cache[text];
+    final db = gain?.call() ?? 0, key = '$db|$text', had = _cache[key];
     if (had != null) return had;
     final fish = await fishConfig();
     if (fish.key.isNotEmpty && DateTime.now().isAfter(_fishRests)) {
       try {
-        final bytes = await fishSpeech(text, fish.key, fish.reference, fish.model).timeout(const Duration(seconds: 12), onTimeout: () => throw Exception('Fish Audio did not answer in time'));
+        final bytes = await fishSpeech(text, fish.key, fish.reference, fish.model, db: db).timeout(const Duration(seconds: 12), onTimeout: () => throw Exception('Fish Audio did not answer in time'));
         fishError.value = '';
         if (_cache.length > 60) _cache.remove(_cache.keys.first);
-        return _cache[text] = bytes;
+        return _cache[key] = bytes;
       } catch (e) {
         _fishRests = DateTime.now().add(const Duration(minutes: 3)); // the next sentences do not wait for it again
         fishError.value = '$e'.replaceFirst('Exception: ', '');
         debugPrint('[HES voice] Fish Audio failed, using the backup voice: $e');
       }
     }
-    return JarvisVoice.instance.synth(text);
+    return JarvisVoice.instance.synth(text, louder: db);
   }
 
   /// MP3 of [text] in the Fish voice [reference]. Throws a message that says what to fix.
   @visibleForTesting
-  Future<Uint8List> fishSpeech(String text, String key, String reference, String model, {String format = 'mp3'}) async {
+  Future<Uint8List> fishSpeech(String text, String key, String reference, String model, {String format = 'mp3', int db = 0}) async {
     final body = jsonEncode({
       'text': text,
       'reference_id': reference,
@@ -223,6 +229,7 @@ class HesVoice {
       if (format == 'pcm') 'sample_rate': voiceNoteRate,
       'normalize': true,
       'latency': 'balanced',
+      if (db != 0) 'prosody': {'speed': 1, 'volume': db},
     });
     var why = '';
     for (final m in modelChain(model)) {

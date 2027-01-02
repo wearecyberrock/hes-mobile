@@ -15,6 +15,7 @@ import '../../controllers/server_controller.dart';
 import '../../services/device_info_service.dart';
 import '../../services/download_service.dart';
 import '../brain/brain_router.dart';
+import '../engine/manner.dart';
 import '../hes_controller.dart';
 import '../sync/hes_api.dart';
 import '../voice/hes_voice.dart';
@@ -239,6 +240,7 @@ class _BrainViewState extends State<BrainView> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text('Fish Audio gives the System its Jarvis voice. Without a key it uses your Assimilis voice, then the phone voice.', style: AssimilisBrand.label(9)),
             const SizedBox(height: 8),
+            for (final k in Manner.choices.keys) _manner(k),
             FilledButton(onPressed: _fish, child: const Text('SET FISH AUDIO VOICE')),
             const SizedBox(height: 6),
             OutlinedButton(
@@ -304,6 +306,31 @@ class _BrainViewState extends State<BrainView> {
       if (mounted) setState(() => _test = 'Failed: ${'$e'.replaceFirst('Exception: ', '')}');
     }
   }
+
+  /// How loud, how much and how hard HES talks. "auto" says what it is right now.
+  Widget _manner(String key) => Obx(() {
+        final hes = HesController.to;
+        hes.rev.value;
+        final m = Manner(hes.state.ext, DateTime.now()), on = m.chosen(key);
+        final now = switch (key) { 'loudness' => m.loudness, 'talk' => m.talk, _ => m.push };
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${switch (key) { 'loudness' => 'How loud', 'talk' => 'How much I say', _ => 'How hard I push you' }}${on == 'auto' ? ' · auto, now $now' : ''}', style: AssimilisBrand.body(13)),
+            const SizedBox(height: 4),
+            Wrap(spacing: 6, children: [
+              for (final v in Manner.choices[key]!)
+                ChoiceChip(
+                    label: Text(v),
+                    selected: on == v,
+                    onSelected: (_) {
+                      m.choose(key, v);
+                      hes.changed();
+                    }),
+            ]),
+          ]),
+        );
+      });
 
   Future<void> _fish() async {
     final cfg = await HesVoice.instance.fishConfig();

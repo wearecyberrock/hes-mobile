@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../brain/actions.dart';
+import 'engine.dart';
 
 /// One of HES's minds: a job, a way of talking, and a memory of its own.
 class Mind {
@@ -39,6 +40,28 @@ class Team {
   static const fixed = {'hes', 'judge1', 'judge2'};
   bool isOn(String id) => fixed.contains(id) || _of(id)['on'] != false;
   void setOn(String id, bool on) => _set(id, {'on': on});
+
+  // ── What each one costs ──
+
+  /// Adds [n] tokens (estimated, as the token meter does) to what [id] used.
+  void spend(String id, int n, int now) {
+    if (n <= 0) return;
+    final u = use(id, now), day = HesClock.dayKey(DateTime.fromMillisecondsSinceEpoch(now));
+    _set(id, {'use': {'day': day, 'today': u.today + n, 'total': u.total + n, 'calls': u.calls + 1, 'at': now}});
+  }
+
+  ({int today, int total, int calls, int at}) use(String id, int now) {
+    final u = (_of(id)['use'] as Map?) ?? const {}, day = HesClock.dayKey(DateTime.fromMillisecondsSinceEpoch(now));
+    int n(String k) => (u[k] as num?)?.toInt() ?? 0;
+    return (today: u['day'] == day ? n('today') : 0, total: n('total'), calls: n('calls'), at: n('at'));
+  }
+
+  /// What the others used today and ever. HES itself is the rest of the token meter.
+  int othersToday(int now) => minds.skip(1).fold(0, (a, m) => a + use(m.id, now).today);
+  int othersTotal(int now) => minds.skip(1).fold(0, (a, m) => a + use(m.id, now).total);
+
+  /// When a mind last did, learned or was asked something (0 = never).
+  int lastActive(String id, int now) => [use(id, now).at, for (final x in notes(id)) (x['at'] as num?)?.toInt() ?? 0, for (final x in ops) if (x['by'] == id) (x['at'] as num?)?.toInt() ?? 0].fold(0, (a, b) => a > b ? a : b);
 
   // ── Memory of one mind ──
 

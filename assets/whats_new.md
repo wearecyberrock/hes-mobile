@@ -3,6 +3,15 @@
 Newest first. HES reads this after every update and keeps it in its own memory (engine/self_updates.dart).
 Add a section here in the same commit as any change the player can notice, in plain words.
 
+## Louder, more to say, and I push when you need it
+- I speak louder, and turn the phone up while I talk when it stands low. Then it goes back to where it was. Never into earbuds, and not in quiet hours.
+- I say more: what I notice in your day and what I think of it, not only one line.
+- How hard I push follows your own numbers: firmer when you slip, easier when you do better than your normal. I drop it when you are sick or sad.
+- You can set each one yourself in Brain & Voice, or say "talk louder", "talk less", "be more aggressive" or "go easy on me". "Auto" lets me decide.
+
+## Operations shows what each member costs and keeps
+- Every member of my team has its own line now: tokens today and in all, how many jobs, how many memories, and when it last did something.
+
 ## Answer my questions with one tap
 - When I have to ask ("Sam Brown or Sam Green?"), the likely answers stand under my question as buttons. Tap one, say it or type something else.
 

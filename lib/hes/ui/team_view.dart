@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../brain/actions.dart';
+import '../brain/token_meter.dart';
 import '../engine/team.dart';
 import '../hes_controller.dart';
 import 'hes_ui.dart';
@@ -58,6 +59,7 @@ class _TeamViewState extends State<TeamView> {
             child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(18), children: [
               Text(m.name, style: AssimilisBrand.body(17, w: FontWeight.w700, color: colors[m.id] ?? Hes.sys)),
               Text(m.job, style: dim),
+              Text('Tokens: ${TokenMeter.short(hes.mindStats(m).today)} today, ${TokenMeter.short(hes.mindStats(m).total)} in all (estimated)', style: dim),
               const SizedBox(height: 10),
               Wrap(spacing: 8, runSpacing: 8, children: [
                 FilledButton(
@@ -103,6 +105,35 @@ class _TeamViewState extends State<TeamView> {
     );
   }
 
+  /// One member: what it costs, what it keeps, and when it last did something.
+  Widget _member(Mind m, Team t) {
+    final s = hes.mindStats(m), color = colors[m.id] ?? Hes.sys, day = TokenMeter.instance.today.value;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: InkWell(
+        onTap: () => _open(m),
+        child: SysPanel(
+          padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+          accent: color,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(t.speaking.id == m.id ? Icons.record_voice_over : t.isOn(m.id) ? Icons.circle : Icons.circle_outlined, size: 13, color: color),
+              const SizedBox(width: 8),
+              Expanded(child: Text(m.name, style: AssimilisBrand.body(14, w: FontWeight.w700))),
+              Text('${TokenMeter.short(s.today)} today', style: AssimilisBrand.body(12.5, w: FontWeight.w600, color: color)),
+            ]),
+            const SizedBox(height: 5),
+            LinearProgressIndicator(value: day <= 0 ? 0 : (s.today / day).clamp(0, 1).toDouble(), minHeight: 3, color: color, backgroundColor: AssimilisBrand.faint.withValues(alpha: .25)),
+            const SizedBox(height: 5),
+            Text(
+                '${TokenMeter.short(s.total)} tokens in all${s.calls > 0 ? ' · ${s.calls} jobs' : ''} · memory ${s.memories}${s.room > 0 ? ' of ${s.room}' : ' facts'} · ${s.at == 0 ? 'not used yet' : 'last ${_when(s.at)}'}${t.isOn(m.id) ? '' : ' · off'}',
+                style: dim),
+          ]),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => HesPage(
         title: 'Operations',
@@ -111,15 +142,9 @@ class _TeamViewState extends State<TeamView> {
           hes.rev.value;
           final t = hes.team, ops = t.ops.reversed.take(60).toList(), exams = t.exams, last = exams.lastOrNull, lessons = t.lessons;
           return ListView(padding: const EdgeInsets.fromLTRB(14, 12, 14, 40), children: [
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final m in Team.minds)
-                ActionChip(
-                  avatar: Icon(t.speaking.id == m.id ? Icons.record_voice_over : t.isOn(m.id) ? Icons.circle : Icons.circle_outlined, size: 13, color: colors[m.id] ?? Hes.sys),
-                  label: Text(m.name),
-                  tooltip: m.job,
-                  onPressed: () => _open(m),
-                ),
-            ]),
+            Text('Today ${TokenMeter.short(TokenMeter.instance.today.value)} tokens · since install ${TokenMeter.short(TokenMeter.instance.total.value)} (estimated)', style: dim),
+            const SizedBox(height: 8),
+            for (final m in Team.minds) _member(m, t),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [
               FilledButton(onPressed: busy.isEmpty ? () => _ask('What should they decide?', {'do': 'court'}) : null, child: const Text('ASK THE COURT')),

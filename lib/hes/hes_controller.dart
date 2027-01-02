@@ -55,6 +55,7 @@ import 'engine/diagram.dart';
 import 'engine/alerts.dart';
 import 'engine/calendar.dart';
 import 'engine/fixer.dart';
+import 'engine/manner.dart';
 import 'engine/missions.dart';
 import 'engine/money.dart';
 import 'engine/home.dart';
@@ -265,6 +266,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
       ..attach(state.ext, onChanged: changed);
     ever(chat, (_) => _chatChanged());
     unawaited(TokenMeter.instance.load());
+    HesVoice.gain = () => Manner(state.ext, DateTime.now()).gain;
+    HesVoice.raise = _raiseVolume;
     // Phone tasks (the screen agent) think with whatever brain HES has: no separate API key needed.
     // The shadow agents (PrivateLM, PocketStrike, PrivateAgent) think with this same brain unless set to their own.
     ShadowBrain.core = (sys, msgs) async => (await HesBrain.instance.complete(sys, msgs, maxTokens: 1500)).text;
@@ -1597,6 +1600,18 @@ class HesController extends GetxService with WidgetsBindingObserver {
       busy.value = false;
       mine.complete();
     }
+  }
+
+  /// Turns the phone up while HES speaks, as loud as the player wants it, and gives back what puts it as it was.
+  Future<Future<void> Function()?> _raiseVolume() async {
+    Future<int?> level() async => ((await HesSenses.instance.read(maxAge: Duration.zero))?['mediaVolume'] as num?)?.toInt();
+    final s = await HesSenses.instance.read(maxAge: const Duration(seconds: 5)), was = (s?['mediaVolume'] as num?)?.toInt();
+    final to = Manner(state.ext, DateTime.now()).volumeFor(at: was, headphones: s?['headphones'] == true);
+    if (to == null || was == null || await HesNative.setPhoneSetting('volume', '$to') != null) return null;
+    final raised = await level();
+    return () async {
+      if (await level() == raised) await HesNative.setPhoneSetting('volume', '$was'); // turned by hand meanwhile: leave it
+    };
   }
 
   /// What the brain should know before it answers, looked up side by side so nobody waits for the sum of it.
