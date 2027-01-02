@@ -9,6 +9,8 @@ import 'package:hes/hes/brain/actions.dart';
 import 'package:hes/hes/engine/engine.dart';
 import 'package:hes/hes/hes_controller.dart';
 import 'package:hes/hes/ui/core_tab.dart';
+import 'package:hes/hes/ui/core_view.dart';
+import 'package:hes/hes/ui/quiz_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 BrainResult read(Map<String, dynamic> j) => BrainResult.parse(jsonEncode(j), 'api', (s) => jsonDecode(s) as Map<String, dynamic>);
@@ -49,6 +51,58 @@ void main() {
     expect(heard, ['Sam Green']);
     expect(find.widgetWithText(ActionChip, 'Sam Brown'), findsNothing);
     expect(hes.chat.last.text, contains('Calling Sam Green'));
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('the big circle makes room for the chat when the keyboard opens', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    Get.testMode = true;
+    final hes = HesController()..state = HesEngine.newPlayer(name: 'Player One');
+    hes.state.profile.onboarded = true;
+    hes.state.settings.voiceOn = false;
+    Get.put(hes);
+    t.view.physicalSize = const Size(1080, 2408);
+    t.view.devicePixelRatio = 2.625;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(const GetMaterialApp(home: Scaffold(body: CoreTab(active: false))));
+    await t.pump();
+    expect(find.byType(CoreView), findsOneWidget);
+    t.view.viewInsets = const FakeViewPadding(bottom: 920);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.byType(CoreView), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('a quiz is tapped: marked at once, a score at the end, and the brain knows which was the second', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    Get.testMode = true;
+    Get.put(HesController()..state = HesEngine.newPlayer(name: 'Player One'));
+    final card = <String, dynamic>{
+      'template': 'quiz',
+      'title': 'Plants',
+      'items': [
+        {'q': 'What gas do plants take in?', 'choices': ['Oxygen', 'Carbon dioxide'], 'right': 'carbon dioxide', 'why': 'They breathe it in through the leaves.'},
+        {'q': 'What food do they make?', 'choices': ['Sugar', 'Salt'], 'right': 0},
+        {'q': 'Broken: no right answer', 'choices': ['a', 'b'], 'right': 'c'},
+      ]
+    };
+    final asked = <String>[];
+    await t.pumpWidget(GetMaterialApp(home: Scaffold(body: SingleChildScrollView(child: QuizCard(card, ask: asked.add)))));
+    expect(QuizCard.words(card), allOf(contains('2. What food do they make? (right: Sugar)'), isNot(contains('Broken'))));
+    expect(find.textContaining('through the leaves'), findsNothing);
+    await t.tap(find.text('Oxygen'));
+    await t.pump();
+    expect(find.textContaining('through the leaves'), findsOneWidget);
+    await t.tap(find.text('Carbon dioxide')); // the first answer counts
+    await t.tap(find.text('Sugar'));
+    await t.pump();
+    expect(find.text('1 of 2 right'), findsOneWidget);
+    await t.tap(find.text('Explain what I missed'));
+    expect(asked.single, contains('What gas do plants take in?'));
+    expect(QuizCard.picked(jsonDecode(jsonEncode(card)) as Map<String, dynamic>), {'0': 'Oxygen', '1': 'Sugar'});
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 3));
   });

@@ -38,6 +38,8 @@ void main() {
       note('WhatsApp', 'Dana Brown', 'See you at 8', now - 5000, pkg: 'com.whatsapp'),
       note('WhatsApp', 'Dana Brown', 'See you at 8', now - 4000, pkg: 'com.whatsapp'),
       note('WhatsApp', 'WhatsApp', '3 new messages', now - 3000, pkg: 'com.whatsapp'),
+      note('WhatsApp', 'Dana Brown', 'Missed voice call', now - 2600, pkg: 'com.whatsapp'),
+      note('WhatsApp', 'my bot', 'New messages from 1 chat', now - 2500, pkg: 'com.whatsapp'),
       note('WhatsApp', 'Family', 'Dinner?', now - 2000, pkg: 'com.whatsapp', sender: 'Mom', group: true),
       note('Messages', 'Bank', 'Your code is 483920', now - 1000, pkg: 'com.google.android.apps.messaging'),
       note('Spotify', 'Now playing', 'A song', now),
@@ -92,6 +94,8 @@ void main() {
     for (final (say, want) in <(String, Map<String, dynamic>)>[
       ('read my messages', {}),
       ('Can you read my latest WhatsApp messages to me?', {'app': 'whatsapp'}),
+      ('read my last whatsapp message', {'app': 'whatsapp', 'count': 1}),
+      ('read my latest email', {'app': 'gmail', 'count': 1}),
       ('read my new messages out loud please', {'new': true}),
       ('read my last 3 messages from Mom', {'count': 3, 'from': 'Mom'}),
       ('read my emails', {'app': 'gmail'}),

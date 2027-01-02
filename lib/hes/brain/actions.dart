@@ -834,7 +834,9 @@ class InstantParser {
         'from': who.isEmpty || isApp ? '' : name(who),
         'app': mail.isNotEmpty ? mail : isApp ? app(who) : RegExp('mail').hasMatch(l) ? 'gmail' : '',
         if (const {'new', 'unread'}.contains(read[1])) 'new': true,
-        if (read[2] != null) 'count': n[read[2]] ?? int.parse(read[2]!),
+        if (read[2] != null) 'count': n[read[2]] ?? int.parse(read[2]!)
+        // "My last message" is one, "my last messages" are a few.
+        else if (const {'last', 'latest', 'newest'}.contains(read[1]) && RegExp(r'\b(?:message|text|e-?mail|g?mail|dm)\b').hasMatch(l)) 'count': 1,
       });
     }
     final any = RegExp('^(?:do i have|have i got|did i get|are there|is there|got) (?:any )?(?:new |unread )?($_msgApp)? ?$_msgs(?: from ([a-z][a-z .\'-]{0,30}?))?$on\$').firstMatch(l);

@@ -9,6 +9,13 @@ Add a section here in the same commit as any change the player can notice, in pl
 - How hard I push follows your own numbers: firmer when you slip, easier when you do better than your normal. I drop it when you are sick or sad.
 - You can set each one yourself in Brain & Voice, or say "talk louder", "talk less", "be more aggressive" or "go easy on me". "Auto" lets me decide.
 
+## Quizzes you tap
+- "Quiz me on photosynthesis, 3 questions": I show a quiz. Tap an answer and I mark it at once and say why. At the end you get your score, and one tap explains what you missed.
+
+## Small things that were wrong
+- "Read my last WhatsApp message" reads one message, not the last six. Missed calls and "new messages from 1 chat" are no longer read as messages.
+- When the keyboard opens in the chat, the big circle makes room, so you can see what we said.
+
 ## Operations shows what each member costs and keeps
 - Every member of my team has its own line now: tokens today and in all, how many jobs, how many memories, and when it last did something.
 

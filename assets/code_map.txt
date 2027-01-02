@@ -185,6 +185,7 @@ lib/hes/ui/places_view.dart | PLACES: where the player is, their places and trip
 lib/hes/ui/plan_view.dart | The hours a first timetable is made from. | PlanHours, PlanHoursForm, PlanStrip, PlanView
 lib/hes/ui/popups_view.dart | System → Popups: every reminder and alert HES, the Core and add-ons set. | PopupsView, PopupPage
 lib/hes/ui/quests_tab.dart | QUESTS: today's dailies, biometric boss raids, then urgent / dungeon / boss / side quests. | QuestsTab
+lib/hes/ui/quiz_card.dart | A quiz in the chat: tap an answer and it is marked at once, with why, without waiting for the brain. | QuizCard
 lib/hes/ui/script_studio_view.dart | System → Scripts & Follow-Me Recorder: - Record live human phone actions ("Follow Me" mode) and compile them into reusable, self-healing HES Scripts … | ScriptStudioView, ScriptCodeEditorPage
 lib/hes/ui/self_pages.dart | HES's own screens by name, so the Core (and agent CLIs) can open them: the `hes_open` action. | SelfPages, SelfView
 lib/hes/ui/status_tab.dart | STATUS: who you are in the System. | StatusTab, AchievementsView

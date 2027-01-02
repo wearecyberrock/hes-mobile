@@ -121,6 +121,7 @@ import 'devices/tv.dart';
 import 'ui/nearby_view.dart';
 import 'ui/places_view.dart';
 import 'ui/popups_view.dart';
+import 'ui/quiz_card.dart';
 import 'security/security_center.dart';
 import 'signals/phone_signals.dart';
 import 'sync/drive_memory.dart';
@@ -1504,7 +1505,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     final past = lines.where((c) => !same(c, line) && !waiting.any((w) => same(w, c))).toList();
     return [
       for (final c in past.skip(past.length > 8 ? past.length - 8 : 0))
-        if (c.source != 'system') {'role': c.fromPlayer ? 'user' : 'assistant', 'content': c.text}
+        if (c.source != 'system') {'role': c.fromPlayer ? 'user' : 'assistant', 'content': [c.text, for (final x in c.cards) if (x['template'] == 'quiz') 'QUIZ SHOWN: ${QuizCard.words(x)}'].join('\n')}
     ];
   }
 

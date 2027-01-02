@@ -27,6 +27,7 @@ import 'core_view.dart';
 import 'cards.dart';
 import 'diagram_view.dart';
 import 'hes_ui.dart';
+import 'quiz_card.dart';
 import 'self_pages.dart';
 
 /// CORE: talk to the System. Voice, text, clipboard image paste, camera scan, PDFs, or live screen OCR.
@@ -674,8 +675,14 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
       );
 
   @override
-  Widget build(BuildContext context) {
-    final kbUp = MediaQuery.of(context).viewInsets.bottom > 80;
+  // The shell's Scaffold takes the keyboard out of the MediaQuery, so it is read from the screen itself. The space
+  // shrinks when it opens, and that builds this again.
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, _) {
+        final view = View.of(context);
+        return _page(context, kbUp: view.viewInsets.bottom / view.devicePixelRatio > 80);
+      });
+
+  Widget _page(BuildContext context, {required bool kbUp}) {
     return Column(children: [
       AnimatedSize(
         duration: const Duration(milliseconds: 180),
@@ -1106,6 +1113,8 @@ class _Bubble extends StatelessWidget {
                     ? ChatObjectView(c)
                     : c['template'] == 'diagram'
                         ? DiagramCard(c)
+                    : c['template'] == 'quiz'
+                        ? QuizCard(c, ask: (x) => hes.send(x, aloud: hes.inTalk))
                     : c['template'] == 'answers'
                         ? _answers(hes, c)
                     : HesCard(c),
