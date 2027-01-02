@@ -32,8 +32,16 @@ class AgentAccessibilityService : AccessibilityService() {
             private set
             
         var eventListener: ((Map<String, Any>) -> Unit)? = null
+            set(v) { field = v; instance?.listen() }
 
         fun isRunning(): Boolean = instance != null
+
+        /** Everything while actions are recorded, the address bar in a browser, otherwise only which app is in front. */
+        fun eventTypes(recording: Boolean, browser: Boolean): Int = when {
+            recording -> AccessibilityEvent.TYPES_ALL_MASK
+            browser -> AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+            else -> AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        }
 
         /**
          * True: the navigator also sees and works HES's own app window, so HES can operate its own screens. HES's
@@ -54,7 +62,10 @@ class AgentAccessibilityService : AccessibilityService() {
     private val screenReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: android.content.Context?, i: Intent?) {
             guard?.setScreenOn(i?.action != Intent.ACTION_SCREEN_OFF)
-            if (i?.action == Intent.ACTION_SCREEN_ON && c != null) runCatching { HesAlerts.screenOn(c) }
+            if (i?.action == Intent.ACTION_SCREEN_ON && c != null) {
+                runCatching { HesAlerts.screenOn(c) }
+                HesWebOverlay.ensureScheduler(c)
+            }
         }
     }
 
@@ -69,6 +80,34 @@ class AgentAccessibilityService : AccessibilityService() {
             addAction(Intent.ACTION_SCREEN_ON)
         }
         runCatching { registerReceiver(screenReceiver, f) }
+        listen()
+    }
+
+    // ── Woken only for what is needed: every event of every app would keep HES running all day ──
+
+    private val rest = android.os.Handler(android.os.Looper.getMainLooper())
+    private val settle = Runnable { listen() }
+    private var handsUntil = 0L
+    private var front: String? = null
+
+    /** The navigator is at work: Android keeps its copy of the screen for the next half minute, which makes it fast. */
+    fun hands() {
+        val fresh = System.currentTimeMillis() > handsUntil
+        handsUntil = System.currentTimeMillis() + 30_000
+        rest.removeCallbacks(settle)
+        rest.postDelayed(settle, 31_000)
+        if (fresh) listen()
+    }
+
+    /** Android 13 and newer: before that, a service that skips events can be shown an old screen. */
+    fun listen() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val info = serviceInfo ?: return
+        val types = eventTypes(eventListener != null || HesActionRecorder.recording, front?.let { isBrowser(it) } == true)
+        runCatching {
+            setCacheEnabled(System.currentTimeMillis() < handsUntil || types == AccessibilityEvent.TYPES_ALL_MASK)
+            if (info.eventTypes != types) serviceInfo = info.apply { eventTypes = types }
+        }
     }
 
     private val browsers = HashMap<String, Boolean>()
@@ -86,6 +125,7 @@ class AgentAccessibilityService : AccessibilityService() {
         if (event == null) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val p = event.packageName?.toString()
+            if (p != null && p != front) { front = p; listen() }
             guard?.onForeground(p)
             HesSecurity.onForeground(this, p)
             if (p != null && p != ownPackageName) HesWebOverlay.tick(this, p)
@@ -140,6 +180,7 @@ class AgentAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(screenReceiver) }
+        rest.removeCallbacks(settle)
         HesTriggers.stop(applicationContext)
         guard?.stop()
         guard = null
@@ -360,7 +401,7 @@ class AgentAccessibilityService : AccessibilityService() {
         val path = Path()
         path.moveTo(x, y)
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 100))
+            .addStroke(GestureDescription.StrokeDescription(path, HesStopButton.makeRoom(x, y), 100))
             .build()
         return dispatchGesture(gesture, null, null)
     }
@@ -552,7 +593,7 @@ class AgentAccessibilityService : AccessibilityService() {
         path.moveTo(startX, startY)
         path.lineTo(endX, endY)
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+            .addStroke(GestureDescription.StrokeDescription(path, HesStopButton.makeRoom(startX, startY), durationMs))
             .build()
         return dispatchGesture(gesture, null, null)
     }
@@ -562,7 +603,7 @@ class AgentAccessibilityService : AccessibilityService() {
         val path = Path()
         path.moveTo(x, y)
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 1000))
+            .addStroke(GestureDescription.StrokeDescription(path, HesStopButton.makeRoom(x, y), 1000))
             .build()
         return dispatchGesture(gesture, null, null)
     }

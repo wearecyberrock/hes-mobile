@@ -33,6 +33,7 @@ import '../tools/termux_cli.dart';
 import '../wahgwan/cloud_folder.dart';
 import 'hes_self.dart';
 import '../sync/hes_api.dart';
+import '../voice/speech.dart';
 import 'action_guide.dart';
 import 'actions.dart';
 import 'game_master.dart';
@@ -267,7 +268,7 @@ PLAYER: Lv ${e.level.level} · Rank ${e.rank} · ${s.coins}c · streak ${s.strea
 Open quests: ${open.isEmpty ? 'none' : open.replaceAll('\n', ' | ')}
 Guarded: ${s.guardRules.where((r) => r.enabled).map((r) => r.label).join(', ')}
 
-ANSWER FORMAT (one JSON object only): {"reply":"...","actions":[...],"cards":[...]}
+ANSWER FORMAT (one JSON object only): {"actions":[...],"reply":"...","cards":[...]}
 CORE & PHONE ACTIONS:
 {"type":"log","summary":"...","stat":"STR|VIT|INT|WIS|CHA|DSC","xp":20} | {"type":"meal","label":"...","calories":500,"protein":35} | {"type":"quest","title":"...","stat":"INT","target":1,"unit":"done"} | {"type":"complete_quest","match":"..."} | {"type":"remember","fact":"..."}
 {"type":"cloud","title":"...","text":"..."}  or  {"type":"cloud","path":"..."}  (the one Google Drive folder shared with HES on the laptop: use it when the player wants something shared, sent to the laptop or kept in the cloud; {"type":"read","what":"cloud","query":"..."} finds what either HES saved, "name" opens one; never keys or passwords)
@@ -281,20 +282,14 @@ COMPOSIO, SERPAPI, MCP & DATA READS (HES returns results for your next turn):
 ${ActionGuide.compact}${ActionGuide.now(s.ext, DateTime.now())}${HesSelf.manual(e, compact: true)}${Addons(e).brief()}${Addons(e).dataBrief(recent: 1, budget: 900)}${selfBrief(e, compact: true)}Now: ${DateTime.now().toIso8601String()}
 $extra''';
     }
+    // What never changes comes first and what changes all day comes last: a provider that has read the start before
+    // does not read it again, and answers sooner.
     return '''
 You are HES, the Human Efficiency System: ${s.profile.name}'s real-life manhwa [SYSTEM] and personal Jarvis on their Android phone.
 Speak as a $persona Keep replies under 80 words. Push them to improve (looksmaxing, moneymaxing, personalitymaxing, physique, mind, discipline) with concrete next steps.
 
-PLAYER: Lv ${e.level.level} · Rank ${e.rank} · ${s.coins} coins · ${s.ap} AP · streak ${s.streak} · momentum ${(s.momentum * 100).round()}%${e.inPenaltyZone ? ' · IN PENALTY ZONE' : ''}
-Class: ${s.profile.mainClass}${s.profile.subclass.isEmpty ? '' : ' / ${s.profile.subclass}'} · Paths: ${s.profile.paths.map((p) => p.label).join(', ')}
-Stats: ${s.stats.entries.map((x) => '${x.key.name} ${x.value.toStringAsFixed(1)}').join(' · ')}
-Today: ${meals.calories}/${s.settings.caloriesTarget} kcal, ${meals.protein}/${s.settings.proteinTarget} g protein
-Open quests:
-${open.isEmpty ? '- none' : open}
-Guarded apps: ${s.guardRules.where((r) => r.enabled).map((r) => '${r.label} (${r.mode.name}${r.mode == GuardMode.dailyLimit ? ' ${r.dailyLimitMin}m' : ''})').join(', ')}
-
 ANSWER FORMAT: one JSON object, nothing else:
-{"reply": "what you say out loud", "actions": [ ... ], "cards": [ ... ]}
+{"actions": [ ... ], "reply": "what you say out loud", "cards": [ ... ]}  (in this order: decide what to do first, then say it)
 Use actions only when the player asks for something to happen or reports something done. Never log XP for small talk.
 Action types:
 {"type":"log","summary":"did 50 push-ups","stat":"STR|VIT|INT|WIS|CHA|DSC","xp":20,"coins":10,"amount":50}
@@ -369,7 +364,14 @@ ${AutoMode(s.ext).brief()}{"type":"auto_mode","kill":true}  (the kill switch, wh
 {"type":"hes_setting","key":"voice","value":"off"}  (change one of YOUR OWN settings when the player asks; keys in HES SELF below)
 {"type":"hes_open","page":"Brain & Voice"}  (open one of your own screens for the player)
 {"type":"read","what":"system"}  (your full self manual and current setup, when asked about yourself)
-${HesSelf.manual(e, compact: compact)}${Addons(e).brief()}${Addons(e).dataBrief(recent: compact ? 1 : 3, budget: compact ? 1200 : 5000)}${selfBrief(e, compact: compact)}${compact ? '' : manual}${ActionGuide.now(s.ext, DateTime.now())}Now (local time): ${DateTime.now().toIso8601String()}$extra''';
+${HesSelf.manual(e, compact: compact)}${Addons(e).brief()}${Addons(e).dataBrief(recent: compact ? 1 : 3, budget: compact ? 1200 : 5000)}${selfBrief(e, compact: compact)}${compact ? '' : manual}PLAYER: Lv ${e.level.level} · Rank ${e.rank} · ${s.coins} coins · ${s.ap} AP · streak ${s.streak} · momentum ${(s.momentum * 100).round()}%${e.inPenaltyZone ? ' · IN PENALTY ZONE' : ''}
+Class: ${s.profile.mainClass}${s.profile.subclass.isEmpty ? '' : ' / ${s.profile.subclass}'} · Paths: ${s.profile.paths.map((p) => p.label).join(', ')}
+Stats: ${s.stats.entries.map((x) => '${x.key.name} ${x.value.toStringAsFixed(1)}').join(' · ')}
+Today: ${meals.calories}/${s.settings.caloriesTarget} kcal, ${meals.protein}/${s.settings.proteinTarget} g protein
+Open quests:
+${open.isEmpty ? '- none' : open}
+Guarded apps: ${s.guardRules.where((r) => r.enabled).map((r) => '${r.label} (${r.mode.name}${r.mode == GuardMode.dailyLimit ? ' ${r.dailyLimitMin}m' : ''})').join(', ')}
+${ActionGuide.now(s.ext, DateTime.now())}Now (local time): ${DateTime.now().toIso8601String()}$extra''';
   }
 
   /// How HES itself works, so the System can answer questions about its own screens and rules.
@@ -425,7 +427,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   }
 
   /// Live data the phone gives a "read" (sensors, notifications, security, location). Set by HesController.
-  static Future<String?> Function(String what, int days)? liveRead;
+  static Future<String?> Function(String what, int days, BrainAction a)? liveRead;
 
   /// [readFor], plus the live phone data that needs a native call.
   static Future<String> readAsync(HesEngine e, BrainAction a) async {
@@ -446,7 +448,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
     if (const {'web', 'search', 'google', 'news', 'maps', 'youtube_search', 'videos'}.contains(what)) return webRead(a);
     if (liveRead != null && ActionGuide.liveReads.contains(what)) {
       try {
-        final r = await liveRead!(what, a.integer('days', 1).clamp(1, 30));
+        final r = await liveRead!(what, a.integer('days', 1).clamp(1, 30), a);
         if (r != null) return r;
       } catch (err) {
         return '${what.toUpperCase()}: unavailable ($err)';
@@ -606,9 +608,11 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
 
   // ── Routing ────────────────────────────────────────────────────
 
-  /// Understand one message. Instant commands never wait for a model.
+  static DateTime _askedTools = DateTime(2000);
+
+  /// Understand one message. Instant commands never wait for a model. [onReply] gets the answer while it is written.
   /// [extra] is appended to the PLAYER brief (e.g. the PHONE SIGNALS digest).
-  Future<BrainResult> think(String input, HesEngine e, {List<Map<String, String>> history = const [], String? imagePath, String extra = '', String? skill, bool fast = false, bool talk = false}) async {
+  Future<BrainResult> think(String input, HesEngine e, {List<Map<String, String>> history = const [], String? imagePath, String extra = '', String? skill, bool fast = false, bool talk = false, void Function(String sofar)? onReply}) async {
     if (imagePath == null) {
       final instant = InstantParser.parse(input);
       // [talk]: the Council is waiting for an answer, so only the kill switch is still a command.
@@ -636,12 +640,14 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
       }
       // Ensure the brain knows which Composio apps and SerpApi search are currently active on this phone.
       try {
-        if (HesSelf.composioToolkits.isEmpty && await Composio.instance.ready) {
-          final active = await Composio.instance.activeToolkits().timeout(const Duration(seconds: 4));
-          if (active.isNotEmpty) {
+        // Looked up beside the answer, never before it: a slow network must not hold up a talk.
+        if (HesSelf.composioToolkits.isEmpty && await Composio.instance.ready && DateTime.now().difference(_askedTools).inMinutes > 5) {
+          _askedTools = DateTime.now();
+          unawaited(Composio.instance.activeToolkits().then((active) {
+            if (active.isEmpty) return;
             HesSelf.composioToolkits = active;
             HesSelf.composioAccounts = active.length;
-          }
+          }).catchError((_) {}));
         }
       } catch (_) {}
       try {
@@ -679,7 +685,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
         try {
           // The on-phone model has a small window (2048 tokens by default): it gets the short brief.
           final sys = systemPrompt(e, extra: combinedExtra, compact: src == BrainSource.local) + skillText;
-          final asking = _ask(src, sys, effectiveInput, history, visionPath);
+          final asking = _ask(src, sys, effectiveInput, history, visionPath, onReply: onReply);
           final raw = src == ready.last || src == BrainSource.cli
               ? await asking
               : await asking.timeout(turnLimit, onTimeout: () {
@@ -693,15 +699,20 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
           // connected-app tools, then run the one it found, then answer.
           var result = first;
           var last = first;
-          var data = '';
+          var data = '', corrected = false;
           for (var round = 1; round <= maxLooks; round++) {
             final reads = last.actions.where((a) => a.type == 'read').take(3).toList();
-            if (reads.isEmpty) break;
-            data = '$data${data.isEmpty ? '' : '\n\n'}${(await Future.wait(reads.map((a) => readAsync(e, a)))).join('\n\n')}';
+            final strange = corrected ? const <String>[] : last.unknown;
+            if (reads.isEmpty && strange.isEmpty) break;
+            // An action that does not exist is told back once, so it is done right instead of silently not at all.
+            corrected = corrected || strange.isNotEmpty;
+            final kept = last.actions.where((a) => a.type != 'read').map((a) => a.type).toSet();
+            final wrong = strange.isEmpty ? '' : 'THERE IS NO ACTION ${strange.map((x) => '"$x"').join(', ')}, so that part is not done. Use one from the list (phone_task does anything on the screen that has no action of its own).${kept.isEmpty ? '' : ' Your ${kept.join(', ')} is taken: do not send it again.'}';
+            data = [if (data.isNotEmpty) data, ...await Future.wait(reads.map((a) => readAsync(e, a))), if (wrong.isNotEmpty) wrong].join('\n\n');
             if (data.length > 24000) data = data.substring(data.length - 24000);
             debugPrint('[HES brain] ${src.label} read ${reads.map((a) => a.args).join(', ')}');
             final more = round < maxLooks ? 'Answer the player now, or ask for one more "read" only if you must (e.g. to run a tool you just found).' : 'Now answer the player with this data (no more "read" actions).';
-            final again = await _ask(src, sys, '$effectiveInput\n\nDATA YOU ASKED FOR:\n$data\n\n$more', history, visionPath);
+            final again = await _ask(src, sys, '$effectiveInput\n\nDATA YOU ASKED FOR:\n$data\n\n$more', history, visionPath, onReply: onReply);
             last = BrainResult.parse(again, src.name, (s) => jsonDecode(s) as Map<String, dynamic>);
             result = followUp(result, last);
           }
@@ -754,7 +765,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   @visibleForTesting
   static BrainResult followUp(BrainResult first, BrainResult second) => BrainResult(
         second.reply.trim().isNotEmpty ? second.reply : first.reply,
-        [...first.actions.where((a) => a.type != 'read'), ...second.actions.where((a) => a.type != 'read')],
+        [...first.actions.where((a) => a.type != 'read'), ...second.actions.where((a) => a.type != 'read' && !first.actions.any((x) => '$x' == '$a'))], // never the same thing twice
         second.source,
         cards: second.cards.isNotEmpty ? second.cards : first.cards,
       );
@@ -793,8 +804,18 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   }
 
   /// Every brain call goes through here, so the token meter sees all of them.
-  Future<String> _ask(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath, {String lead = 'PLAYER SAYS', int maxTokens = 400}) async {
-    final out = await _askRaw(src, sys, input, history, imagePath, lead: lead, maxTokens: maxTokens);
+  Future<String> _ask(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath, {String lead = 'PLAYER SAYS', int maxTokens = 400, void Function(String sofar)? onReply}) async {
+    void Function(String)? onDelta;
+    if (onReply != null) {
+      final r = ReplyStream();
+      var before = '';
+      onDelta = (d) {
+        r.add(d);
+        final t = r.text;
+        if (t.isNotEmpty && t != before) onReply(before = t);
+      };
+    }
+    final out = await _askRaw(src, sys, input, history, imagePath, lead: lead, maxTokens: maxTokens, onDelta: onDelta);
     unawaited(TokenMeter.instance.add(src.name, '$sys\n${history.map((h) => h['content']).join('\n')}\n$input', out));
     return out;
   }
@@ -858,7 +879,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
     throw Exception(errors.isEmpty ? 'no brain that can see images is connected' : errors.join('; '));
   }
 
-  Future<String> _askRaw(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath, {String lead = 'PLAYER SAYS', int maxTokens = 400}) async {
+  Future<String> _askRaw(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath, {String lead = 'PLAYER SAYS', int maxTokens = 400, void Function(String)? onDelta}) async {
     final fake = fakeSource;
     if (fake != null && src != BrainSource.cli) return fake(src, sys, input);
     switch (src) {
@@ -934,9 +955,9 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
             images: imagePath == null ? const {} : {'hes-photo-${DateTime.now().millisecondsSinceEpoch}.jpg': await File(imagePath).readAsBytes()});
       case BrainSource.chatgpt:
         return ChatGptAuth.instance.chat([...history, {'role': 'user', 'content': input.isEmpty && imagePath != null ? 'Look at this photo.' : input}],
-            system: sys, image: imagePath == null ? null : await File(imagePath).readAsBytes());
+            system: sys, image: imagePath == null ? null : await File(imagePath).readAsBytes(), onDelta: onDelta, effort: maxTokens > 2000 ? null : 'low');
       case BrainSource.apiKey:
-        return _openAiCompatible(sys, input, history, imagePath, long: maxTokens > 2000);
+        return _openAiCompatible(sys, input, history, imagePath, long: maxTokens > 2000, onDelta: onDelta);
       case BrainSource.local:
         return _local(sys, input, history, imagePath, maxTokens: maxTokens);
       case BrainSource.auto:
@@ -959,7 +980,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
     return null;
   }
 
-  Future<String> _openAiCompatible(String sys, String input, List<Map<String, String>> history, String? imagePath, {bool long = false}) async {
+  Future<String> _openAiCompatible(String sys, String input, List<Map<String, String>> history, String? imagePath, {bool long = false, void Function(String)? onDelta}) async {
     final p = (await _apiKeyProvider())!;
     final Object content = imagePath == null
         ? input
@@ -967,10 +988,9 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
             {'type': 'text', 'text': input.isEmpty ? 'Analyze this photo. If it is food, log a meal with calories and macros.' : input},
             {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,${base64Encode(await File(imagePath).readAsBytes())}'}},
           ];
-    final r = await http
-        .post(Uri.parse('${p.base}/chat/completions'),
-            headers: {'Authorization': 'Bearer ${p.key}', 'Content-Type': 'application/json'},
-            body: jsonEncode({
+    final req = http.Request('POST', Uri.parse('${p.base}/chat/completions'))
+      ..headers.addAll({'Authorization': 'Bearer ${p.key}', 'Content-Type': 'application/json'})
+      ..body = jsonEncode({
               'model': p.model,
               'messages': [
                 {'role': 'system', 'content': sys},
@@ -978,10 +998,37 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
                 {'role': 'user', 'content': content},
               ],
               'temperature': 0.4,
-            }))
-        .timeout(Duration(seconds: long ? 420 : 90));
-    if (r.statusCode >= 400) throw Exception('HTTP ${r.statusCode}');
-    return '${(jsonDecode(r.body) as Map)['choices']?[0]?['message']?['content'] ?? ''}';
+              if (onDelta != null) 'stream': true,
+            });
+    final client = http.Client(), limit = Duration(seconds: long ? 420 : 90);
+    try {
+      final r = await client.send(req).timeout(limit);
+      if (r.statusCode >= 400) throw Exception('HTTP ${r.statusCode}');
+      if (!'${r.headers['content-type']}'.contains('event-stream')) {
+        return '${(jsonDecode(await r.stream.bytesToString().timeout(limit)) as Map)['choices']?[0]?['message']?['content'] ?? ''}';
+      }
+      final out = StringBuffer();
+      await for (final line in r.stream.transform(utf8.decoder).transform(const LineSplitter()).timeout(limit)) {
+        if (!line.startsWith('data:')) continue;
+        final d = line.substring(5).trim();
+        if (d == '[DONE]') break;
+        final Object? j;
+        try {
+          j = jsonDecode(d);
+        } on FormatException {
+          continue;
+        }
+        if (j is! Map) continue;
+        if (j['error'] != null) throw Exception('${j['error'] is Map ? (j['error'] as Map)['message'] : j['error']}');
+        final c = (j['choices'] as List?)?.firstOrNull, t = c is Map && c['delta'] is Map ? '${(c['delta'] as Map)['content'] ?? ''}' : '';
+        if (t.isEmpty) continue;
+        out.write(t);
+        onDelta?.call(t);
+      }
+      return '$out';
+    } finally {
+      client.close();
+    }
   }
 
   // ── On-phone System Core (llama.cpp) ───────────────────────────

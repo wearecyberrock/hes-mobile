@@ -253,10 +253,11 @@ void main() {
       expect(r.reply, 'Logged.');
       expect(r.source, 'cli');
       expect(r.actions.map((a) => a.type), ['log'], reason: 'unknown action types are dropped, as for every source');
-      expect(seen, ['Claude Code'], reason: '"thinking with Claude Code…" while it runs');
+      expect(seen, ['Claude Code', 'Claude Code'], reason: 'told once that wire_money does not exist, then left; ' '"thinking with Claude Code…" while it runs');
       expect(HesBrain.instance.thinkingWith.value, isEmpty);
       expect(asked, isEmpty);
-      expect('${termux.runs.single['stdin']}', contains('PLAYER SAYS: what should I focus on'));
+      expect('${termux.runs.first['stdin']}', contains('PLAYER SAYS: what should I focus on'));
+      expect('${termux.runs.last['stdin']}', contains('THERE IS NO ACTION "wire_money"'));
     });
 
     test('Codex when the owner picks it', () async {

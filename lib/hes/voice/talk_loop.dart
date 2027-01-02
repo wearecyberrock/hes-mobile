@@ -97,7 +97,7 @@ class TalkLoop {
   int _round = 0, _silent = 0;
   bool _open = false;
   String _words = '', _kept = '';
-  Timer? _late, _watchdog;
+  Timer? _late, _watchdog, _pause;
 
   bool get talking => use.value == VoiceUse.talk;
 
@@ -140,7 +140,20 @@ class TalkLoop {
     await hush(); // [quiet] completes and the loop listens again; while HES is still thinking it waits for the answer
   }
 
+  static final _hanging = RegExp(r"(?:^|\s)(?:and|but|so|or|because|cause|to|the|a|an|my|your|his|her|their|with|of|for|from|in|on|at|um+|uh+|er+|hmm*|like|if|when|that|then|is|are|was|i|i'm|can you|could you|please|about|send|tell|ask|call|text|say|saying)[,]?$", caseSensitive: false);
+  static final _whole = RegExp(r"^(?:yes|yeah|yep|no|nope|stop|ok|okay|thanks|thank you|next|continue|go on|go ahead|done|cancel|wait|never mind|hello|hi|hey)[.!]?$", caseSensitive: false);
+
+  /// How long a silence means "your turn", as people hear it: short after a finished sentence, longer when the last
+  /// word hangs in the air ("send it to…").
+  static Duration patience(String said) {
+    final t = said.trim();
+    if (_whole.hasMatch(t)) return const Duration(milliseconds: 800);
+    if (_hanging.hasMatch(t)) return const Duration(milliseconds: 2600);
+    return Duration(milliseconds: t.split(RegExp(r'\s+')).length < 3 ? 1600 : 1200);
+  }
+
   void _close() {
+    _pause?.cancel();
     _round++;
     _open = false;
     listening.value = false;
@@ -167,7 +180,12 @@ class TalkLoop {
           if (text.trim().isNotEmpty) _words = text;
           onHeard(_joined);
           watch();
-          if (isFinal) _finish(id, '');
+          _pause?.cancel();
+          if (isFinal) {
+            _finish(id, '');
+          } else if (use.value != VoiceUse.dictate && _words.trim().isNotEmpty) {
+            _pause = Timer(patience(_words), () => _finish(id, ''));
+          }
         },
         ended: (error) {
           if (id != _round || !_open) return;
@@ -186,6 +204,7 @@ class TalkLoop {
   Future<void> _finish(int id, String error) async {
     if (id != _round || !_open) return;
     _open = false;
+    _pause?.cancel();
     _late?.cancel();
     _watchdog?.cancel();
     listening.value = false;

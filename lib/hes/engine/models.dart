@@ -344,6 +344,19 @@ class GuardRule {
   int? loosenRequestedAt;
   Map<String, dynamic>? pendingChange;
 
+  /// Closed until this moment (ms), then the rule is what it was before ([was]).
+  int? until;
+  Map<String, dynamic>? was;
+
+  /// Puts back what the rule was before a timed block. True when something changed.
+  bool lapse(int nowMs) {
+    if (until == null || nowMs < until!) return false;
+    enabled = was?['enabled'] == true;
+    mode = guardModeFrom(was?['mode'] ?? mode.name);
+    until = was = null;
+    return true;
+  }
+
   GuardRule({
     required this.id,
     required this.packageName,
@@ -357,6 +370,8 @@ class GuardRule {
     this.pact = false,
     this.loosenRequestedAt,
     this.pendingChange,
+    this.until,
+    this.was,
   });
 
   static const pactCooldownMin = 10;
@@ -374,6 +389,8 @@ class GuardRule {
         'pact': pact,
         if (loosenRequestedAt != null) 'loosenRequestedAt': loosenRequestedAt,
         if (pendingChange != null) 'pendingChange': pendingChange,
+        if (until != null) 'until': until,
+        if (was != null) 'was': was,
       };
 
   factory GuardRule.fromJson(Map<String, dynamic> j) => GuardRule(
@@ -389,6 +406,8 @@ class GuardRule {
         pact: j['pact'] == true,
         loosenRequestedAt: (j['loosenRequestedAt'] as num?)?.toInt(),
         pendingChange: (j['pendingChange'] as Map?)?.cast<String, dynamic>(),
+        until: (j['until'] as num?)?.toInt(),
+        was: (j['was'] as Map?)?.cast<String, dynamic>(),
       );
 }
 

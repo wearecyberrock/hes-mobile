@@ -24,15 +24,26 @@ void main() {
     FlutterError.onError = onError;
     expect(find.byType(MaterialApp), findsWidgets);
 
-    final at = await HesNative.alertSet({'id': 'emulator', 'title': 'Test', 'body': 'Test', 'at': DateTime.now().add(const Duration(hours: 1)).toIso8601String(), 'style': 'banner', 'buttons': const [{'label': 'OK', 'as': 'done'}]});
-    expect(at, greaterThan(DateTime.now().millisecondsSinceEpoch), reason: 'Android did not take the reminder');
-    await HesNative.alertCancel('emulator');
-    final share = await HesNative.shareReceive('Emulator');
-    expect(share['ok'], isTrue, reason: '$share');
-    await HesNative.shareStop();
-    expect(await HesNative.earsOn(), isFalse);
-
+    // Everything is tried before it fails: one run takes twenty minutes.
     final broken = <String>[];
+    Future<void> check(String what, Future<bool> Function() f) async {
+      try {
+        if (!await f()) broken.add(what);
+      } catch (e) {
+        broken.add('$what: $e');
+      }
+    }
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await check('Android did not take the reminder', () async => await HesNative.alertSet({'id': 'emulator', 'title': 'Test', 'body': 'Test', 'at': now + 3600000, 'style': 'banner', 'buttons': const [{'label': 'OK', 'as': 'done'}]}) > now);
+    await check('Cancel a reminder', () async {
+      await HesNative.alertCancel('emulator');
+      return true;
+    });
+    await check('Sharing does not wait for a phone', () async => (await HesNative.shareReceive('Emulator'))['ok'] == true);
+    await HesNative.shareStop();
+    await check('Earbud mode is on by itself', () async => !await HesNative.earsOn());
+
     for (final p in SelfPages.pages.entries) {
       debugPrint('PAGE ${p.key}');
       final nav = Get.key.currentState!;

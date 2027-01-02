@@ -118,6 +118,12 @@ class _HesDevicesViewState extends State<HesDevicesView> {
         if (b.on)
           for (final p in Buds.parts.entries) SwitchListTile(dense: true, contentPadding: const EdgeInsets.only(left: 12), title: Text(p.value, style: AssimilisBrand.body(13)), value: b.has(p.key), onChanged: (v) => _do('earbuds', {'part': p.key, 'on': '$v'})),
         Text('Hold the button on your earbuds to talk to me. The first time, Android asks who answers it: pick HES, Always. I say nothing out loud when they are off, and never read codes.', style: dim),
+        const SysHeader('Read my messages out', color: Hes.green),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final (k, t) in const [('always', 'OUT LOUD'), ('earbuds', 'ONLY IN EARBUDS'), ('off', 'ONLY WHEN I ASK')])
+            ChoiceChip(label: Text(t), selected: hes.readAloudWhen == k, onSelected: (_) => _do('messages', {'do': 'aloud', 'when': k})),
+        ]),
+        Text('Ask any time: "read my messages", "what did Mom say", "read my chat with Sam". Out loud means also through the speaker, never in quiet hours.', style: dim),
         const SysHeader('Laptop', color: Hes.gold),
         Text('${hes.state.ext['laptopNow'] ?? 'What HES did on the laptop shows here once both use the Drive memory (System → Life, Drive).'}', style: AssimilisBrand.body(13.5)),
         const SizedBox(height: 8),

@@ -49,12 +49,15 @@ object HesWebOverlay {
             val c = appCtx ?: return
             val hasWork = tick(c, "")
             if (hasWork) {
-                main.postDelayed(this, 5_000L)
+                // Nobody sees a popup on a dark screen: look once a minute, and every 5 s when it is on.
+                main.postDelayed(this, if (lit(c)) 5_000L else 60_000L)
             } else {
                 schedulerStarted = false
             }
         }
     }
+
+    private fun lit(c: Context) = (c.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive != false
 
     fun canDraw(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(ctx)

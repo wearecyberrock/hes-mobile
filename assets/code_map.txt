@@ -25,6 +25,7 @@ kotlin/HesPopupWatch.kt | Assimilis popups while HES is closed. | HesPopupWatch,
 kotlin/HesSecurity.kt | HES Security: app locks with the owner's PIN (drawn by the accessibility service, so they hold while HES is closed), sealed locks that cannot be lift… | HesSecurity, HesAdmin
 kotlin/HesSensors.kt | Everything the phone can sense, for HES and its addons: every hardware sensor (listed, and a short sample of the useful ones), steps today, how the p… | HesSensors
 kotlin/HesShare.kt | One encrypted line between two phones, over any pair of streams (Bluetooth or Wi-Fi). | ShareWire, ShareFlow, HesShare
+kotlin/HesStopButton.kt | The round STOP button that floats over every app while HES works the phone. | HesStopButton
 kotlin/HesUndo.kt | The undo window: before an automatic send, comment or post goes out, HES shows "Sending in 10 s · UNDO". | HesUndo, HesUndoReceiver
 kotlin/HesVault.kt | THE VAULT: passwords, cards and codes. | HesVault, VaultRules, VaultActivity
 kotlin/HesWakeWord.kt | Microphone foreground service backing [HesWakeWord] so Android 14+ allows background speech recognition without `logFgsApiBegin: FGS Logger Transacti… | HesWakeWordService, HesWakeWord
@@ -52,6 +53,7 @@ lib/hes/controller/extras_glue.dart | Weather, notes from a class, talking acros
 lib/hes/controller/growth_glue.dart | Following through: day records, slipping, weak hours, the evening talk, the Sunday review, and stats with reasons. | HesGrowthGlue
 lib/hes/controller/hands_glue.dart | Phone jobs with a plan, research, watchers and missions: the things HES does with its own hands. | HesHandsGlue
 lib/hes/controller/home_glue.dart | The home page's own needs: what happened while they were away, and what the big button does. | HesHomeGlue
+lib/hes/controller/inbox_glue.dart | Messages: reading what came in (out loud or on the screen), reading back in a chat, calling somebody, links. | HesInboxGlue
 lib/hes/controller/jobs_glue.dart | Scheduled jobs, quiet hours and the one manager for what HES says by itself. | HesJobsGlue
 lib/hes/controller/life_glue.dart | People, decisions, letters from past them, and HES's memory in Google Drive. | HesLifeGlue
 lib/hes/controller/money_glue.dart | Money (counted, never moved) and the vault (names only on this side; values stay in the phone's security chip). | HesMoneyGlue
@@ -105,6 +107,7 @@ lib/hes/hes_controller.dart |  | ChatLine, HesController
 lib/hes/native/hes_native.dart | Bridge to the HES Android side (`HesChannel.kt`): the warning-ladder guard inside the accessibility service, exact alarms, the device calendar, closi… | HesNative
 lib/hes/phone/auto_mode.dart | Pace and caps for one kind of auto action. | AutoLimit, AutoCheck, AutoMode
 lib/hes/phone/auto_reply.dart | Auto-reply ("Wha Gwan" on the phone): rules that answer incoming WhatsApp, SMS, Telegram, Instagram… messages through the notification's own Reply bu… | AutoReply
+lib/hes/phone/inbox.dart | One message somebody sent, whatever app it came in. | InboxMessage, Inbox
 lib/hes/phone/messenger.dart | Texting without the screen-reading agent: HES finds the contact, opens the chat with the message already typed (WhatsApp's own "send to number" link)… | HesMessenger, AppPlaybooks
 lib/hes/phone/senses.dart | What the phone senses, for the Core, the Game Master and addons: one native sample (about a second), cached for a minute, and a short brief in words. | HesSenses
 lib/hes/phone/undo_window.dart | The undo window: an automatic send, comment or post waits a few seconds (10 by default) behind an "UNDO" notification and an UNDO button in HES. | UndoWindow, VoiceAllow
@@ -127,12 +130,13 @@ lib/hes/tools/cost_watch.dart | One bill HES knows about. | Bill, CostWatch
 lib/hes/tools/document_reader.dart | Reads documents (PDFs via Syncfusion, images via offline ML Kit OCR, and plain text/Markdown/CSV/JSON files) completely offline so every HES brain (e… | DocumentReader
 lib/hes/tools/image_generator.dart | Unified HES image generation pipeline: 1. | ImageGenerator
 lib/hes/tools/laptop_jobs.dart | PHONE-TO-LAPTOP JOBS: "render this in Carmic", "use my laptop's Claude Code to fix the site". | LaptopJobs
+lib/hes/tools/links.dart | Links the player sends: HES opens them itself and reads what is there before it answers. | Links
 lib/hes/tools/linux_packs.dart | The toolbox for the agent CLIs in HES's own Linux: named packs of tools they can use, each installed with one tap (or by HES when a terminal job need… | LinuxPack, LinuxPacks, TerminalJobs
 lib/hes/tools/map_search.dart | A shop, office, school… on the map. | Spot, MapSearch
 lib/hes/tools/mcp_bridge.dart | Bridges PocketStrike's live [McpConnectionManager] into unified HES Core chat so Core can discover external MCP server tools and invoke them through … | HesMcpBridge
 lib/hes/tools/phone_toolkit.dart | What the toolkit can do on the phone. | PhoneOps, PhoneToolkit, HesPhoneOps
 lib/hes/tools/post_queue.dart | One row of the "Post queue" Sheet. | PostRow, PostQueue
-lib/hes/tools/researcher.dart | Reads a public web page as plain text. | PageReader, Source, Researcher
+lib/hes/tools/researcher.dart | Reads a public web page as plain text. | PageReader, NotText, Source, Researcher
 lib/hes/tools/sales.dart | SALES SIDEKICK: HES drafts a free-teardown DM for a prospect; the owner (or an approver like Melburn) approves it; HES sends it (paced, under AUTO MO… | Sales
 lib/hes/tools/search_tools.dart |  | VideoHit, WebHit, SearchTools
 lib/hes/tools/self_debugger.dart | On-phone Self-Debugging & Error Vault: Captures Flutter errors, platform errors, WebView JS errors, CLI/API failures, and redacted native logcat whil… | SelfDebugger
@@ -187,20 +191,22 @@ lib/hes/ui/system_tab.dart | SYSTEM: Holographic Command Center — flagship Ben
 lib/hes/ui/team_view.dart | OPERATIONS: HES's team, what each did by itself and why (with UNDO), the lessons it keeps and the weekly exam. | TeamView
 lib/hes/ui/upgrades_view.dart | System → Upgrades: what the shadow agents (Claude Code / Codex in Termux) propose. | UpgradesView, UpgradeView
 lib/hes/ui/work_view.dart | Something HES made that can be opened again: a diagram, a card, a picture, an add-on. | LibraryItem, LibraryBody
-lib/hes/voice/hes_voice.dart | The System's voice. | HesVoice
+lib/hes/voice/hes_voice.dart | The System's voice. | HesVoice, LiveSpeech
+lib/hes/voice/speech.dart | Turning an answer into something to say, piece by piece. | Speech, ReplyStream, SentenceFeed
 lib/hes/voice/talk_loop.dart | How the microphone is being used. | VoiceUse, Ear, PhoneEar, TalkLoop
 lib/hes/wahgwan/cloud_folder.dart | The one Google Drive folder this phone shares with HES on the laptop. | CloudFolder
 lib/hes/wahgwan/laptop_link.dart | What the laptop's code says: where it is, the fingerprint of its certificate and a code that works once. | LaptopCode, LaptopError, LaptopLink, LaptopPages
 lib/hes/wahgwan/laptop_shield.dart | One Focus Shield on two screens. | LaptopShield
 lib/hes/wahgwan/wahgwan_tab.dart | WAHGWAN: clients, chats, money and what waits for a yes. | WahgwanTab, ChatPage, WahgwanPage
 lib/phone_agent/services/action_handler.dart |  | ActionHandler
+lib/phone_agent/services/agent_answer.dart | The next action of the phone agent, out of whatever the model wrote: clean JSON, JSON inside talk or fences, two objects after each other, a list, a … | AgentAnswer
 lib/phone_agent/services/ai_service.dart |  | AiResponse, AiService
 lib/phone_agent/services/alarm_service.dart |  | AlarmService
 lib/phone_agent/services/app_launcher_service.dart |  | AppLauncherService
 lib/phone_agent/services/chat_history_service.dart |  | ChatSession, ChatHistoryService
 lib/phone_agent/services/communication_service.dart |  | CommunicationService
 lib/phone_agent/services/contacts_service.dart |  | ContactsService
-lib/phone_agent/services/navigator.dart | One element of the accessibility tree, with its native index and pixel bounds. | UiElement, ScreenIndex, TargetCheck, TargetVerdict, TargetGuard, StepLedger
+lib/phone_agent/services/navigator.dart | One element of the accessibility tree, with its native index and pixel bounds. | UiElement, ScreenIndex, TargetCheck, TargetVerdict, TargetGuard, StepLedger, Rut
 lib/phone_agent/services/notification_service.dart |  | NotificationService
 lib/phone_agent/services/recovery_engine.dart |  | RecoveryAction, RecoveryEngine
 lib/phone_agent/services/screen_automation_service.dart | Dart bridge to the native AccessibilityService. | ScreenAutomationService

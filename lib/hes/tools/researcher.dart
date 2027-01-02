@@ -20,8 +20,29 @@ class PageReader {
   }
 
   static Future<({String title, String text})> read(String url, {int limit = 12000}) async {
+    final r = await raw(url);
+    var (:title, :text) = strip(r.body);
+    // Pages built by scripts are empty to a reader, but say what they are in their head.
+    if (text.length < 400) text = '${about(r.body)}\n$text'.trim();
+    return (title: title, text: text.length > limit ? text.substring(0, limit) : text);
+  }
+
+  /// The title, description and site a page gives for link previews.
+  static String about(String html) {
+    final out = <String>[];
+    for (final m in RegExp(r'<meta\b[^>]*>', caseSensitive: false).allMatches(html)) {
+      final tag = m[0]!;
+      String? of(String k) => RegExp('\\b$k\\s*=\\s*("([^"]*)"|\'([^\']*)\')', caseSensitive: false).firstMatch(tag)?.let((x) => x[2] ?? x[3]);
+      final k = (of('property') ?? of('name') ?? '').toLowerCase(), v = _plain(of('content') ?? '');
+      if (const {'og:site_name', 'og:title', 'og:description', 'description', 'twitter:title', 'twitter:description', 'author'}.contains(k) && v.isNotEmpty && !out.contains(v)) out.add(v);
+    }
+    return out.join('\n');
+  }
+
+  /// The page as it came. Throws [NotText] for a picture, a PDF or another file.
+  static Future<({String body, String type})> raw(String url) async {
     var u = Uri.parse(url);
-    for (var hop = 0; hop < 5; hop++) {
+    for (var hop = 0; hop < 6; hop++) {
       if (!public(u)) throw Exception('That is not a public web page.');
       final req = http.Request('GET', u)
         ..followRedirects = false
@@ -34,13 +55,19 @@ class PageReader {
         continue;
       }
       if (r.statusCode >= 400) throw Exception('The page answered ${r.statusCode}.');
-      final bytes = <int>[];
+      final type = (r.headers['content-type'] ?? '').toLowerCase(), pdf = type.contains('application/pdf');
+      final file = type.isNotEmpty && !RegExp(r'text/|json|xml|html').hasMatch(type);
+      if (file && !pdf) {
+        unawaited(r.stream.listen(null).cancel());
+        throw NotText(type.split(';').first, const []);
+      }
+      final bytes = <int>[], most = pdf ? 12000000 : maxBytes;
       await for (final c in r.stream.timeout(const Duration(seconds: 20))) {
         bytes.addAll(c);
-        if (bytes.length > maxBytes) break;
+        if (bytes.length > most) break;
       }
-      final (:title, :text) = strip(utf8.decode(bytes, allowMalformed: true));
-      return (title: title, text: text.length > limit ? text.substring(0, limit) : text);
+      if (pdf) throw NotText('application/pdf', bytes);
+      return (body: type.contains('8859-1') ? latin1.decode(bytes) : utf8.decode(bytes, allowMalformed: true), type: type);
     }
     throw Exception('The page sends me round in circles.');
   }
@@ -65,6 +92,20 @@ class PageReader {
       .replaceAll(RegExp(r'[ \t\r\f\v]+'), ' ')
       .replaceAll(RegExp(r' ?\n[ \n]*'), '\n')
       .trim();
+}
+
+/// A link that leads to a file, not to a page with words.
+class NotText implements Exception {
+  final String type;
+  final List<int> bytes;
+  const NotText(this.type, this.bytes);
+  bool get pdf => type == 'application/pdf';
+  @override
+  String toString() => 'That is a file ($type), not a page.';
+}
+
+extension on RegExpMatch {
+  String? let(String? Function(RegExpMatch) f) => f(this);
 }
 
 class Source {

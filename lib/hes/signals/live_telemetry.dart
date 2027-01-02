@@ -23,23 +23,43 @@ class LiveTelemetry {
   Timer? _timer;
   int _refs = 0;
 
+  bool _away = false;
+
+  /// True while something has to be counted with HES out of sight (a running raid).
+  bool Function()? needed;
+
   Future<void> acquire() async {
     _refs++;
     if (_refs > 1 && active.value) return;
-    await HesNative.startLiveTelemetry();
-    active.value = true;
-    await pollOnce();
+    await _run();
+  }
+
+  Future<void> _run() async {
+    final every = _refs == 0 ? 0 : !_away ? 1 : needed?.call() == true ? 5 : 0;
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => pollOnce());
+    _timer = null;
+    if (every == 0) {
+      if (!active.value) return;
+      active.value = false;
+      return HesNative.stopLiveTelemetry();
+    }
+    _timer = Timer.periodic(Duration(seconds: every), (_) => pollOnce());
+    if (active.value) return;
+    active.value = true;
+    await HesNative.startLiveTelemetry();
+    await pollOnce();
+  }
+
+  /// HES left the screen, or came back. Sensors nobody looks at are switched off.
+  Future<void> away(bool v) async {
+    if (v == _away) return;
+    _away = v;
+    await _run();
   }
 
   Future<void> release() async {
     _refs = (_refs - 1).clamp(0, 1000);
-    if (_refs > 0) return;
-    _timer?.cancel();
-    _timer = null;
-    active.value = false;
-    await HesNative.stopLiveTelemetry();
+    if (_refs == 0) await _run();
   }
 
   /// Optional 1 Hz listener for real-time consumers (Biometric Boss Raids & Step-to-Unlock Gates).

@@ -184,6 +184,7 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
     _wakeWorker.dispose();
     _askWorker.dispose();
     _voice.dispose();
+    hes.inTalk = false;
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -231,11 +232,13 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
 
   Future<void> _listen(VoiceUse use) async {
     _draft = _input.text;
+    hes.inTalk = use == VoiceUse.talk;
     if (hes.wakeWordOn.value) await HesNative.pauseWakeWord(true);
     await _voice.start(use, already: _input.text);
   }
 
   Future<void> _voiceOff(String why) async {
+    hes.inTalk = false;
     if (why.isNotEmpty) Hes.toast(why);
     if (!hes.wakeWordOn.value) return;
     await _spokenAll(); // the wake word must not hear HES itself
@@ -833,14 +836,18 @@ class _CoreTabState extends State<CoreTab> with WidgetsBindingObserver {
 
   Widget _thinking() => Padding(
         padding: const EdgeInsets.all(10),
-        child: Row(children: [
-          const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-          const SizedBox(width: 10),
-          Obx(() {
-            final w = HesBrain.instance.thinkingWith.value;
-            return Expanded(child: Text(w.isEmpty ? 'PROCESSING…' : 'thinking with $w…', maxLines: 1, overflow: TextOverflow.ellipsis, style: AssimilisBrand.label(10, color: Hes.sysSoft)));
-          }),
-          TextButton(onPressed: hes.stopAnswer, child: const Text('STOP')),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // The answer while it is being written.
+          Obx(() => hes.writing.value.isEmpty ? const SizedBox.shrink() : Text(hes.writing.value, style: AssimilisBrand.body(14))),
+          Row(children: [
+            const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+            const SizedBox(width: 10),
+            Obx(() {
+              final w = HesBrain.instance.thinkingWith.value, now = hes.syncStatus.value;
+              return Expanded(child: Text(now.isNotEmpty ? now : w.isEmpty ? 'PROCESSING…' : 'thinking with $w…', maxLines: 1, overflow: TextOverflow.ellipsis, style: AssimilisBrand.label(10, color: Hes.sysSoft)));
+            }),
+            TextButton(onPressed: hes.stopAnswer, child: const Text('STOP')),
+          ]),
         ]),
       );
 

@@ -1,5 +1,6 @@
 import '../engine/addon_seeds.dart';
 import '../engine/engine.dart';
+import '../tools/links.dart';
 import '../engine/models.dart';
 import '../engine/real_class.dart';
 import '../../hub/shadow_brain.dart';
@@ -30,9 +31,10 @@ class BrainAction {
     'quest', // {title, kind?, stat?, target?, unit?, hours?}
     'complete_quest', // {match}
     'daily', // {title, stat, target?, unit?}  adds a permanent daily
-    'guard', // {app, minutes?, mode?}  watch an app with the warning ladder
+    'guard', // {app, minutes?, mode?, for?}  watch an app with the warning ladder; "for" minutes = closed that long, then as before
     'unguard', // {app}
     'alarm', // {hour, minute, days?, label?}
+    'timer', // {minutes?, seconds?, label?}  the phone's own countdown
     'calendar', // {title, start (ISO), minutes?}
     'open_app', // {app}
     'close_app', // {app}
@@ -92,6 +94,9 @@ class BrainAction {
     'block_site', // {site}
     'unblock_site', // {site}
     'read', // {addon, days} or {what: events|meals|quests|facts|sensors|notifications|security|location|wahgwan, days}: the brain asks to see data (handled in HesBrain.think)
+    'messages', // {do: read|chat|aloud, from?, app?, count?, new?, when?: always|earbuds|off}  reads what people wrote (controller/inbox_glue.dart)
+    'call', // {to, app?, video?}  the dialer opens with the number, or the call button in the chat app
+    'open_link', // {url}  opens a web address on the phone
     'send_message', // {app: whatsapp|sms|telegram|<app>, to: name or number, text, send?: true}
     'social', // {app: youtube|instagram|tiktok|facebook|x|<app>, do: like|comment|subscribe|follow|share|search|open, target?, text?}
     'build', // {name, brief, fields?, fullscreen?, perms?, seed?}  the addon builder writes a whole app or game (its own HTML/JS)
@@ -137,7 +142,18 @@ class BrainResult {
   final String source; // instant | assimilis | chatgpt | api | local | offline
   /// Things to draw under the reply: `{"template": "food|workout|panel|object", "title": ..., "data"/"sections"/"html": ...}`.
   final List<Map<String, dynamic>> cards;
-  const BrainResult(this.reply, this.actions, this.source, {this.cards = const []});
+  /// Action names that do not exist: told back to the brain, so nothing is silently not done.
+  final List<String> unknown;
+  const BrainResult(this.reply, this.actions, this.source, {this.cards = const [], this.unknown = const []});
+
+  /// Names a brain makes up for things HES can do.
+  static const _alias = {
+    'message': 'send_message', 'text': 'send_message', 'sms': 'send_message', 'whatsapp': 'send_message', 'send_text': 'send_message', 'send_whatsapp': 'send_message', 'reply': 'send_message', //
+    'read_messages': 'messages', 'read_message': 'messages', 'get_messages': 'messages', 'check_messages': 'messages', 'read_inbox': 'messages', 'inbox': 'messages', //
+    'phone_call': 'call', 'dial': 'call', 'make_call': 'call', 'open_url': 'open_link', 'url': 'open_link', 'browse': 'open_link', 'open_website': 'open_link', //
+    'reminder': 'alert', 'remind': 'alert', 'set_reminder': 'alert', 'popup': 'alert', 'set_alarm': 'alarm', 'launch_app': 'open_app', 'phone': 'phone_task', 'phone_agent': 'phone_task', 'task': 'phone_task', 'screen': 'phone_task', //
+    'search': 'web_search', 'google': 'web_search', 'youtube_search': 'youtube', 'memory': 'remember', 'create_calendar_event': 'calendar', 'event': 'calendar', 'setting': 'set_phone_setting', 'phone_setting': 'set_phone_setting', //
+  };
 
   static final _fence = RegExp(r'```(?:json|hes)?\s*([\s\S]*?)```');
 
@@ -156,11 +172,18 @@ class BrainResult {
     for (final c in candidates) {
       try {
         final j = decode(c);
-        final actions = ((j['actions'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((m) => BrainAction.fromJson(m.cast<String, dynamic>()))
-            .where((a) => types.contains(a.type))
-            .toList();
+        final unknown = <String>[], actions = <BrainAction>[];
+        for (final m in (j['actions'] is List ? j['actions'] as List : j['actions'] is Map ? [j['actions']] : const []).whereType<Map>()) {
+          final a = BrainAction.fromJson({...m.cast<String, dynamic>(), if (m['type'] == null && m['action'] is String) 'type': m['action']});
+          final other = _alias[a.type.toLowerCase()];
+          if (types.contains(a.type)) {
+            actions.add(a);
+          } else if (other != null && types.contains(other)) {
+            actions.add(BrainAction(other, a.args));
+          } else if (a.type.isNotEmpty) {
+            unknown.add(a.type);
+          }
+        }
         final cards = ((j['cards'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) => m.cast<String, dynamic>())
@@ -172,9 +195,12 @@ class BrainResult {
           final outside = text.replaceAll(_fence, '').replaceAll(c, '').trim();
           reply = outside.isNotEmpty ? outside : (actions.isEmpty && cards.isEmpty ? '' : 'Done.');
         }
-        return BrainResult(reply, actions, source, cards: cards);
+        return BrainResult(reply, actions, source, cards: cards, unknown: unknown);
       } catch (_) {}
     }
+    // An answer that was cut off: its words, never the bare code.
+    final cut = first < 0 ? null : RegExp(r'"reply"\s*:\s*"((?:[^"\\]|\\.)*)').firstMatch(text);
+    if (cut != null && cut[1]!.trim().isNotEmpty) return BrainResult(cut[1]!.replaceAll(r'\n', '\n').replaceAll(r'\"', '"').trim(), const [], source);
     return BrainResult(text, const [], source);
   }
 }
@@ -296,8 +322,69 @@ class InstantParser {
     return const [];
   }
 
+  /// An hour as people say it. "at 5" in the afternoon is 5 in the afternoon, never 5 tomorrow morning.
+  static (int, int)? saidTime(String words, DateTime now, {String? day}) {
+    final t = parseTime(words);
+    if (t == null || RegExp(r'[ap]\.?m\b|\b0\d').hasMatch(words.toLowerCase()) || t.$1 > 12 || t.$1 == 0) return t;
+    final (h, m) = (t.$1 % 12, t.$2);
+    if (RegExp(r'morning').hasMatch(words)) return (h, m);
+    if (RegExp(r'evening|afternoon|night').hasMatch(words)) return (h + 12, m);
+    if (day == 'tomorrow' || day == 'daily') return h < 7 ? (h + 12, m) : (h, m);
+    // The next one of the two that comes round, but nobody means the middle of the night.
+    for (final x in [h, h + 12]) {
+      if ((x >= 6 || now.hour < 5) && (x > now.hour || (x == now.hour && m > now.minute))) return (x, m);
+    }
+    return h < 7 ? (h + 12, m) : (h, m);
+  }
+
+  static int _span(String n, String unit) {
+    final v = switch (n.trim()) { 'a' || 'an' || 'one' => 1.0, 'half an' || 'half a' => 0.5, final x => double.tryParse(x) ?? 0 };
+    return (v * (unit.startsWith('h') ? 3600 : unit.startsWith('s') ? 1 : 60)).round();
+  }
+
+  static const _spanOf = r'(\d+(?:\.\d+)?|an?|one|half an?)[ -]?(seconds?|secs?|minutes?|mins?|hours?|hrs?)';
+
+  /// "set a timer for 10 minutes", "10 minute timer".
+  static BrainResult? _timer(String raw, String l) {
+    final m = RegExp('^(?:(?:set|start|give me|put on)(?: me)? )?(?:an? |the )?(?:(.+?) )?timer (?:for |of )?$_spanOf(?: (?:for|to) (.+))?\$').firstMatch(l);
+    final n = m ?? RegExp('^(?:(?:set|start|give me|put on)(?: me)? )?(?:an? )?$_spanOf (?:(.+?) )?timer(?: (?:for|to) (.+))?\$').firstMatch(l);
+    if (n == null) return null;
+    final sec = m != null ? _span(m[2]!, m[3]!) : _span(n[1]!, n[2]!), label = (m != null ? m[1] ?? m[4] : n[3] ?? n[4]) ?? '';
+    if (sec <= 0) return null;
+    final said = sec % 3600 == 0 ? '${sec ~/ 3600} hour${sec == 3600 ? '' : 's'}' : sec % 60 == 0 ? '${sec ~/ 60} minute${sec == 60 ? '' : 's'}' : '$sec seconds';
+    return BrainResult('Timer: $said.', [BrainAction('timer', {'seconds': sec, if (label.isNotEmpty) 'label': _words(raw, label)})], 'instant');
+  }
+
+  /// "remind me every day at 8am to drink water", "remind me tomorrow at 9 to call the bank", "remind me to stretch every weekday at 3".
+  static BrainResult? _reminder(String raw, String l, DateTime now) {
+    const day = r'(every ?day|daily|every weekday|weekdays|on weekdays|every weekend|today|tonight|tomorrow|this (?:morning|afternoon|evening))', clock = r'at (\d{1,2}(?:[:.]\d{2})? ?(?:[ap]\.?m\.?)?(?: in the (?:morning|afternoon|evening)| at night)?)';
+    final a = RegExp('^remind me (?:$day )?$clock(?: $day)?,? (?:to |that |about )?(.+)\$').firstMatch(l);
+    final b = RegExp('^remind me (?:to |that |about )?(.+?) $day $clock\$').firstMatch(l) ?? RegExp('^remind me (?:to |that |about )?(.+?) $clock()? $day\$').firstMatch(l);
+    if (a == null && b == null) return null;
+    final bClock = b != null && RegExp(r'^\d').hasMatch(b[2]!);
+    final (d, at, what) = a != null ? (a[1] ?? a[3] ?? '', a[2]!, a[4]!) : (bClock ? b![4]! : b![2]!, bClock ? b[2]! : b[3]!, b[1]!);
+    final again = RegExp(r'every|daily|weekday').hasMatch(d);
+    final t = saidTime('$at ${RegExp('tonight|morning|afternoon|evening').hasMatch(d) ? d.replaceAll('tonight', 'at night') : ''}', now, day: again ? 'daily' : d == 'tomorrow' ? d : null);
+    if (t == null) return null;
+    final when = nextAt(t, now, d == 'tomorrow' ? d : null), title = _words(raw, what), hm = '${t.$1.toString().padLeft(2, '0')}:${t.$2.toString().padLeft(2, '0')}';
+    final on = d.contains('weekday') ? [1, 2, 3, 4, 5] : d.contains('weekend') ? [6, 7] : const <int>[];
+    final said = again ? (on.isEmpty ? 'every day at $hm' : '${d.replaceFirst('on ', '')} at $hm') : '${when.day == now.day ? 'today' : 'tomorrow'} at $hm';
+    return BrainResult('I will remind you $said.', [
+      BrainAction('alert', {'title': title, 'at': when.toIso8601String(), if (again) 'every': 1440, if (on.isNotEmpty) 'days': on, 'buttons': reminderButtons}),
+    ], 'instant');
+  }
+
+  static final _polite = RegExp(r'^(?:(?:hey |ok(?:ay)? |yo )?hes[,!.]? +|(?:hey|ok(?:ay)?|yo|so|um+|uh+),? +(?=\S+ )|please,? +|(?:can|could|would|will) you (?:please |just )?(?=\w)|(?:i want|i need|i.d like) you to )+', caseSensitive: false);
+  static final _politeEnd = RegExp(r'(?:,? (?:please|for me|thanks|thank you|right now))+[.!?]*$', caseSensitive: false);
+
+  /// Words that only end what is going on: they never wait their turn behind the answer they want to end.
+  static bool isStop(String t) => RegExp(r"^(?:(?:hey )?hes,? )?(?:(?:ok(?:ay)?|no),? )?(?:stop(?: (?:it|that|now|talking|speaking|reading|please))?|shut up|be quiet|quiet|hush|enough|cancel(?: (?:that|it))?|never ?mind)[.!]*$", caseSensitive: false).hasMatch(t.trim());
+
   static BrainResult? parse(String input, {DateTime? now}) {
-    final raw = input.trim();
+    var raw = input.trim();
+    // "Hey HES, can you please open TikTok for me" is the same order as "open TikTok".
+    final bare = raw.replaceFirst(_polite, '').replaceFirst(_politeEnd, '').trim();
+    if (bare.isNotEmpty) raw = bare;
     if (raw.isEmpty) return null;
     final l = raw.toLowerCase();
     final t = now ?? DateTime.now();
@@ -309,8 +396,16 @@ class InstantParser {
       return r('Making ${seed.name}.', [BrainAction('build', {'name': seed.name, 'brief': seed.description, 'seed': seed.id})]);
     }
 
-    final later = _later(raw, l, t);
+    // A link belongs to the words around it: only "open <link>" is a command by itself.
+    final go = RegExp(r'^(?:hes,? )?(?:open|launch|go to|visit|take me to|show me) (\S+)$', caseSensitive: false).firstMatch(raw), link = go == null ? null : Links.one(go[1]!);
+    if (link != null) return r('Opening it.', [BrainAction('open_link', {'url': link})]);
+    if (RegExp(r'https?://|\bwww\.').hasMatch(l) && !RegExp(r'^(?:hes,? )?(?:un)?block\b').hasMatch(l)) return null;
+
+    final later = _later(raw, l, t) ?? _timer(raw, l) ?? _reminder(raw, l, t);
     if (later != null) return later;
+
+    final mail = _messages(raw, l);
+    if (mail != null) return mail;
 
     // Alarm: "alarm 6:30", "set an alarm for 7am weekdays", "wake me up at 5:45"
     final alarm = RegExp(r'^(?:set (?:an? )?)?(?:alarm|wake me(?: up)?)(?: (?:for|at))? (.+)$').firstMatch(l);
@@ -328,7 +423,7 @@ class InstantParser {
     // Calendar / reminder: "remind me to call mom at 5pm", "add gym to my calendar tomorrow at 6"
     final remind = RegExp(r'^(?:remind me to|add) (.+?)(?: to (?:my )?calendar)?(?: (today|tomorrow))?(?: at (.+))?$').firstMatch(l);
     if (remind != null && (l.startsWith('remind me') || l.contains('calendar')) && remind.group(3) != null) {
-      final time = parseTime(remind.group(3)!);
+      final time = saidTime(remind.group(3)!, t, day: remind.group(2));
       if (time != null) {
         var day = DateTime(t.year, t.month, t.day, time.$1, time.$2);
         if (remind.group(2) == 'tomorrow' || (remind.group(2) == null && !day.isAfter(t))) day = day.add(const Duration(days: 1));
@@ -350,6 +445,14 @@ class InstantParser {
       }
     }
 
+    // Closed for a while, then as it was: "block tiktok for 2 hours"
+    final closed = RegExp('^(?:lock|block|shield|close) (.+?) for (?:the next )?$_spanOf\$').firstMatch(l);
+    if (closed != null && RegExp(r'^(?:lock|block|shield)').hasMatch(l)) {
+      final site = _site(closed[1]!), min = (_span(closed[2]!, closed[3]!) / 60).ceil(), app = cleanApp(closed[1]!);
+      if (site != null || min <= 0 || !_appish(app)) return null;
+      return r('${_title(app)} is closed for ${min % 60 == 0 ? '${min ~/ 60} hour${min == 60 ? '' : 's'}' : '$min minutes'}.', [BrainAction('guard', {'app': app, 'mode': GuardMode.always.name, 'for': min})]);
+    }
+
     // Guard: "lock tiktok", "block instagram after 20 min", "limit youtube to 30 minutes"
     final guard = RegExp(r'^(?:lock|block|restrict|limit|shield|guard) (.+?)(?: (?:after|to|for|at) (\d+) ?(?:m|min|mins|minutes))?$').firstMatch(l);
     // "block the website reddit.com" is a site, not an app of that name
@@ -357,6 +460,7 @@ class InstantParser {
     if (site != null) return r('Blocking the website $site.', [BrainAction('block_site', {'site': site})]);
     if (guard != null) {
       final app = cleanApp(guard.group(1)!);
+      if (!_appish(app)) return null; // a number, a person, the phone itself: the brain knows better
       final minutes = int.tryParse(guard.group(2) ?? '');
       final immediate = l.startsWith('lock') || l.startsWith('block');
       return r(
@@ -525,7 +629,7 @@ class InstantParser {
       return r('Title equipped: [$t].', [BrainAction('profile', {'title': t})]);
     }
     final name = RegExp(r'^(?:call me|my name is|change my name to|set my name to) ([a-z][a-z .\-]{0,30})$').firstMatch(l);
-    if (name != null) {
+    if (name != null && !RegExp(r'^(?:when|once|back|later|if|at|in|on|an?|after|before|tomorrow|tonight|today|every|as soon|again|from|by|next)\b').hasMatch(name.group(1)!)) {
       final n = _words(raw, name.group(1)!);
       return r('Understood, $n.', [BrainAction('profile', {'name': n})]);
     }
@@ -613,11 +717,14 @@ class InstantParser {
     final open = RegExp(r'^(?:open|launch|start) (.+)$').firstMatch(l);
     if (open != null && !RegExp(r'dungeon|timer|focus|raid|boss|wake').hasMatch(l)) {
       final app = cleanApp(open.group(1)!);
+      // "open WhatsApp and read my messages" is a whole job; "start my workout" is not an app.
+      if (!_appish(app) || (l.startsWith('start') && !appAliases.containsKey(app))) return null;
       return r('Opening ${_title(app)}.', [BrainAction('open_app', {'app': app})]);
     }
     final close = RegExp(r'^(?:close|kill|exit|shut) (.+)$').firstMatch(l);
     if (close != null) {
       final app = cleanApp(close.group(1)!);
+      if (!_appish(app) || RegExp(r'^(?:up|down|off|all|tabs?|windows?|music|song|video|sound|noise|doors?|lights?|screen|everything|page|popups?)\b').hasMatch(app)) return null;
       return r('Closing ${_title(app)}.', [BrainAction('close_app', {'app': app})]);
     }
 
@@ -629,8 +736,9 @@ class InstantParser {
       return r('Searching YouTube for "$q".', [BrainAction('youtube', {'query': q})]);
     }
     final web = RegExp(r'^(?:search|google|look up)(?: the web)?(?: for)? (.+)$').firstMatch(l);
-    if (web != null) {
-      return r('Searching the web.', [BrainAction('web_search', {'query': web.group(1)!.trim()})]);
+    // Their own things, a person's number and "search Instagram for" are not on the web page HES would open.
+    if (web != null && !RegExp(r"\b(?:my|our)\b|^(?:in |on |inside )|\b(?:messages?|chats?|contacts?|notes?|files?|photos?|e-?mails?) (?:from|for|about|with)\b|'s (?:number|phone|address|birthday|message|chat)|^(?:drive|docs|maps|photos|calendar|play|sheets|keep|gmail)\b").hasMatch(web.group(1)!) && !RegExp('^(?:${appAliases.keys.join('|')}|gmail|play store|amazon|telegram|google maps) for ').hasMatch(web.group(1)!)) {
+      return r('Searching the web.', [BrainAction('web_search', {'query': _typed(raw, web.group(1)!)})]);
     }
 
     // Meals: "ate chicken and rice 650 cal 45g protein", "breakfast 400 kcal"
@@ -672,14 +780,22 @@ class InstantParser {
     final numberFirst = RegExp(r'^(\d+(?:\.\d+)?)\s*(push.?ups?|pull.?ups?|squats?|min(?:ute)?s?|hours?|hrs?|km|miles?|pages?|reps?|steps)\b');
     // "Read the note and tell me..." is an order; "read 20 pages" and "I read my book" are reports.
     final order = RegExp(r'^read\b').hasMatch(l) && (!RegExp(r'\d').hasMatch(l) || RegExp(r'\b(?:tell me|to me|for me|notes?|folder|messages?|emails?|files?)\b').hasMatch(l));
-    if (!order && (reportVerb.hasMatch(l) || numberFirst.hasMatch(l))) {
+    // A question or a wish is no report: "did mom text me", "2 hours until my exam, what should I revise".
+    final asks = RegExp(r"\?|\b(?:what|how|should|can i|why|when|where|which|who|until|till|left|with me|help)\b|^did (?:i|you|we|they|he|she|it|any|my (?:mom|mum|dad|boss|teacher|lecturer|friend|sister|brother|package|order|money|pay))\b|^did (?:\w+ ){1,2}(?:text|call|say|said|reply|answer|send|message|email|pay|win|come|leave|post|read my|arrive|open|start|close|work|happen)\b").hasMatch(l);
+    if (!order && !asks && (reportVerb.hasMatch(l) || numberFirst.hasMatch(l))) {
       final stat = statForText(l) ?? StatId.DSC;
-      final n = double.tryParse(RegExp(r'(\d+(?:\.\d+)?)').firstMatch(l)?.group(1) ?? '') ?? 0;
+      // "at 5", "chapter 3" and money are no effort; 50 push-ups and 20 pages are.
+      final n = l.startsWith(RegExp('(?:i )?saved')) ? 0.0 : double.tryParse(RegExp(r'(\d+(?:\.\d+)?)').firstMatch(l.replaceAll(RegExp(r'\b(?:at|chapter|level|unit|week|day|page|question|number|section) \d+(?::\d+)?'), ''))?.group(1) ?? '') ?? 0;
       var minutes = 0.0;
       final hours = RegExp(r'(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)\b').firstMatch(l);
       final mins = RegExp(r'(\d+)\s*(?:min(?:ute)?s?|m)\b').firstMatch(l);
       if (hours != null) minutes += double.parse(hours.group(1)!) * 60;
       if (mins != null) minutes += double.parse(mins.group(1)!);
+      if (RegExp(r'\bhalf an hour\b').hasMatch(l)) {
+        minutes += 30;
+      } else if (RegExp(r'\b(?:an|one) hour\b').hasMatch(l)) {
+        minutes += RegExp(r'hour and a half').hasMatch(l) ? 90 : 60;
+      }
       final effort = minutes > 0 ? minutes / 10 : n / 10;
       final xp = (15 + effort * 4).clamp(15, 90).round();
       return r('Logged to ${stat.name}: "$raw".', [
@@ -690,11 +806,66 @@ class InstantParser {
     return null;
   }
 
+  static const _msgApp = r'(?:whats ?app|sms|text|e-?mail|g?mail|telegram|insta(?:gram)?|messenger|signal|discord|snapchat)';
+  static const _msgs = r'(?:messages?|texts?|e-?mails?|g?mails?|dms?|chats?|inbox)';
+
+  /// Reading what people wrote: "read my latest whatsapp messages", "what did Mom say", "read the chat with Sam",
+  /// "read my messages out when they come in".
+  static BrainResult? _messages(String raw, String lower) {
+    final l = lower.replaceFirst(RegExp(r'^(?:(?:hey )?hes,? |please |can you |could you |will you |i want you to |go (?:on|to) whats ?app and (?=read))+'), '').replaceAll(RegExp(r'(?:,? please|,? for me|,? to me|,? out loud|,? aloud)*[.!?]*$'), '').trim();
+    String app(String? x) => x == null ? '' : RegExp('mail').hasMatch(x) ? 'gmail' : x.startsWith('insta') ? 'instagram' : x == 'text' ? 'sms' : x.replaceAll(' ', '');
+    String name(String x) => _words(raw, x.trim()).replaceFirst(RegExp(r"['’]s?$"), '');
+    BrainResult act(Map<String, dynamic> a) => BrainResult('', [BrainAction('messages', {for (final x in a.entries) if (x.value != '') x.key: x.value})], 'instant');
+
+    // By itself, from now on, or no more.
+    if (RegExp('^(?:stop|don.?t|do not|never|quit) (?:reading|read|saying|announcing)(?: me)?(?: out)? (?:my |the |new |incoming |any )*$_msgApp? ?$_msgs(?: (?:out|anymore|any more|by yourself).*)?\$').hasMatch(l)) return act({'do': 'aloud', 'when': 'off'});
+    final auto = RegExp('^(?:always )?(?:read|say|announce)(?: me)?(?: out)? (?:my |the |all |every |new |incoming )*($_msgApp)? ?$_msgs(?: from ([a-z][a-z .\'-]{0,30}?))?(?: out(?: loud)?| aloud| to me)?,? (?:when(?:ever)?|as|every time|each time|once|the moment) (?:they|it|one|i|a|new|messages?)\\b.*\$').firstMatch(l);
+    if (auto != null) return act({'do': 'aloud', 'when': RegExp(r'ear ?(?:buds?|phones?)|airpods?|airbuds?|headphones?').hasMatch(l) ? 'earbuds' : 'always', 'app': app(auto[1]), 'from': auto[2] == null ? '' : name(auto[2]!)});
+
+    // Back in one chat.
+    final on = '(?: (?:on|in|from) ($_msgApp))?';
+    final chat = RegExp('^read(?: me)?(?: back)? (?:my |the |our )?(?:(?:previous|old|older|past|whole|last|recent|latest) )?($_msgApp)? ?(?:chats?|conversations?|convo|thread) (?:with|from|between me and) ([a-z][a-z .\'-]{0,30}?)$on\$').firstMatch(l) ??
+        RegExp('^read(?: me)?(?: back)? (?:my |the )?(?:previous|old|older|past|earlier) ($_msgApp)? ?(?:messages?|texts?) (?:from|with|by|of) ([a-z][a-z .\'-]{0,30}?)$on\$').firstMatch(l);
+    if (chat != null) return act({'do': 'chat', 'from': name(chat[2]!), 'app': app(chat[1] ?? chat[3])});
+    final theirs = RegExp('^read(?: me)? (?!my |the |all |new )([a-z][a-z .-]{0,30}?)[\'’]s? (previous|old|past|earlier|last|latest|new|recent)? ?($_msgApp)? ?(?:messages?|texts?|e-?mails?|chat)$on\$').firstMatch(l);
+    if (theirs != null) {
+      return act({'do': RegExp(r'previous|old|past|earlier').hasMatch(theirs[2] ?? '') || l.contains('chat') ? 'chat' : 'read', 'from': name(theirs[1]!), 'app': app(theirs[3] ?? theirs[4])});
+    }
+
+    // What came in.
+    final read = RegExp('^(?:read|check|show|tell)(?: me)?(?: out)? (?:my |the |all |any )*(?:(latest|last|new|newest|recent|unread) )?(?:(\\d{1,2}|two|three|five|ten) )?($_msgApp)? ?$_msgs(?: from ([a-z][a-z .\'-]{0,30}?))?$on\$').firstMatch(l);
+    if (read != null) {
+      const n = {'two': 2, 'three': 3, 'five': 5, 'ten': 10};
+      final mail = app(read[3] ?? read[5]), who = read[4] ?? '', isApp = RegExp('^$_msgApp\$').hasMatch(who);
+      return act({
+        'from': who.isEmpty || isApp ? '' : name(who),
+        'app': mail.isNotEmpty ? mail : isApp ? app(who) : RegExp('mail').hasMatch(l) ? 'gmail' : '',
+        if (const {'new', 'unread'}.contains(read[1])) 'new': true,
+        if (read[2] != null) 'count': n[read[2]] ?? int.parse(read[2]!),
+      });
+    }
+    final any = RegExp('^(?:do i have|have i got|did i get|are there|is there|got) (?:any )?(?:new |unread )?($_msgApp)? ?$_msgs(?: from ([a-z][a-z .\'-]{0,30}?))?$on\$').firstMatch(l);
+    if (any != null) return act({'new': any[2] == null, 'app': app(any[1] ?? any[3]).isEmpty && l.contains('mail') ? 'gmail' : app(any[1] ?? any[3]), 'from': any[2] == null ? '' : name(any[2]!)});
+    final said = RegExp('^what (?:did|has) (?!i |you |we |they |he |she |it |hes )([a-z][a-z .\'-]{0,30}?) (?:just )?(?:say|said|text|texted|write|written|send|sent|message|messaged)(?: me)?$on\$').firstMatch(l);
+    if (said != null) return act({'from': name(said[1]!), 'app': app(said[2])});
+    if (RegExp(r'^(?:who (?:texted|messaged|wrote(?: to)?|emailed) me|what did i miss)$').hasMatch(l)) return act({'new': true});
+    return null;
+  }
+
   static String? _site(String words) => HesEngine.siteOf(words
       .trim()
       .replaceFirst(RegExp(r'^(?:(?:the|my|this) )?(?:(?:web ?site|site|web ?page|page) )?'), '')
       .replaceFirst(RegExp(r' (?:web ?site|site|page)$'), '')
       .replaceFirst(RegExp(r'[.!?]+$'), ''));
+
+  /// Could be the name of one app, and nothing more.
+  static bool _appish(String app) =>
+      app.isNotEmpty && app.split(' ').length <= 4 && !RegExp(r"^(?:my|a|an|this|that|it|his|her|their|up|all|phone|screen|door)\b|\b(?:and|then|to|for|with|so|if|when|number|account|until|except)\b| s ").hasMatch(app);
+
+  static String _typed(String raw, String lower) {
+    final i = raw.toLowerCase().indexOf(lower);
+    return (i < 0 ? lower : raw.substring(i, i + lower.length)).trim();
+  }
 
   static String _title(String app) => app.isEmpty ? app : app[0].toUpperCase() + app.substring(1);
 

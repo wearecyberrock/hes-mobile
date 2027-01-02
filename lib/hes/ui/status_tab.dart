@@ -16,7 +16,9 @@ import 'self_pages.dart';
 
 /// STATUS: who you are in the System. Level, rank, holographic stat radar, live biometrics & watch, fuel and screen time.
 class StatusTab extends StatelessWidget {
-  const StatusTab({super.key});
+  /// In front: only then the live sensors run.
+  final bool active;
+  const StatusTab({super.key, this.active = true});
 
   @override
   Widget build(BuildContext context) {
@@ -126,7 +128,7 @@ class StatusTab extends StatelessWidget {
             child: Text('BOSS RAIDS ›', style: AssimilisBrand.label(9.5, color: Hes.gold, w: FontWeight.w700)),
           ),
         ),
-        const _LiveTelemetryPanel(),
+        _LiveTelemetryPanel(active),
         if (s.profile.achievements.isNotEmpty) ...[
           SysHeader('Achievements', color: Hes.gold, trailing: GestureDetector(
             onTap: () => Get.to(() => const AchievementsView()),
@@ -307,7 +309,8 @@ class _ScreenTimeState extends State<_ScreenTime> {
 }
 
 class _LiveTelemetryPanel extends StatefulWidget {
-  const _LiveTelemetryPanel();
+  final bool active;
+  const _LiveTelemetryPanel(this.active);
   @override
   State<_LiveTelemetryPanel> createState() => _LiveTelemetryPanelState();
 }
@@ -316,12 +319,18 @@ class _LiveTelemetryPanelState extends State<_LiveTelemetryPanel> {
   @override
   void initState() {
     super.initState();
-    LiveTelemetry.instance.acquire();
+    if (widget.active) LiveTelemetry.instance.acquire();
+  }
+
+  @override
+  void didUpdateWidget(_LiveTelemetryPanel old) {
+    super.didUpdateWidget(old);
+    if (old.active != widget.active) widget.active ? LiveTelemetry.instance.acquire() : LiveTelemetry.instance.release();
   }
 
   @override
   void dispose() {
-    LiveTelemetry.instance.release();
+    if (widget.active) LiveTelemetry.instance.release();
     super.dispose();
   }
 

@@ -138,8 +138,10 @@ object HesChannel {
                     "walkStart" -> result.success(HesWalk.start(ctx))
                     "walkCount" -> result.success(HesWalk.count())
                     "walkStop" -> result.success(HesWalk.stop(ctx))
+                    "screenLit" -> result.success((ctx.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive != false)
                     "liveTask" -> {
                         HesLive.show(ctx, call.argument<String>("title"), call.argument<String>("text") ?: "")
+                        if (call.argument<Boolean>("hands") == true) HesStopButton.show() else if (call.argument<String>("title") == null) HesStopButton.hide()
                         result.success(true)
                     }
                     "calendarRange" -> {
@@ -455,7 +457,7 @@ object HesChannel {
                         val on = call.argument<Boolean>("on") == true
                         if (on) {
                             val phrases = call.argument<List<String>>("phrases")
-                            result.success(HesWakeWord.start(ctx, phrases))
+                            result.success(HesWakeWord.start(ctx, phrases, call.argument<Boolean>("always") == true))
                         } else {
                             HesWakeWord.stop()
                             result.success(null)

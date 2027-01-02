@@ -96,6 +96,7 @@ class HesGuard(private val service: AccessibilityService) {
 
     private val ticker = object : Runnable {
         override fun run() {
+            if (!screenOn) return // nobody is using an app; the screen coming on starts it again
             flush()
             current?.let { evaluate(it) }
             handler.postDelayed(this, 15_000)
@@ -120,7 +121,8 @@ class HesGuard(private val service: AccessibilityService) {
     fun setScreenOn(on: Boolean) {
         flush()
         screenOn = on
-        if (!on) current = null
+        handler.removeCallbacks(ticker)
+        if (on) handler.postDelayed(ticker, 15_000) else current = null
     }
 
     /** Called for every window change. */
@@ -263,14 +265,17 @@ class HesGuard(private val service: AccessibilityService) {
         for (i in 0 until rules.length()) {
             val r = rules.optJSONObject(i) ?: continue
             if (r.optString("packageName") != pkg) continue
+            // A block for a while ends by the clock, also when HES itself is asleep.
+            val over = r.optLong("until", 0L).let { it in 1..System.currentTimeMillis() }
+            val was = if (over) r.optJSONObject("was") else null
             return GuardLadder.Rule(
                 pkg,
                 r.optString("label", pkg),
-                r.optString("mode", "dailyLimit"),
+                was?.optString("mode", "dailyLimit") ?: r.optString("mode", "dailyLimit"),
                 r.optInt("dailyLimitMin", 30),
                 r.optString("bedtimeStart", "23:00"),
                 r.optString("bedtimeEnd", "06:00"),
-                r.optBoolean("enabled", true),
+                if (over) was?.optBoolean("enabled", false) ?: false else r.optBoolean("enabled", true),
             )
         }
         return null

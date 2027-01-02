@@ -321,15 +321,15 @@ class ChatGptAuth {
   /// [image] (jpeg bytes) is attached to the last user message.
   /// With no [model], it uses the picked one; when the account does not have that model it asks for the account's own
   /// list once, moves to the best model there and remembers it, so one refused model does not take the brain down.
-  Future<String> chat(List<Map<String, String>> messages, {String system = '', String? model, void Function(String)? onDelta, Uint8List? image}) async {
-    if (model != null) return _chat(messages, system, model, onDelta, image);
+  Future<String> chat(List<Map<String, String>> messages, {String system = '', String? model, void Function(String)? onDelta, Uint8List? image, String? effort}) async {
+    if (model != null) return _chat(messages, system, model, onDelta, image, effort);
     final tried = <String>{};
     var next = await pickedModel();
     var refreshed = false;
     while (true) {
       tried.add(next);
       try {
-        final out = await _chat(messages, system, next, onDelta, image);
+        final out = await _chat(messages, system, next, onDelta, image, effort);
         final s = await AssimilisSettings.get();
         if (s.blob('chatgpt_model') != next) await s.setBlob('chatgpt_model', next);
         return out;
@@ -344,8 +344,8 @@ class ChatGptAuth {
     }
   }
 
-  Future<String> _chat(List<Map<String, String>> messages, String system, String model, void Function(String)? onDelta, Uint8List? image) async {
-    final sid = _b64url(List.generate(16, (_) => Random.secure().nextInt(256)));
+  Future<String> _chat(List<Map<String, String>> messages, String system, String model, void Function(String)? onDelta, Uint8List? image, [String? effort]) async {
+    final sid = effort == null ? _b64url(List.generate(16, (_) => Random.secure().nextInt(256))) : _session;
     Future<http.StreamedResponse> send(String token) async {
       final req = http.Request('POST', Uri.parse(responsesUrl))
         ..headers.addAll({
@@ -375,6 +375,8 @@ class ChatGptAuth {
           ],
           'stream': true,
           'store': false,
+          // How long it may think first. An account that does not know this is asked again without it.
+          if (effort != null && !_noEffort) 'reasoning': {'effort': effort},
         });
       return _http.send(req).timeout(const Duration(seconds: 120));
     }
@@ -386,6 +388,10 @@ class ChatGptAuth {
     }
     if (res.statusCode >= 400) {
       final body = await res.stream.bytesToString();
+      if (res.statusCode == 400 && effort != null && !_noEffort && RegExp('reasoning|effort').hasMatch(body)) {
+        _noEffort = true;
+        return _chat(messages, system, model, onDelta, image, effort);
+      }
       if (res.statusCode == 429) throw Exception('ChatGPT usage limit reached for now.');
       if (modelRefused(res.statusCode, body)) throw ModelRefused(body.length > 160 ? body.substring(0, 160) : body);
       throw Exception('ChatGPT returned ${res.statusCode}: ${body.length > 200 ? body.substring(0, 200) : body}');
@@ -394,6 +400,8 @@ class ChatGptAuth {
   }
 
   final _http = http.Client();
+  static final _session = _b64url(List.generate(16, (_) => Random.secure().nextInt(256)));
+  static bool _noEffort = false;
 
   /// Pure, for tests: collects the text of a Responses stream. `response.completed` ends it; a stream that closes
   /// with no text at all is an error, so the brain falls back to the next tier.
