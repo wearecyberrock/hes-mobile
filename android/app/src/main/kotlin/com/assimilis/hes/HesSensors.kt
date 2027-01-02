@@ -62,6 +62,13 @@ object HesSensors {
         return out.toString()
     }
 
+    /** How loud media plays now, at once and without waking a sensor: read before and after HES speaks. */
+    fun speakerLevel(c: Context): Map<String, Any> {
+        val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        return mapOf("volume" to Math.round(100f * am.getStreamVolume(AudioManager.STREAM_MUSIC) / max), "headphones" to HesPlaces.earsOn(c), "music" to am.isMusicActive)
+    }
+
     /** Samples the sensors for [ms] then calls [done] (on the main thread) with one JSON object. */
     fun snapshot(c: Context, ms: Long = 1200, done: (String) -> Unit) {
         val sm = c.getSystemService(Context.SENSOR_SERVICE) as SensorManager

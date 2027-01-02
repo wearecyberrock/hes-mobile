@@ -3,6 +3,33 @@
 Newest first. HES reads this after every update and keeps it in its own memory (engine/self_updates.dart).
 Add a section here in the same commit as any change the player can notice, in plain words.
 
+## Louder, more to say, and I push when you need it
+- I speak louder, and turn the phone up while I talk when it stands low. Then it goes back to where it was. Never into earbuds, and not in quiet hours.
+- I say more: what I notice in your day and what I think of it, not only one line.
+- How hard I push follows your own numbers: firmer when you slip, easier when you do better than your normal. I drop it when you are sick or sad.
+- You can set each one yourself in Brain & Voice, or say "talk louder", "talk less", "be more aggressive" or "go easy on me". "Auto" lets me decide.
+
+## Quizzes you tap
+- "Quiz me on photosynthesis, 3 questions": I show a quiz. Tap an answer and I mark it at once and say why. At the end you get your score, and one tap explains what you missed.
+
+## Small things that were wrong
+- "Read my last WhatsApp message" reads one message, not the last six. Missed calls and "new messages from 1 chat" are no longer read as messages.
+- "Near me" means near you: HES tells the map where you are and leaves out places over 100 km away. It gave places in another country before.
+- The weather says "Tomorrow" and "Tue 5 Jan", not 2027-01-05.
+- HES pushes you once and then waits (30 minutes to 3 hours). It repeated the same lunch and push-ups reminder under every answer before.
+- Right after HES sets a reminder or an alarm, "make it 11" moves that one and "cancel that" removes it. Before, the old reminder stayed, and "cancel that" only stopped the voice.
+- "Every Monday at 9" keeps its hour. It could go to midnight before. It is also set at once, without waiting for a brain.
+- "How much did I spend this week" counts the last seven days. It looked at last month before.
+- "Unlock my neighbour's wifi" is no longer taken for an app behind the Focus Shield.
+- When the keyboard opens in the chat, the big circle makes room, so you can see what we said.
+
+## Operations shows everything I do, and what really changed
+- There is an action log at the top now: what you asked, what I did, what I said, and what really changed. I compare my saved data before and after, so it is not only my word. It stays on this phone.
+- Green is a real change. Red means nothing changed or it broke. Yellow was done on the phone itself, so look there.
+
+## Operations shows what each member costs and keeps
+- Every member of my team has its own line now: tokens today and in all, how many jobs, how many memories, and when it last did something.
+
 ## Answer my questions with one tap
 - When I have to ask ("Sam Brown or Sam Green?"), the likely answers stand under my question as buttons. Tap one, say it or type something else.
 

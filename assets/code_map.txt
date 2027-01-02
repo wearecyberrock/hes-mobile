@@ -64,6 +64,7 @@ lib/hes/controller/terminal_glue.dart | Whole jobs for an agent CLI in HES's own
 lib/hes/devices/buds.dart | HES in the earbuds: what it may say by itself while headphones are on. | Buds
 lib/hes/devices/nearby.dart | What goes to another HES close by. | Nearby
 lib/hes/devices/tv.dart | One television in the house. | Tv, TvRemote, CastLink, TvPage
+lib/hes/engine/act_log.dart | THE ACTION LOG: every action HES takes, what was asked, what HES said about it, and what really changed. | ActLog
 lib/hes/engine/addon_builder.dart | The addon builder: turns "make me chess", "a card game", "a maths helper that teaches me fractions step by step" into a working app inside HES. | AddonBuilder
 lib/hes/engine/addon_live.dart | One thing that happened inside an add-on: a user action ("move", "tap", "answer") or a state change. | AddonEvent, AddonLive, AddonWatcher, AddonCommentary
 lib/hes/engine/addon_perms.dart | Add-on permissions: what a forged add-on may reach beyond its sealed web view. | AddonPerms, AddonGate
@@ -83,7 +84,9 @@ lib/hes/engine/fixer.dart | THE FIXER's memory: what went wrong on the phone and
 lib/hes/engine/home.dart | What the home page is about right now. | HomeFace, HomeAct, HomeNow
 lib/hes/engine/icm_memory.dart | One structured memory fact in HES's Hermes/ICM 3-tier memory system. | MemoryFact, MemoryEpisode, SoulBodyProfile, IcmMemory
 lib/hes/engine/jobs.dart | SCHEDULED JOBS: something HES does by itself later ("at 5pm text Mom I'm on my way", "every weekday at 6 read me my brief", "tonight at 9 post it"). | Job, Jobs
+lib/hes/engine/last_made.dart |  | LastMade
 lib/hes/engine/life.dart | Three things HES keeps for the player besides the plan: the PEOPLE who matter, the DECISIONS they made and what came of them, and LETTERS from past t… | LifeBook
+lib/hes/engine/manner.dart | HOW HES TALKS: how loud, how much, and how hard it pushes. | Manner
 lib/hes/engine/missions.dart | One big goal HES works on over days, one step at a time. | Mission, Missions
 lib/hes/engine/models.dart |  | StatId, StatInfo, MaxPath, MaxPathInfo, QuestKind, Quest, DailyTemplate, ShopItem
 lib/hes/engine/money.dart | One movement of money. | Txn, Money
@@ -184,6 +187,7 @@ lib/hes/ui/places_view.dart | PLACES: where the player is, their places and trip
 lib/hes/ui/plan_view.dart | The hours a first timetable is made from. | PlanHours, PlanHoursForm, PlanStrip, PlanView
 lib/hes/ui/popups_view.dart | System → Popups: every reminder and alert HES, the Core and add-ons set. | PopupsView, PopupPage
 lib/hes/ui/quests_tab.dart | QUESTS: today's dailies, biometric boss raids, then urgent / dungeon / boss / side quests. | QuestsTab
+lib/hes/ui/quiz_card.dart | A quiz in the chat: tap an answer and it is marked at once, with why, without waiting for the brain. | QuizCard
 lib/hes/ui/script_studio_view.dart | System → Scripts & Follow-Me Recorder: - Record live human phone actions ("Follow Me" mode) and compile them into reusable, self-healing HES Scripts … | ScriptStudioView, ScriptCodeEditorPage
 lib/hes/ui/self_pages.dart | HES's own screens by name, so the Core (and agent CLIs) can open them: the `hes_open` action. | SelfPages, SelfView
 lib/hes/ui/status_tab.dart | STATUS: who you are in the System. | StatusTab, AchievementsView

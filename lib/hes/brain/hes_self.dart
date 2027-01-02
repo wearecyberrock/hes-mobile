@@ -1,5 +1,6 @@
 import '../engine/engine.dart';
 import '../engine/icm_memory.dart';
+import '../engine/manner.dart';
 import '../engine/models.dart';
 import '../engine/overlay_engine.dart';
 import '../engine/script_engine.dart';
@@ -82,6 +83,9 @@ class HesSelf {
   static const settingKeys = {
     'voice': 'on|off: HES speaks its replies (FIFO queue, never cuts off mid-sentence)',
     'persona': 'solo|constellation|jarvis',
+    'loudness': 'auto|normal|loud|max: how loud YOU speak ("talk louder")',
+    'talk': 'auto|short|normal|chatty: how much you say ("talk more")',
+    'push': 'auto|soft|normal|hard: how hard you push them ("be more aggressive", "go easy")',
     'game_master': 'on|off: the AI review every few hours',
     'auto_update': 'on|off: daily check for a newer HES build',
     'addon_auto_install': 'on|off: designed add-ons install themselves',
@@ -122,6 +126,9 @@ class HesSelf {
         if (p == null) return 'Persona is solo, constellation or jarvis.';
         st.persona = p;
         return 'Persona: ${p.name}.';
+      case 'loudness' || 'talk' || 'push':
+        final m = Manner(s.ext, DateTime.now());
+        return m.choose(k, v) ?? 'How I talk: ${m.line()}.';
       case 'wake_word_always':
         final f = flag();
         if (f == null) return 'wake_word_always takes on or off.';

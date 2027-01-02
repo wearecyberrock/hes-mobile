@@ -37,7 +37,7 @@ class Inbox {
   static String? _appIn(String pkg, String label) => _apps.entries.where((x) => x.value.hasMatch(pkg) || x.value.hasMatch(label)).map((x) => x.key).firstOrNull;
 
   /// "3 new messages", "Checking for new messages", a missed call: an app talking, not a person.
-  static final _noise = RegExp(r'^(?:\d+ (?:new )?(?:messages?|chats?|notifications?)\b.*|checking for new messages.*|whatsapp web.*|.*(?:backup in progress|is currently active|sending message).*|messages? (?:is|are) (?:doing work|running).*|you may have new messages.*|(?:incoming|ongoing) (?:voice |video )?call.*|calling.*|ringing.*)$', caseSensitive: false);
+  static final _noise = RegExp(r'^(?:\d+ (?:new )?(?:messages?|chats?|notifications?)\b.*|(?:new )?messages? from \d+ chats?.*|\d* ?missed (?:voice |video |group )*calls?.*|checking for new messages.*|whatsapp web.*|.*(?:backup in progress|is currently active|sending message).*|messages? (?:is|are) (?:doing work|running).*|you may have new messages.*|(?:incoming|ongoing) (?:voice |video )?call.*|calling.*|ringing.*)$', caseSensitive: false);
 
   static final _invisible = RegExp('[\u200e\u200f\u202a-\u202e\u2066-\u2069]');
   static String _clean(Object? v) => '${v ?? ''}'.replaceAll(_invisible, '').replaceAll(RegExp(r'\s+'), ' ').trim();

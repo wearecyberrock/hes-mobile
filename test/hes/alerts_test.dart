@@ -50,6 +50,16 @@ void main() {
       expect(AlertSpec.clean({'title': 'x', 'days': [1, 2, 3, 4, 5, 6, 7]}, now: now).containsKey('days'), isFalse);
     });
 
+    test('a weekly one keeps its hour when today is another day', () {
+      final sat = DateTime(2027, 1, 2, 12);
+      for (final every in [1440, 10080]) {
+        final s = AlertSpec.clean({'title': 'Garbage', 'at': '09:00', 'every': every, 'days': [1]}, now: sat);
+        expect(DateTime.fromMillisecondsSinceEpoch(s['at'] as int), DateTime(2027, 1, 4, 9)); // not Monday 00:00
+      }
+      final a = InstantParser.parse('every monday at 9 remind me take out the garbage', now: sat)!.actions.single;
+      expect((a.type, a.str('title'), '${a.args['days']}', a.str('at')), ('alert', 'Take out the garbage', '[1]', DateTime(2027, 1, 4, 9).toIso8601String()));
+    });
+
     test('an add-on\'s popup: its id is prefixed, it can never pop up more than every 5 minutes', () {
       final s = AlertSpec.clean({'title': 'Log your glass', 'every': 1}, now: now, owner: 'addon:addon-1', ownerName: 'Water');
       expect(s['id'], 'addon-1:log-your-glass');

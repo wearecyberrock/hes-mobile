@@ -385,6 +385,12 @@ class HesNative {
     return _call<String>('setPhoneSetting', {'setting': setting, 'value': value});
   }
 
+  /// Media volume 0 to 100, headphones on, music playing. At once, no sensors. Null off Android.
+  static Future<({int volume, bool headphones, bool music})?> speakerLevel() async {
+    final m = _android ? await _call<Map>('speakerLevel') : null;
+    return m == null ? null : (volume: (m['volume'] as num).toInt(), headphones: m['headphones'] == true, music: m['music'] == true);
+  }
+
   // ── Floating WebView Overlays & Popup-Games (HesWebOverlay.kt) ──
   static Future<bool> overlayPermissionOn() async => await _call<bool>('overlayPermissionOn') ?? false;
   static Future<void> openOverlaySettings() => _call('openOverlaySettings');

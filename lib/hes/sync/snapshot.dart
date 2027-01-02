@@ -29,7 +29,7 @@ import '../signals/phone_signals.dart';
 ///     MANIFEST.json     sent last: every file's size and sha256. No manifest = the folder is still arriving.
 class HesSnapshot {
   /// Never leaves this phone in a sync (AGENTS.md, Privacy Vault): body, biometrics, test results and where they go.
-  static const phoneOnly = {'soulBody', 'biometric_raids', 'healthSeen', 'healthAt', 'statTests', 'statLog', 'editUndo', //
+  static const phoneOnly = {'acts', 'soulBody', 'biometric_raids', 'healthSeen', 'healthAt', 'statTests', 'statLog', 'editUndo', //
     'places', 'placeVisits', 'placeTrips', 'placeTail', 'placeLastSteps', 'placeAsked', 'rooms', //
     'money', 'moneyBudgets', 'moneyRates', 'moneyLearn', 'moneyCur', 'moneyAsked', //
     'people', 'letters', 'lifeAsk', 'agentNotes', 'leave', 'homeApps', 'homeTiles', 'terminalJobs', 'eventFired', 'wakeFired', 'tv', 'buds', 'budsAt', 'myCard', 'laptopNow', 'clients', 'ideas', 'notes', 'deskAsk', 'calls', 'weather', 'weatherTry', 'aloud', 'inboxRead', 'lastPhone'};

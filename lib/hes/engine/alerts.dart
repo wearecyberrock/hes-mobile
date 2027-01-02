@@ -188,6 +188,15 @@ class AlertSpec {
     if (at > 0 && at < now.subtract(const Duration(minutes: 1)).millisecondsSinceEpoch) {
       throw ArgumentError('That time has passed.');
     }
+    // "Mondays at 9" on a Saturday: "9:00" is the next one, a Sunday. It goes on to Monday at the same hour (the phone went to midnight).
+    final onDays = days(raw['days']);
+    if (at > 0 && every > 0 && every % 1440 == 0 && monthDay == 0 && onDays.isNotEmpty) {
+      var d = DateTime.fromMillisecondsSinceEpoch(at);
+      while (!onDays.contains(d.weekday)) {
+        d = DateTime(d.year, d.month, d.day + 1, d.hour, d.minute);
+      }
+      at = d.millisecondsSinceEpoch;
+    }
     if (at > now.add(const Duration(days: 366)).millisecondsSinceEpoch) throw ArgumentError('That is more than a year away.');
 
     final style = styles.contains('${raw['style']}') ? '${raw['style']}' : (raw['full'] == true ? 'full' : 'card');

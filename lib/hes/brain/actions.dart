@@ -240,7 +240,7 @@ class InstantParser {
   static final _stopWords = RegExp(r'\b(the|app|please|for me|now)\b');
 
   static String cleanApp(String raw) =>
-      raw.toLowerCase().replaceAll(_stopWords, ' ').replaceAll(RegExp(r'[^a-z0-9 .]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+      raw.toLowerCase().replaceFirst(RegExp(r'^(?:(?:the|an?|my) )?(?:app|game|application) (?:called|named) '), '').replaceAll(_stopWords, ' ').replaceAll(RegExp(r'[^a-z0-9 .]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
   static StatId? statForText(String t) {
     final l = t.toLowerCase();
@@ -347,7 +347,12 @@ class InstantParser {
       .replaceAll(RegExp(r'^[\s,.;:!?-]+|[\s,.;:!?-]+$'), '');
 
   /// "remind me every day at 8am to drink water", "set a reminder for 6:30 pm to study", "don't let me forget the dentist on January 15".
-  static BrainResult? _reminder(String raw, DateTime now) {
+  static BrainResult? _reminder(String said0, DateTime now) {
+    var raw = said0;
+    // The time first: "every monday at 9 remind me take out the garbage".
+    if (RegExp(r'^(.{3,50}?),? remind me (.+)$', caseSensitive: false).firstMatch(raw) case final f?) {
+      if (When.find(f[1]!, now)?.rest.trim().isEmpty ?? false) raw = 'remind me ${f[1]} to ${f[2]!.replaceFirst(RegExp(r'^to ', caseSensitive: false), '')}';
+    }
     final m = RegExp(r"^(?:remind me|(?:set|make|create|add)(?: me)?(?: an?| the)? reminder|(?:do not|don'?t|don’t) let me forget)\b(.+)$", caseSensitive: false).firstMatch(raw);
     if (m == null) return null;
     // With a place, a person or an event in it ("when I get home", "before my exam") the brain sets it: no clock time is meant.
@@ -476,6 +481,8 @@ class InstantParser {
       final site = _site(unguard.group(1)!);
       if (site != null) return r('Requesting to unblock $site.', [BrainAction('unblock_site', {'site': site})]);
       final app = cleanApp(unguard.group(1)!);
+      // "Unlock my neighbour's wifi" is not an app behind the shield: the brain answers that.
+      if (!_appish(app) || RegExp(r'\b(?:wi ?fi|network|hotspot|router|car|house|laptop|computer|pc)\b').hasMatch(app)) return null;
       return r('Requesting to lift the shield on ${_title(app)}.', [BrainAction('unguard', {'app': app})]);
     }
 
@@ -834,7 +841,9 @@ class InstantParser {
         'from': who.isEmpty || isApp ? '' : name(who),
         'app': mail.isNotEmpty ? mail : isApp ? app(who) : RegExp('mail').hasMatch(l) ? 'gmail' : '',
         if (const {'new', 'unread'}.contains(read[1])) 'new': true,
-        if (read[2] != null) 'count': n[read[2]] ?? int.parse(read[2]!),
+        if (read[2] != null) 'count': n[read[2]] ?? int.parse(read[2]!)
+        // "My last message" is one, "my last messages" are a few.
+        else if (const {'last', 'latest', 'newest'}.contains(read[1]) && RegExp(r'\b(?:message|text|e-?mail|g?mail|dm)\b').hasMatch(l)) 'count': 1,
       });
     }
     final any = RegExp('^(?:do i have|have i got|did i get|are there|is there|got) (?:any )?(?:new |unread )?($_msgApp)? ?$_msgs(?: from ([a-z][a-z .\'-]{0,30}?))?$on\$').firstMatch(l);

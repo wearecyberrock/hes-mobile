@@ -54,7 +54,8 @@ class Serp {
   static String cacheKey(String engine, String q) => '$engine|${q.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ')}';
 
   /// The request URL for [engine] (no key in it: that is added only when sending).
-  static Uri url(String engine, String q, {String? location}) {
+  /// [near]: "lat,lng", where a map search looks.
+  static Uri url(String engine, String q, {String? location, String? near}) {
     final p = <String, String>{
       ...switch (engine) {
         'youtube' => {'engine': 'youtube', 'search_query': q},
@@ -62,7 +63,7 @@ class Serp {
         'maps' => {'engine': 'google_maps', 'q': q, 'type': 'search'},
         _ => {'engine': 'google', 'q': q, 'num': '10'},
       },
-      if (location != null && location.isNotEmpty && engine != 'youtube') 'location': location,
+      if (near != null && engine == 'maps') 'll': '@$near,13z' else if (location != null && location.isNotEmpty && engine != 'youtube') 'location': location,
     };
     return Uri.https('serpapi.com', '/search.json', p);
   }
@@ -152,12 +153,12 @@ class Serp {
   }
 
   /// Search [engine] for [q]. A fresh cached answer costs nothing; otherwise one SerpApi search is spent.
-  Future<List<SerpHit>> search(String q, {String engine = 'google', String? location, int limit = 8, DateTime? now}) async {
+  Future<List<SerpHit>> search(String q, {String engine = 'google', String? location, String? near, int limit = 8, DateTime? now}) async {
     final e = normEngine(engine);
     final query = q.trim();
     if (query.isEmpty) return const [];
     final t = now ?? DateTime.now();
-    final ck = cacheKey(e, '$query${location == null ? '' : '@$location'}');
+    final ck = cacheKey(e, '$query${location == null ? '' : '@$location'}${near == null ? '' : '@$near'}');
     final cache = await _cache();
     final hit = cache[ck];
     if (hit is Map && t.millisecondsSinceEpoch - ((hit['at'] as num?) ?? 0) < ttl(e).inMilliseconds) {
@@ -166,7 +167,7 @@ class Serp {
     }
     final k = await key;
     if (k.isEmpty) throw Exception('No SerpApi key: add it in System → Connected apps');
-    final u = url(e, query, location: location);
+    final u = url(e, query, location: location, near: near);
     final r = await client.get(u.replace(queryParameters: {...u.queryParameters, 'api_key': k})).timeout(const Duration(seconds: 30));
     Map<String, dynamic> j;
     try {

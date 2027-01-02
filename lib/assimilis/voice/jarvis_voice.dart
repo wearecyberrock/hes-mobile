@@ -100,7 +100,7 @@ class JarvisVoice {
 
   /// [text] as sound: the core's own voice, else Edge. Null when only the phone's own voice is left ([phone]).
   /// A voice that did not answer rests for three minutes, so the next sentence does not wait for it again.
-  Future<Uint8List?> synth(String text) async {
+  Future<Uint8List?> synth(String text, {int louder = 0}) async {
     final clean = _speechText(text);
     if (clean.isEmpty) return null;
     final s = await AssimilisSettings.get();
@@ -122,10 +122,10 @@ class JarvisVoice {
     }
     // 2. Edge Ryan straight from the phone.
     if (s.edgeVoice && !_rests('edge')) {
-      final key = '${p.voice}|$clean', had = _cache[key];
+      final key = '${p.voice}|$louder|$clean', had = _cache[key];
       if (had != null) return had;
       try {
-        return keep(key, await EdgeTts.synthesize(clean, voice: p.voice, ratePercent: p.rate, pitchHz: p.pitch, timeout: const Duration(seconds: 9)));
+        return keep(key, await EdgeTts.synthesize(clean, voice: p.voice, ratePercent: p.rate, pitchHz: p.pitch, volumePercent: louder * 10, timeout: const Duration(seconds: 9)));
       } catch (_) {
         _tire('edge'); // offline, or Edge changed its handshake
       }

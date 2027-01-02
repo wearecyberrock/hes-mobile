@@ -130,19 +130,28 @@ class MapSearch {
     return out.take(8).toList();
   }
 
+  /// Farther than this is not "near me", and no day trip either.
+  static const nearby = 100000;
+
+  static final _nearWords = RegExp(r'\s*\b(?:near(?:by| me| here)?|around (?:me|here)|close to me|closest|nearest)\b', caseSensitive: false);
+
   static Future<List<Spot>> find(String q, {double? lat, double? lng}) async {
+    var far = const <Spot>[];
     final off = match(await saved(), q, lat, lng);
     if (off.isNotEmpty && lat != null && off.first.from(lat, lng!) < 5000) return off;
     if (await Serp.instance.ready) {
       try {
-        final hits = await Serp.instance.search(lat == null ? q : '$q near ${_r(lat)},${_r(lng!)}', engine: 'maps', limit: 8);
+        final hits = await Serp.instance.search(lat == null ? q : q.replaceAll(_nearWords, '').trim(), engine: 'maps', near: lat == null ? null : '${_r(lat)},${_r(lng!)}', limit: 8);
         final l = [
           for (final h in hits)
             if (h.extra['lat'] is num && h.extra['lng'] is num)
               Spot(h.title, '${h.extra['type'] ?? ''}', (h.extra['lat'] as num).toDouble(), (h.extra['lng'] as num).toDouble(),
                   address: h.snippet, extra: [if (h.extra['rating'] != null) '★ ${h.extra['rating']}', if (h.extra['hours'] != null) '${h.extra['hours']}', if (h.extra['phone'] != null) '${h.extra['phone']}'].join(' · ')),
         ];
-        if (l.isNotEmpty) return l;
+        // The ones that are really near. When all are far ("the Eiffel Tower"), the free map gets a try first.
+        final near = lat == null ? l : [for (final s in l) if (s.from(lat, lng!) <= nearby) s];
+        if (near.isNotEmpty) return near;
+        far = l;
       } catch (_) {
         // out of searches or offline: the free map below
       }
@@ -157,11 +166,11 @@ class MapSearch {
       final j = jsonDecode(utf8.decode(r.bodyBytes));
       final l = [for (final x in (j is List ? j : const [])) if (x is Map) _nominatim(x)];
       if (lat != null && lng != null) l.sort((a, b) => a.from(lat, lng).compareTo(b.from(lat, lng)));
-      if (l.isNotEmpty) return l;
+      if (l.isNotEmpty && (far.isEmpty || l.first.from(lat ?? 0, lng ?? 0) <= nearby)) return l;
     } catch (_) {
-      if (off.isEmpty) rethrow;
+      if (off.isEmpty && far.isEmpty) rethrow;
     }
-    return off;
+    return off.isNotEmpty ? off : far;
   }
 
   /// Opens the phone's map app with the way there.

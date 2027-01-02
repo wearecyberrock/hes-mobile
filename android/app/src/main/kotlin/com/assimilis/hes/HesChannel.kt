@@ -207,6 +207,7 @@ object HesChannel {
                     )
                     "sendSms" -> result.success(sendSms(ctx, call.argument<String>("to") ?: "", call.argument<String>("text") ?: "") ?: "sent")
                     // ── Sensors ──
+                    "speakerLevel" -> result.success(HesSensors.speakerLevel(ctx))
                     "sensorList" -> result.success(HesSensors.list(ctx))
                     "sensorSnapshot" -> HesSensors.snapshot(ctx, (call.argument<Int>("ms") ?: 1200).toLong().coerceIn(300, 4000)) { result.success(it) }
                     "currentLocation" -> HesSensors.currentLocation(ctx) { l -> result.success(l?.let { HesSensors.locJson(it).toString() }) }
@@ -791,7 +792,7 @@ object HesChannel {
                     val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
                     val pct = v.replace("%", "").toIntOrNull()?.coerceIn(0, 100) ?: return "Give volume as 0-100."
                     val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-                    am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (max * pct / 100), 0)
+                    am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.round(max * pct / 100f), 0) // rounded: what was read as 53% goes back to the same step
                     null
                 }
                 "flashlight", "torch" -> {

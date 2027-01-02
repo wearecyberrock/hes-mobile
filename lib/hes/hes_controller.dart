@@ -55,6 +55,9 @@ import 'engine/diagram.dart';
 import 'engine/alerts.dart';
 import 'engine/calendar.dart';
 import 'engine/fixer.dart';
+import 'engine/act_log.dart';
+import 'engine/last_made.dart';
+import 'engine/manner.dart';
 import 'engine/missions.dart';
 import 'engine/money.dart';
 import 'engine/home.dart';
@@ -120,6 +123,7 @@ import 'devices/tv.dart';
 import 'ui/nearby_view.dart';
 import 'ui/places_view.dart';
 import 'ui/popups_view.dart';
+import 'ui/quiz_card.dart';
 import 'security/security_center.dart';
 import 'signals/phone_signals.dart';
 import 'sync/drive_memory.dart';
@@ -265,6 +269,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
       ..attach(state.ext, onChanged: changed);
     ever(chat, (_) => _chatChanged());
     unawaited(TokenMeter.instance.load());
+    HesVoice.gain = () => Manner(state.ext, DateTime.now()).gain;
+    HesVoice.raise = _raiseVolume;
     // Phone tasks (the screen agent) think with whatever brain HES has: no separate API key needed.
     // The shadow agents (PrivateLM, PocketStrike, PrivateAgent) think with this same brain unless set to their own.
     ShadowBrain.core = (sys, msgs) async => (await HesBrain.instance.complete(sys, msgs, maxTokens: 1500)).text;
@@ -638,7 +644,13 @@ class HesController extends GetxService with WidgetsBindingObserver {
   /// Runs one outward action of [kind] (send, comment, like, post, tools) under AUTO MODE: on and within its limits,
   /// HES waits out the human pace, opens a short native grant for that kind only, and acts; otherwise the
   /// on-device Allow card asks as before. Either way it lands in the action log.
-  Future<String> guarded(String kind, {String app = '', String target = '', String text = '', List<String> packages = const [], required Future<String> Function(bool auto) run}) async {
+  Future<String> guarded(String kind, {String app = '', String target = '', String text = '', List<String> packages = const [], required Future<String> Function(bool auto) run}) {
+    Future<String> go() => _guarded(kind, app: app, target: target, text: text, packages: packages, run: run);
+    // An agent CLI or an automatic answer comes in here without going through [run].
+    return _logging > 0 ? go() : logged(target == 'agent CLI' ? 'Agent CLI' : 'HES', kind, {'app': app, 'to': target, 'text': text}, 'By itself', go);
+  }
+
+  Future<String> _guarded(String kind, {String app = '', String target = '', String text = '', List<String> packages = const [], required Future<String> Function(bool auto) run}) async {
     var check = AutoMode(state.ext).check(kind, now: DateTime.now().millisecondsSinceEpoch);
     if (check.auto && check.waitMs > 0) {
       syncStatus.value = 'Pacing like a person: next ${AutoMode.labels[kind]?.toLowerCase()} in ${(check.waitMs / 1000).ceil()} s';
@@ -750,7 +762,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'decisions':
         return 'DECISIONS (oldest first):\n${LifeBook(state.ext).decisions.reversed.take(60).toList().reversed.map(LifeBook.decisionLine).join('\n')}\n${LifeBook(state.ext).record}';
       case 'team' || 'why' || 'operations':
-        return 'WHAT MY TEAM DID AND WHY (newest first):\n${team.ops.isEmpty ? 'nothing yet' : team.ops.reversed.take(15).map(Team.line).join('\n')}\n'
+        return 'MY LAST ACTIONS, and what really changed (newest first):\n${ActLog(state.ext).all.reversed.take(12).map((x) => '${_hm(x['at'] as int)} ${ActLog.line(x)}').join('\n')}\n'
+            'WHAT MY TEAM DID AND WHY (newest first):\n${team.ops.isEmpty ? 'nothing yet' : team.ops.reversed.take(15).map(Team.line).join('\n')}\n'
             'GAME MASTER:\n${state.events.where((x) => x.kind == 'gm').take(8).map((x) => '${_hm(x.at)} ${x.summary}').join('\n')}\n${popupsReport()}';
       case 'calendar' || 'free':
         final now = DateTime.now();
@@ -792,6 +805,13 @@ class HesController extends GetxService with WidgetsBindingObserver {
         return l == null ? 'LOCATION: not available (allow Location for HES).' : 'LOCATION: ${at == null ? '' : 'at ${at.named ? at.name : 'a place without a name yet'}, '}${l['lat']},${l['lng']} (±${l['accuracyM']} m, ${l['ageMin']} min old${l['speedKmh'] != null ? ', ${l['speedKmh']} km/h' : ''}) ${l['maps']}';
     }
     return null;
+  }
+
+  /// "today at 11:53", "tomorrow at 06:00", "on Fri 15 Jan at 10:00": 1/2 can be read as two different days.
+  static String dayAndTime(DateTime at, DateTime now) {
+    final hm = '${'${at.hour}'.padLeft(2, '0')}:${'${at.minute}'.padLeft(2, '0')}', days = DateTime.utc(at.year, at.month, at.day).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+    const d = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return days == 0 ? 'today at $hm' : days == 1 ? 'tomorrow at $hm' : 'on ${d[at.weekday - 1]} ${at.day} ${m[at.month - 1]}${at.year == now.year ? '' : ' ${at.year}'} at $hm';
   }
 
   static String _hm(int ms) {
@@ -1479,6 +1499,60 @@ class HesController extends GetxService with WidgetsBindingObserver {
   }
 
   /// Puts an answer in the chat it belongs to, even when another chat has been opened meanwhile.
+  /// What the last answer set, for "make it 11" and "cancel that" right after it (engine/last_made.dart).
+  final List<LastMade> _made = [];
+
+  /// Moves or removes the thing that was just set, and says what the phone holds now.
+  Future<String> _changeMade(LastMade m, DateTime? to) async {
+    // The calendar entry that was written with it goes along.
+    if (m.at case final was?) {
+      for (final ev in await HesNative.calendarRange(was, was.add(const Duration(minutes: 1)))) {
+        if ('${ev['title']}'.toLowerCase() != m.title.toLowerCase() || ev['start'] != was.millisecondsSinceEpoch || ev['repeats'] == true) continue;
+        final long = Duration(milliseconds: ((ev['end'] as num?) ?? 0).toInt() - was.millisecondsSinceEpoch);
+        await HesNative.changeEvent('${ev['id']}', start: to, end: to?.add(long), delete: to == null);
+      }
+    }
+    if (m.kind == 'alarm') {
+      final al = state.alarms.where((a) => a.id == m.id).firstOrNull;
+      if (al == null) return 'That alarm is already gone.';
+      if (to == null) {
+        state.alarms.remove(al);
+      } else {
+        al
+          ..hour = to.hour
+          ..minute = to.minute;
+      }
+      await scheduleAlarms();
+      final next = to == null ? null : al.nextFire(DateTime.now());
+      if (to != null) _made.add(LastMade(kind: m.kind, id: m.id, title: m.title, at: to, setAt: DateTime.now()));
+      return to == null ? 'Alarm "${m.title}" is cancelled.' : 'Alarm "${m.title}" moved. It rings ${next == null ? 'at ${to.hour}:${'${to.minute}'.padLeft(2, '0')}' : dayAndTime(next, DateTime.now())}.';
+    }
+    if (to == null) {
+      await HesNative.alertCancel(m.id);
+      await refreshPopups();
+      return popups.any((p) => p['id'] == m.id) ? 'I could not cancel "${m.title}". Remove it in System → Popups.' : 'Reminder "${m.title}" is cancelled.';
+    }
+    final raw = {...m.args, 'id': m.id, 'at': to.toIso8601String()}..removeWhere((k, _) => const ['in', 'in_minutes', 'minutes', 'time'].contains(k));
+    final said = await setPopup(raw);
+    if (!said.startsWith('Popup "')) return said;
+    _remember('alert', raw);
+    final next = popups.where((p) => p['id'] == m.id).map((p) => p['state'] is Map ? (p['state'] as Map)['next'] : null).whereType<num>().firstOrNull;
+    return 'Moved. I will remind you ${dayAndTime(next != null && next > 0 ? DateTime.fromMillisecondsSinceEpoch(next.toInt()) : to, DateTime.now())}: ${m.title}.';
+  }
+
+  void _remember(String kind, Map<String, dynamic> args) {
+    final now = DateTime.now();
+    if (kind == 'alarm') {
+      final al = state.alarms.lastOrNull;
+      if (al != null) _made.add(LastMade(kind: kind, id: al.id, title: al.label, at: al.nextFire(now), setAt: now));
+      return;
+    }
+    final p = popups.where((p) => p['owner'] == 'hes').fold<Map<String, dynamic>?>(null, (a, b) => a == null || ((b['createdAt'] as num?) ?? 0) >= ((a['createdAt'] as num?) ?? 0) ? b : a);
+    if (p == null) return;
+    final at = ((p['at'] as num?) ?? 0).toInt();
+    _made.add(LastMade(kind: kind, id: '${p['id']}', title: '${p['title']}', at: at > 0 ? DateTime.fromMillisecondsSinceEpoch(at) : null, args: args, setAt: now));
+  }
+
   ChatLine _answer(String? sid, ChatLine line) {
     final s = sid == null || sid == sessions?.currentId ? null : sessions?.all.where((x) => x.id == sid).firstOrNull;
     if (s == null) {
@@ -1501,7 +1575,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
     final past = lines.where((c) => !same(c, line) && !waiting.any((w) => same(w, c))).toList();
     return [
       for (final c in past.skip(past.length > 8 ? past.length - 8 : 0))
-        if (c.source != 'system') {'role': c.fromPlayer ? 'user' : 'assistant', 'content': c.text}
+        if (c.source != 'system') {'role': c.fromPlayer ? 'user' : 'assistant', 'content': [c.text, for (final x in c.cards) if (x['template'] == 'quiz') 'QUIZ SHOWN: ${QuizCard.words(x)}'].join('\n')}
     ];
   }
 
@@ -1511,6 +1585,18 @@ class HesController extends GetxService with WidgetsBindingObserver {
   Future<ChatLine?> send(String text, {String? imagePath, String? skill, String? shown, bool voice = false, bool aloud = false, String screen = ''}) async {
     final t = text.trim();
     if (t.isEmpty && imagePath == null) return null;
+    final made = _made.length == 1 ? _made.single : null;
+    _made.clear();
+    final wants = imagePath == null && skill == null && !busy.value ? made?.wants(t, DateTime.now()) : null;
+    if (made != null && wants != null) {
+      unawaited(HesVoice.instance.stop());
+      chat.add(ChatLine(true, shown ?? t));
+      final words = await run(BrainAction(wants is DateTime ? 'alert_move' : 'alert_undo', {'kind': made.kind, 'id': made.id, 'title': made.title, if (wants is DateTime) 'at': wants.toIso8601String()}), player: t, made: made);
+      final said = _answer(sessions?.currentId, ChatLine(false, words ?? 'Done.', source: 'instant'));
+      if (state.settings.voiceOn || aloud) unawaited(HesVoice.instance.say(said.text));
+      changed();
+      return said;
+    }
     if (imagePath == null && skill == null && InstantParser.isStop(t) && _stopNow(t, shown, always: busy.value || handsBusy || HesVoice.instance.speaking.value)) return null;
     if (imagePath == null && skill == null && t.startsWith('/') && await _slash(t)) return null;
     if (imagePath == null && skill == null && DiagramSpec.asksForPlan(t)) {
@@ -1559,6 +1645,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
       final r = await Future.any<BrainResult?>([thought, halt.future.then((_) => null)]);
       if (r == null) return _answer(sid, ChatLine(false, 'Stopped.', source: 'system'));
       beat?.cancel();
+      if (r.source != 'instant') Manner(state.ext, DateTime.now()).answered();
       final (words, drawn) = DiagramSpec.lift(r.reply);
       writing.value = words;
       feed.finish(words);
@@ -1597,6 +1684,18 @@ class HesController extends GetxService with WidgetsBindingObserver {
       busy.value = false;
       mine.complete();
     }
+  }
+
+  /// Turns the phone up while HES speaks, as loud as the player wants it, and gives back what puts it as it was.
+  Future<Future<void> Function()?> _raiseVolume() async {
+    final was = await HesNative.speakerLevel();
+    // Music that is playing would get louder too, so then only the voice itself is made louder.
+    final to = was == null || was.music ? null : Manner(state.ext, DateTime.now()).volumeFor(at: was.volume, headphones: was.headphones);
+    if (to == null || await HesNative.setPhoneSetting('volume', '$to') != null) return null;
+    final raised = (await HesNative.speakerLevel())?.volume;
+    return () async {
+      if ((await HesNative.speakerLevel())?.volume == raised) await HesNative.setPhoneSetting('volume', '${was!.volume}'); // turned by hand meanwhile: leave it
+    };
   }
 
   /// What the brain should know before it answers, looked up side by side so nobody waits for the sum of it.
@@ -1789,7 +1888,40 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   /// Runs one action. Returns a short result line for the chat (or null).
   /// [player]: the player's own words, only when they are talking to the Core; [agreed]: the Council let it through.
-  Future<String?> run(BrainAction a, {String? imagePath, List<VideoHit>? videos, List<WebHit>? links, String? player, bool agreed = false}) async {
+  /// Does one action and writes it in the action log, with what really changed (engine/act_log.dart).
+  Future<String?> run(BrainAction a, {String? imagePath, List<VideoHit>? videos, List<WebHit>? links, String? player, bool agreed = false, LastMade? made}) async {
+    Future<String?> go() => made != null ? _changeMade(made, DateTime.tryParse(a.str('at'))) : _run(a, imagePath: imagePath, videos: videos, links: links, player: player, agreed: agreed);
+    // Inside an action that is already being logged, its changes are part of that one.
+    if (agreed) return go();
+    return logged('HES', a.type, a.args, player == 'button' ? 'You pressed a button' : player ?? 'By itself', go);
+  }
+
+  int _logging = 0;
+
+  /// Writes what [by] did in the action log: HES, an add-on or an agent CLI. The same check for all of them.
+  Future<T> logged<T extends String?>(String by, String type, Map<String, dynamic> args, String asked, Future<T> Function() go) async {
+    // Reminders are kept by Android: read back from there, so the log shows what the phone really holds.
+    Future<Map<String, String>> snap() async => ActLog.snap({...state.toJson(), if (type.startsWith('alert')) 'reminders': await refreshPopups()});
+    final was = await snap();
+    String? said;
+    var failed = true;
+    _logging++;
+    try {
+      final r = await go();
+      said = r;
+      failed = false;
+      return r;
+    } catch (err) {
+      said = _plainError(err);
+      rethrow;
+    } finally {
+      _logging--;
+      ActLog(state.ext).add(by: by, type: type, args: args, asked: asked, said: said, changed: ActLog.diff(was, await snap()), now: DateTime.now().millisecondsSinceEpoch, failed: failed);
+      changed();
+    }
+  }
+
+  Future<String?> _run(BrainAction a, {String? imagePath, List<VideoHit>? videos, List<WebHit>? links, String? player, bool agreed = false}) async {
     final eng = e;
     a = Council.normal(a);
     if (a.type == 'council') return _council(a, player);
@@ -1883,6 +2015,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
         // Only an alarm for waking up runs the wake quest. Anything else that rings is a plain alarm.
         final al = eng.addAlarm(a.integer('hour', 7).clamp(0, 23), a.integer('minute').clamp(0, 59), weekdays: days, label: a.str('label', 'Wake up'), wakeQuest: a.args['wake'] is bool ? a.args['wake'] as bool : null);
         await scheduleAlarms();
+        _remember('alarm', a.args);
         if (!await HesNative.canExactAlarm()) return 'Allow "Alarms & reminders" for HES so it rings on time: System → Permissions.';
         final next = al.nextFire(DateTime.now());
         return next == null ? null : 'Rings ${_when(next)}.';
@@ -1941,7 +2074,9 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'costs':
         return costCheck(report: true);
       case 'alert':
-        return setPopup(a.args);
+        final said = await setPopup(a.args);
+        if (said.startsWith('Popup "')) _remember('alert', a.args);
+        return said;
       case 'alert_cancel':
         return cancelPopup(a.str('id', a.str('title', a.str('match'))));
       case 'alert_bump':
@@ -3241,7 +3376,7 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
       final at = next > 0 ? DateTime.fromMillisecondsSinceEpoch(next) : null;
       final every = (spec['every'] as num).toInt();
       final esc = (spec['escalate'] as Map)['on'] == true;
-      return 'Popup "${spec['title']}" set: ${wait != null ? 'it shows ${Trigger.label(wait)}${raw['always'] == true ? ', every time' : ''}${Trigger.needsPlace('${wait['kind']}') && !Places(state.ext).on ? '. Turn on following in Places so I notice' : ''}' : at == null ? 'it shows when you open ${watch.map(ScreenMemory.appName).join(' or ')}' : 'first at ${_hm(at.millisecondsSinceEpoch)}${at.day != DateTime.now().day ? ' on ${at.month}/${at.day}' : ''}'}'
+      return 'Popup "${spec['title']}" set: ${wait != null ? 'it shows ${Trigger.label(wait)}${raw['always'] == true ? ', every time' : ''}${Trigger.needsPlace('${wait['kind']}') && !Places(state.ext).on ? '. Turn on following in Places so I notice' : ''}' : at == null ? 'it shows when you open ${watch.map(ScreenMemory.appName).join(' or ')}' : 'first ${dayAndTime(at, DateTime.now())}'}'
           '${every > 0 ? ', then every ${every >= 60 && every % 60 == 0 ? '${every ~/ 60} h' : '$every min'}' : ''}'
           '${spec['window'] != null ? ' between ${spec['window']}' : ''}'
           '${esc ? '. Ignore it and it comes back sooner and harder to dismiss' : ''}.';
@@ -4163,7 +4298,7 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
       case 'alert':
         final spec = m['spec'] is Map ? Map<String, dynamic>.from(m['spec'] as Map) : <String, dynamic>{};
         spec.remove('addon'); // its own popup is tied to itself
-        final said = await setPopup(spec, addon: addon);
+        final said = await logged('${addon['name']}', 'alert', spec, 'The add-on did this', () => setPopup(spec, addon: addon));
         if (!said.startsWith('Popup "')) return {'error': said};
         String? id;
         try {
@@ -4171,7 +4306,7 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
         } catch (_) {}
         return {'ok': true, 'id': id, 'said': said};
       case 'alert_cancel':
-        final said = await cancelPopup('${m['alert'] ?? ''}', owner: owner);
+        final said = await logged('${addon['name']}', 'alert_cancel', {'alert': m['alert']}, 'The add-on did this', () => cancelPopup('${m['alert'] ?? ''}', owner: owner));
         return said.endsWith('removed.') ? {'ok': true} : {'error': said};
       case 'alert_bump':
         final said = await bumpPopup('${m['alert'] ?? ''}', '${m['why'] ?? '${addon['name']} saw it was not done'}', owner: owner);

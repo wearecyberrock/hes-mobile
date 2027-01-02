@@ -19,6 +19,7 @@ import '../engine/addons.dart';
 import '../engine/code_map.dart';
 import '../engine/engine.dart';
 import '../engine/icm_memory.dart';
+import '../engine/manner.dart';
 import '../engine/models.dart';
 import '../engine/plan.dart';
 import '../engine/progression.dart';
@@ -263,7 +264,7 @@ class HesBrain {
     };
     if (compact) {
       return '''
-You are HES, ${s.profile.name}'s Life OS & Jarvis on Android. Speak as a $persona Replies <80 words.
+You are HES, ${s.profile.name}'s Life OS & Jarvis on Android. Speak as a $persona Replies <${Manner(s.ext, DateTime.now()).words} words.
 PLAYER: Lv ${e.level.level} · Rank ${e.rank} · ${s.coins}c · streak ${s.streak}${e.inPenaltyZone ? ' · PENALTY' : ''} · Stats ${s.stats.entries.map((x) => '${x.key.name}:${x.value.toStringAsFixed(0)}').join(' ')} · Today ${meals.calories}/${s.settings.caloriesTarget}kcal ${meals.protein}gP
 Open quests: ${open.isEmpty ? 'none' : open.replaceAll('\n', ' | ')}
 Guarded: ${s.guardRules.where((r) => r.enabled).map((r) => r.label).join(', ')}
@@ -286,7 +287,7 @@ $extra''';
     // does not read it again, and answers sooner.
     return '''
 You are HES, the Human Efficiency System: ${s.profile.name}'s real-life manhwa [SYSTEM] and personal Jarvis on their Android phone.
-Speak as a $persona Keep replies under 80 words. Push them to improve (looksmaxing, moneymaxing, personalitymaxing, physique, mind, discipline) with concrete next steps.
+Speak as a $persona HOW TO TALK NOW, further down, says how long and how hard. Push them to improve (looksmaxing, moneymaxing, personalitymaxing, physique, mind, discipline) with concrete next steps.
 
 ANSWER FORMAT: one JSON object, nothing else:
 {"actions": [ ... ], "reply": "what you say out loud", "cards": [ ... ]}  (in this order: decide what to do first, then say it)
@@ -371,7 +372,7 @@ Today: ${meals.calories}/${s.settings.caloriesTarget} kcal, ${meals.protein}/${s
 Open quests:
 ${open.isEmpty ? '- none' : open}
 Guarded apps: ${s.guardRules.where((r) => r.enabled).map((r) => '${r.label} (${r.mode.name}${r.mode == GuardMode.dailyLimit ? ' ${r.dailyLimitMin}m' : ''})').join(', ')}
-${ActionGuide.now(s.ext, DateTime.now())}Now (local time): ${DateTime.now().toIso8601String()}$extra''';
+${ActionGuide.now(s.ext, DateTime.now())}${Manner(s.ext, DateTime.now()).brief()}Now (local time): ${DateTime.now().toIso8601String()}$extra''';
   }
 
   /// How HES itself works, so the System can answer questions about its own screens and rules.
@@ -804,7 +805,7 @@ HOW HES WORKS (you are this app; answer questions about it from here and point t
   }
 
   /// Every brain call goes through here, so the token meter sees all of them.
-  Future<String> _ask(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath, {String lead = 'PLAYER SAYS', int maxTokens = 400, void Function(String sofar)? onReply}) async {
+  Future<String> _ask(BrainSource src, String sys, String input, List<Map<String, String>> history, String? imagePath, {String lead = 'PLAYER SAYS', int maxTokens = 700, void Function(String sofar)? onReply}) async {
     void Function(String)? onDelta;
     if (onReply != null) {
       final r = ReplyStream();

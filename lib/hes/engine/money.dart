@@ -262,6 +262,19 @@ class Money {
     return '${v > free * .5 ? 'You can, but it is tight.' : 'Yes.'} $parts After it: ${_h(free - v)}, about ${_h((free - v) / left)} a day.';
   }
 
+  /// The last [days] days in words, today included.
+  String lately(int days) {
+    final from = DateTime(now.year, now.month, now.day - days + 1), l = all.where((x) => !x.when.isBefore(from) && !x.when.isAfter(now)).toList();
+    final when = days == 1 ? 'today' : 'in the last $days days';
+    if (l.isEmpty) return 'I have no money movements $when.';
+    final t = totals(l);
+    return [
+      'Out ${_h(t.out)} $when${t.income > 0 ? ', in ${_h(t.income)}' : ''}.',
+      for (final c in t.cats.entries.take(6)) '• ${c.key}: ${_h(c.value)}',
+      for (final o in t.other.entries) 'Also ${show(o.value, o.key)}. Tell me the rate and I add it in.',
+    ].join('\n');
+  }
+
   /// The month in words.
   String report([DateTime? d]) {
     final m = d ?? now, l = month(m);

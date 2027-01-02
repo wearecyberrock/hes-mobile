@@ -51,6 +51,9 @@ extension HesPlacesGlue on HesController {
         final q = a.str('query', name);
         if (q.isEmpty) return 'What are you looking for?';
         final here = await whereNow(), l = await _find(q, here);
+        if (here != null && l.isNotEmpty && l.every((s) => s.from(here.lat, here.lng) > MapSearch.nearby)) {
+          return 'I found no "$q" near you. The closest on the map is ${l.first.line(here.lat, here.lng)}.';
+        }
         return l.isEmpty ? 'I could not find "$q" on the map.' : '${l.take(5).map((s) => '• ${s.line(here?.lat, here?.lng)}').join('\n')}\nSay "take me to ${l.first.name}" for the way.';
       case 'go':
         final known = p.find(name);

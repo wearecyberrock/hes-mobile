@@ -88,7 +88,7 @@ void main() {
       final w = await Weather.look(18.01234, -76.79876, now: DateTime(2027, 1, 4, 7).millisecondsSinceEpoch);
       expect((sent.queryParameters['latitude'], sent.queryParameters['longitude']), ('18.0', '-76.8'));
       expect(Weather.line(w), 'Now 30°, some clouds. Today 23 to 31°, 70% chance of rain.');
-      expect(Weather.line(w, days: 2), contains('2027-01-05: clear, 23 to 30°, 0% rain'));
+      expect(Weather.line(w, days: 2), contains('Tomorrow: clear, 23 to 30°, 0% rain'));
       expect(Weather.umbrella(w, DateTime(2027, 1, 4, 14)), contains('70%'));
       expect(Weather.umbrella(w, DateTime(2027, 1, 4, 8)), '');
       expect(Weather.umbrella(w, DateTime(2027, 1, 6, 8)), '');
