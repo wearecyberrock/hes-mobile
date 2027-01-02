@@ -63,10 +63,18 @@ class Weather {
 
   static bool isFresh(Map? w, int now) => w != null && now - ((w['at'] as num?) ?? 0) < fresh;
 
+  /// "Tomorrow", else "Tue 5 Jan": said aloud, 2027-01-05 is no day.
+  static String _day(String day, String today) {
+    final d = DateTime.tryParse(day), t = DateTime.tryParse(today);
+    if (d == null) return day;
+    if (t != null && DateTime(t.year, t.month, t.day + 1) == DateTime(d.year, d.month, d.day)) return 'Tomorrow';
+    return '${const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][d.weekday - 1]} ${d.day} ${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.month - 1]}';
+  }
+
   static String line(Map w, {int days = 1}) {
     final l = [for (final d in (w['days'] as List).take(days)) d as Map], t = l.first;
     final today = 'Now ${w['now']}°, ${word(w['code'])}. Today ${t['min']} to ${t['max']}°, ${t['rain'] ?? 0}% chance of rain.';
-    return days == 1 ? today : '$today\n${l.skip(1).map((d) => '${d['day']}: ${word(d['code'])}, ${d['min']} to ${d['max']}°, ${d['rain'] ?? 0}% rain').join('\n')}';
+    return days == 1 ? today : '$today\n${l.skip(1).map((d) => '${_day('${d['day']}', '${t['day']}')}: ${word(d['code'])}, ${d['min']} to ${d['max']}°, ${d['rain'] ?? 0}% rain').join('\n')}';
   }
 
   /// "Take an umbrella" when rain is likely within the hours around [when]; '' otherwise or when nothing is known.
