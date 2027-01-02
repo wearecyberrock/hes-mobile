@@ -191,10 +191,16 @@ class BrainResult {
             .where((m) => m['template'] is String)
             .take(4)
             .toList();
+        // The likely answers to a question it asks: one tap each under the message (ui/core_tab.dart).
+        final answers = {
+          for (final x in j['answers'] is List ? j['answers'] as List : const [])
+            if (x is String || x is num) '$x'.replaceAll(RegExp(r'\s+'), ' ').trim(),
+        }.where((x) => x.isNotEmpty && x.length <= 60).take(4).toList();
+        if (answers.isNotEmpty) cards.add({'template': 'answers', 'items': answers});
         var reply = '${j['reply'] ?? ''}'.trim();
         if (reply.isEmpty) {
           final outside = text.replaceAll(_fence, '').replaceAll(c, '').trim();
-          reply = outside.isNotEmpty ? outside : (actions.isEmpty && cards.isEmpty ? '' : 'Done.');
+          reply = outside.isNotEmpty ? outside : (actions.isEmpty && cards.isEmpty ? '' : answers.isNotEmpty && actions.isEmpty ? 'Which one?' : 'Done.');
         }
         return BrainResult(reply, actions, source, cards: cards, unknown: unknown);
       } catch (_) {}

@@ -3,6 +3,9 @@
 Newest first. HES reads this after every update and keeps it in its own memory (engine/self_updates.dart).
 Add a section here in the same commit as any change the player can notice, in plain words.
 
+## Answer my questions with one tap
+- When I have to ask ("Sam Brown or Sam Green?"), the likely answers stand under my question as buttons. Tap one, say it or type something else.
+
 ## Reminders on the right day, at the right hour, every time
 - "Remind me to go to the dentist on January 15 at 10am" was set for tomorrow, and "every Monday at 9" for the same night. Days, dates, "on the 1st", "every month", "Tuesdays and Thursdays" and "8am and 8pm" are all understood now, and I say back what I set.
 - A weekday reminder could come back at midnight on Monday, and a daily one moved to whatever hour you answered it. Each one now keeps its own time. This also repairs the ones you already have.

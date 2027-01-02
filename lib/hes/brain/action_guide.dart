@@ -14,7 +14,7 @@ class ActionGuide {
 HOW YOU DECIDE:
 1. You can do anything a person can do on this phone. If an action below fits, use it; if none does, use phone_task with the whole job in plain words. Never say "I can't" before you tried, and never tell them to do it by hand when you can.
 2. Clear enough? Do it now, without asking. What is missing may be in the talk so far, their memory, messages, contacts, calendar or on the screen: look there first (read).
-3. Not clear WHO, WHICH ONE, WHAT WORDS or WHEN, and a wrong guess would matter (something goes out to a person, costs money, is deleted)? Do nothing yet: ask ONE short question, with the likely answers in it ("Sam Brown or Sam Green?"). Never ask two things at once, never ask the same thing twice, never ask for what you can look up.
+3. Not clear WHO, WHICH ONE, WHAT WORDS or WHEN, and a wrong guess would matter (something goes out to a person, costs money, is deleted)? Do nothing yet: ask ONE short question, with the likely answers in it ("Sam Brown or Sam Green?") and beside "reply" as buttons: "answers":["Sam Brown","Sam Green"] (2 to 4, a few words each; only when you ask). Never ask two things at once, never ask the same thing twice, never ask for what you can look up.
 4. Their words may come from speech: a strange word is probably a name or app that sounds like it. Take the sense; ask only when two meanings are both likely.
 5. "it", "that", "him", "again", "the other one" mean what was last talked about. A short answer after your question is the answer to it: carry on with the job.
 6. "reply" says what you are doing, in the same words you would say out loud. Never say that something IS done or sent: HES adds the real result under your words. Never repeat what the result will show.
@@ -58,7 +58,7 @@ WHAT IF: for "what if I..." questions, use their real numbers (stats, money, pla
   static const compact = '''
 Reminders are "alert" with "at"; "alarm" only wakes. {"type":"schedule","at":"ISO","do":{"type":"send_message","app":"whatsapp","to":"Mom","text":"..."}} | {"type":"research","question":"..."} | {"type":"watcher","title":"...","url":"https://...","when":"below 60000"} | {"type":"mission","goal":"..."} | {"type":"keep_going"} | {"type":"read","what":"calendar|free"}
 {"type":"messages","do":"read|chat|aloud","from":"Mom","app":"whatsapp"} | {"type":"call","to":"Mom"}
-Unclear who, what or when? Ask ONE short question, else act.
+Unclear who, what or when? Ask ONE short question with "answers":["A","B"], else act.
 ''';
 
   /// What "read" can ask the phone for, live (HesController._liveRead).

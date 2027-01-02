@@ -1054,6 +1054,17 @@ class _Bubble extends StatelessWidget {
     );
   }
 
+  /// The likely answers to HES's question. Gone as soon as anything was said after it.
+  Widget _answers(HesController hes, Map<String, dynamic> c) => Obx(() {
+        if (hes.chat.isEmpty || !identical(hes.chat.last, l) || hes.busy.value) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Wrap(spacing: 8, runSpacing: 2, children: [
+            for (final x in (c['items'] as List? ?? const [])) ActionChip(label: Text('$x', style: AssimilisBrand.body(13)), onPressed: () => hes.send('$x', aloud: hes.inTalk)),
+          ]),
+        );
+      });
+
   @override
   Widget build(BuildContext context) {
     final me = l.fromPlayer;
@@ -1095,6 +1106,8 @@ class _Bubble extends StatelessWidget {
                     ? ChatObjectView(c)
                     : c['template'] == 'diagram'
                         ? DiagramCard(c)
+                    : c['template'] == 'answers'
+                        ? _answers(hes, c)
                     : HesCard(c),
           for (final v in l.videos.take(5))
             InkWell(
