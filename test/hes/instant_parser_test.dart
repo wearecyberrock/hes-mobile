@@ -61,6 +61,8 @@ void main() {
     expect(one('unblock example.com. I am just bored'), isNull);
     expect(one('unlock tiktok because I need it for class'), isNull);
     expect(one('unlock tiktok')!.type, 'unguard');
+    expect(one('unlock my neighbours wifi'), isNull); // not an app: the brain says no
+    expect(one('open the app called zibblefrop')!.str('app'), 'zibblefrop');
   });
 
   test('alarms', () {

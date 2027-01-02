@@ -240,7 +240,7 @@ class InstantParser {
   static final _stopWords = RegExp(r'\b(the|app|please|for me|now)\b');
 
   static String cleanApp(String raw) =>
-      raw.toLowerCase().replaceAll(_stopWords, ' ').replaceAll(RegExp(r'[^a-z0-9 .]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+      raw.toLowerCase().replaceFirst(RegExp(r'^(?:(?:the|an?|my) )?(?:app|game|application) (?:called|named) '), '').replaceAll(_stopWords, ' ').replaceAll(RegExp(r'[^a-z0-9 .]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
   static StatId? statForText(String t) {
     final l = t.toLowerCase();
@@ -476,6 +476,8 @@ class InstantParser {
       final site = _site(unguard.group(1)!);
       if (site != null) return r('Requesting to unblock $site.', [BrainAction('unblock_site', {'site': site})]);
       final app = cleanApp(unguard.group(1)!);
+      // "Unlock my neighbour's wifi" is not an app behind the shield: the brain answers that.
+      if (!_appish(app) || RegExp(r'\b(?:wi ?fi|network|hotspot|router|car|house|laptop|computer|pc)\b').hasMatch(app)) return null;
       return r('Requesting to lift the shield on ${_title(app)}.', [BrainAction('unguard', {'app': app})]);
     }
 

@@ -14,6 +14,8 @@ Add a section here in the same commit as any change the player can notice, in pl
 
 ## Small things that were wrong
 - "Read my last WhatsApp message" reads one message, not the last six. Missed calls and "new messages from 1 chat" are no longer read as messages.
+- "How much did I spend this week" counts the last seven days. It looked at last month before.
+- "Unlock my neighbour's wifi" is no longer taken for an app behind the Focus Shield.
 - When the keyboard opens in the chat, the big circle makes room, so you can see what we said.
 
 ## Operations shows everything I do, and what really changed
