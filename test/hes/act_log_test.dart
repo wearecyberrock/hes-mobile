@@ -38,6 +38,13 @@ void main() {
     expect(ActLog.proof({'type': 'read', 'changed': const []}), 'looked');
   });
 
+  test('a reminder says its day in a way that can only mean one day', () {
+    final now = DateTime(2027, 1, 2, 12);
+    expect(HesController.dayAndTime(DateTime(2027, 1, 2, 14, 5), now), 'today at 14:05');
+    expect(HesController.dayAndTime(DateTime(2027, 1, 3, 6), now), 'tomorrow at 06:00');
+    expect(HesController.dayAndTime(DateTime(2027, 1, 15, 10), now), 'on Fri 15 Jan at 10:00');
+  });
+
   test('secrets are not written, old ones go, and it never leaves the phone', () {
     final ext = <String, dynamic>{}, log = ActLog(ext);
     for (var i = 0; i < ActLog.max + 5; i++) {

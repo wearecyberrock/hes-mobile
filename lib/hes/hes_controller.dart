@@ -800,6 +800,13 @@ class HesController extends GetxService with WidgetsBindingObserver {
     return null;
   }
 
+  /// "today at 11:53", "tomorrow at 06:00", "on Fri 15 Jan at 10:00": 1/2 can be read as two different days.
+  static String dayAndTime(DateTime at, DateTime now) {
+    final hm = '${'${at.hour}'.padLeft(2, '0')}:${'${at.minute}'.padLeft(2, '0')}', days = DateTime.utc(at.year, at.month, at.day).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+    const d = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return days == 0 ? 'today at $hm' : days == 1 ? 'tomorrow at $hm' : 'on ${d[at.weekday - 1]} ${at.day} ${m[at.month - 1]}${at.year == now.year ? '' : ' ${at.year}'} at $hm';
+  }
+
   static String _hm(int ms) {
     final t = DateTime.fromMillisecondsSinceEpoch(ms);
     return '${t.month}/${t.day} ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
@@ -3281,7 +3288,7 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
       final at = next > 0 ? DateTime.fromMillisecondsSinceEpoch(next) : null;
       final every = (spec['every'] as num).toInt();
       final esc = (spec['escalate'] as Map)['on'] == true;
-      return 'Popup "${spec['title']}" set: ${wait != null ? 'it shows ${Trigger.label(wait)}${raw['always'] == true ? ', every time' : ''}${Trigger.needsPlace('${wait['kind']}') && !Places(state.ext).on ? '. Turn on following in Places so I notice' : ''}' : at == null ? 'it shows when you open ${watch.map(ScreenMemory.appName).join(' or ')}' : 'first at ${_hm(at.millisecondsSinceEpoch)}${at.day != DateTime.now().day ? ' on ${at.month}/${at.day}' : ''}'}'
+      return 'Popup "${spec['title']}" set: ${wait != null ? 'it shows ${Trigger.label(wait)}${raw['always'] == true ? ', every time' : ''}${Trigger.needsPlace('${wait['kind']}') && !Places(state.ext).on ? '. Turn on following in Places so I notice' : ''}' : at == null ? 'it shows when you open ${watch.map(ScreenMemory.appName).join(' or ')}' : 'first ${dayAndTime(at, DateTime.now())}'}'
           '${every > 0 ? ', then every ${every >= 60 && every % 60 == 0 ? '${every ~/ 60} h' : '$every min'}' : ''}'
           '${spec['window'] != null ? ' between ${spec['window']}' : ''}'
           '${esc ? '. Ignore it and it comes back sooner and harder to dismiss' : ''}.';
