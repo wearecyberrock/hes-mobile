@@ -175,6 +175,8 @@ class AlertSpec {
     var every = _minutes(raw['every'] ?? raw['repeat'] ?? raw['every_minutes']);
     // Days of the week mean again and again, also when whoever wrote it forgot to say "every".
     if (every == 0 && raw['days'] != null && raw['when'] is! Map && '${raw['days']}' != '[]' && (raw['days'] is List || raw['days'] is String)) every = 1440;
+    final monthDay = ((raw['monthDay'] ?? raw['month_day']) is num ? (raw['monthDay'] ?? raw['month_day']) as num : 0).toInt().clamp(0, 31);
+    if (monthDay > 0) every = 1440; // the phone rings it only on that day of the month
     final minGap = fromAddon ? addonMinGap : 1;
     if (every > 0 && every < minGap) every = minGap;
     final pkgs = <String>{
@@ -226,7 +228,7 @@ class AlertSpec {
       'every': every,
       'after': after,
       if (window(raw['window'] ?? raw['hours']) != null) 'window': window(raw['window'] ?? raw['hours']),
-      if (days(raw['days']).isNotEmpty) 'days': days(raw['days']),
+      if (monthDay > 0) 'monthDay': monthDay else if (days(raw['days']).isNotEmpty) 'days': days(raw['days']),
       if (raw['until'] != null && firstAt({'at': raw['until']}, now) != null) 'until': firstAt({'at': raw['until']}, now),
       'done': done,
       'buttons': buttons(raw['buttons'], snooze: snooze),

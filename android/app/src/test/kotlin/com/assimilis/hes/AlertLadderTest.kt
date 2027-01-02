@@ -101,4 +101,50 @@ class AlertLadderTest {
         assertEquals("banner", AlertLadder.style(s, 5))
         assertEquals(3, AlertLadder.wait(s, 5))
     }
+
+    private fun day(month: Int, d: Int, h: Int, m: Int = 0): Long = java.util.Calendar.getInstance().apply {
+        clear(); set(2027, month - 1, d, h, m, 0)
+    }.timeInMillis
+
+    @Test fun `a daily one keeps its hour however late it is answered`() {
+        val s = AlertLadder.Spec(every = 1440, anchor = day(1, 4, 8))
+        val st = AlertLadder.State(next = day(1, 4, 8))
+        assertEquals(day(1, 5, 8), AlertLadder.after(s, st, AlertLadder.Outcome.DONE, day(1, 4, 10, 30)).next)
+        assertEquals(day(1, 4, 8, 25), AlertLadder.after(s, st, AlertLadder.Outcome.SNOOZE, day(1, 4, 8, 15)).next)
+    }
+
+    @Test fun `weekdays at seven is seven on Monday too, never midnight`() {
+        val s = AlertLadder.Spec(every = 1440, days = setOf(1, 2, 3, 4, 5), anchor = day(1, 4, 7))
+        assertEquals(day(1, 11, 7), AlertLadder.after(s, AlertLadder.State(), AlertLadder.Outcome.DONE, day(1, 8, 7, 5)).next) // Friday
+        val monday = s.copy(days = setOf(1))
+        assertEquals(day(1, 11, 7), AlertLadder.after(monday, AlertLadder.State(), AlertLadder.Outcome.DONE, day(1, 4, 7, 1)).next)
+    }
+
+    @Test fun `ignored, it tries again soon and then waits for its next day`() {
+        val s = AlertLadder.Spec(every = 1440, after = 15, minGap = 5, anchor = day(1, 4, 8))
+        var st = AlertLadder.State(next = day(1, 4, 8))
+        var now = day(1, 4, 8)
+        st = AlertLadder.after(s, st, AlertLadder.Outcome.IGNORED, now)
+        assertEquals(now + 15 * 60_000L, st.next)
+        repeat(AlertLadder.TRIES) { now = st.next; st = AlertLadder.after(s, st, AlertLadder.Outcome.IGNORED, now) }
+        assertEquals(day(1, 5, 8), st.next)
+        assertTrue(!st.ended)
+    }
+
+    @Test fun `once a month, also in a short month, and every other day`() {
+        val s = AlertLadder.Spec(every = 1440, monthDay = 31, anchor = day(1, 31, 9))
+        assertEquals(day(2, 28, 9), AlertLadder.regular(s, day(1, 31, 9, 2)))
+        assertEquals(day(3, 31, 9), AlertLadder.regular(s, day(2, 28, 9, 2)))
+        val other = AlertLadder.Spec(every = 2880, anchor = day(1, 4, 9))
+        assertEquals(day(1, 6, 9), AlertLadder.regular(other, day(1, 4, 9, 30)))
+        assertEquals(day(1, 8, 9), AlertLadder.regular(other, day(1, 6, 23)))
+    }
+
+    @Test fun `an update puts a drifted time right, and a missed one shows soon`() {
+        val s = AlertLadder.Spec(every = 1440, days = setOf(1, 2, 3, 4, 5), anchor = day(1, 4, 7))
+        val now = day(1, 9, 12) // Saturday
+        assertEquals(day(1, 11, 7), AlertLadder.restored(s, AlertLadder.State(next = day(1, 11, 0)), now))
+        assertEquals(day(1, 8, 7, 31), AlertLadder.restored(s, AlertLadder.State(next = day(1, 8, 7)), day(1, 8, 7, 30)))
+        assertEquals(day(1, 11, 7), AlertLadder.restored(s, AlertLadder.State(next = day(1, 7, 7)), now))
+    }
 }

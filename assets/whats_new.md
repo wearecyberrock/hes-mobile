@@ -3,6 +3,17 @@
 Newest first. HES reads this after every update and keeps it in its own memory (engine/self_updates.dart).
 Add a section here in the same commit as any change the player can notice, in plain words.
 
+## Answer my questions with one tap
+- When I have to ask ("Sam Brown or Sam Green?"), the likely answers stand under my question as buttons. Tap one, say it or type something else.
+
+## Reminders on the right day, at the right hour, every time
+- "Remind me to go to the dentist on January 15 at 10am" was set for tomorrow, and "every Monday at 9" for the same night. Days, dates, "on the 1st", "every month", "Tuesdays and Thursdays" and "8am and 8pm" are all understood now, and I say back what I set.
+- A weekday reminder could come back at midnight on Monday, and a daily one moved to whatever hour you answered it. Each one now keeps its own time. This also repairs the ones you already have.
+- "Take my pills at 9" and later "take my pills at 5" are two reminders now. Before, the second one wiped out the first.
+- Ignore a daily one and I try again a few times soon after, then wait for its next day.
+- Messages for later too: "text mom at 5 I'm outside" goes at five in the afternoon, and "WhatsApp Dana on Friday at 5pm happy birthday" goes on Friday, to Dana.
+- "Alarm in 20 minutes" is 20 minutes from now, not 20:00. HES on the laptop understands the same words the same way.
+
 ## Lighter on the battery, better at plain requests
 - With the screen off I rest: "Hey HES" listens only on the charger then, sensors are off when nobody looks, and my every-minute work runs every five minutes. Reminders, alarms and messages still come on time. Say "listen for Hey HES always" if you want it back; it uses a lot of battery.
 - Scrolling in other apps no longer wakes me (Android 13 and newer), and the home page draws less when nothing happens.

@@ -44,10 +44,20 @@ void main() {
     expect(at(all('remind me at 5 to pick up the kids').last), DateTime(2027, 1, 4, 17));
     expect(at(all('remind me tonight at 8 to pray').last), DateTime(2027, 1, 4, 20));
     final d = all('remind me every day at 8am to drink water').single;
-    expect((at(d), d.args['every'], d.str('title')), (DateTime(2027, 1, 5, 8), 1440, 'Drink Water'));
+    expect((at(d), d.args['every'], d.str('title')), (DateTime(2027, 1, 5, 8), 1440, 'Drink water'));
     final w = all('remind me to pack lunch every weekday at 7am').single;
     expect(w.args['days'], [1, 2, 3, 4, 5]);
     expect(AlertSpec.clean(w.args, now: now)['every'], 1440);
+  });
+
+  test('the same words at another time are a second reminder, not a new time for the first', () {
+    String id(String s) => AlertSpec.clean(all(s).last.args, now: now)['id'] as String;
+    expect(id('remind me to take my pills at 9'), isNot(id('remind me to take my pills at 5')));
+    expect(id('remind me to take my pills tomorrow at 9am'), isNot(id('remind me to take my pills on friday at 9am')));
+    expect(id('remind me every day at 8am to take my pills'), isNot(id('remind me every day at 8pm to take my pills')));
+    expect(id('remind me to take my pills at 9'), id('remind me to take my pills at 9pm'));
+    final long = 'remind me to ${'really ' * 12}call mom';
+    expect(id('$long at 5'), isNot(id('$long at 9')));
   });
 
   test('a popup with days of the week comes back, also when "every" was forgotten', () {

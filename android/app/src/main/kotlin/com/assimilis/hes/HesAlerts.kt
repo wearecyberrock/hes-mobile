@@ -100,6 +100,8 @@ object HesAlerts {
             to = to,
             doneMode = o.optString("done", ""),
             until = o.optLong("until", 0),
+            anchor = o.optLong("at", 0),
+            monthDay = o.optInt("monthDay", 0).coerceIn(0, 31),
         )
     }
 
@@ -201,9 +203,13 @@ object HesAlerts {
             val o = all.optJSONObject(id) ?: continue
             val st = state(o)
             if (st.ended || st.next <= 0) continue
-            val next = if (st.next > now) st.next else AlertLadder.fit(ladder(o), now + 60_000)
-            if (next > 0) schedule(c, id, next)
+            val next = AlertLadder.restored(ladder(o), st, now)
+            if (next > 0) {
+                if (next != st.next) putState(o, st.copy(next = next))
+                schedule(c, id, next)
+            }
         }
+        save(c, all)
     }
 
     /** The popup that is up and not answered (the screen was off, or no overlay): for HES's own popup page. */
