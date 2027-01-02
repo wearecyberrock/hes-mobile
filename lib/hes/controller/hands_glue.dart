@@ -6,7 +6,7 @@ extension HesHandsGlue on HesController {
     final now = DateTime.now().millisecondsSinceEpoch;
     switch (a.type) {
       case 'keep_going':
-        return keepGoing(steps: a.integer('steps'));
+        return keepGoing(steps: a.integer('steps'), answer: a.str('answer', a.str('info')));
       case 'research':
         return research(a.str('question', a.str('query', a.str('text'))), deep: a.args['deep'] == true);
       case 'scam_check':
@@ -33,13 +33,14 @@ extension HesHandsGlue on HesController {
   }
 
   /// Carries on with the last phone job that was not finished.
-  Future<String> keepGoing({int steps = 0}) async {
+  /// [answer]: what the player said to the question it stopped at.
+  Future<String> keepGoing({int steps = 0, String answer = ''}) async {
     final l = state.ext['lastPhone'];
     if (l is! Map || '${l['left'] ?? ''}'.isEmpty) return 'There is no unfinished phone job.';
     if (DateTime.now().millisecondsSinceEpoch - ((l['at'] as num?)?.toInt() ?? 0) > const Duration(hours: 12).inMilliseconds) return 'The last unfinished job is from too long ago: "${l['goal']}". Ask for it again.';
     return guarded('tools', app: 'phone', target: '${l['goal']}', run: (_) => _phoneTask('${l['goal']}',
         steps: steps > 0 ? steps : null,
-        hints: 'YOU ALREADY STARTED THIS JOB. Only this is left: ${l['left']}. Look at where the phone is now and carry on.${l['sent'] == true ? ' Something may already have been sent or confirmed: check, and never send it twice.' : ''}'));
+        hints: 'YOU ALREADY STARTED THIS JOB. Only this is left: ${l['left']}. Look at where the phone is now and carry on.${answer.isEmpty ? '' : ' You had asked: "${l['asked'] ?? 'what is missing'}". The player answered: "$answer". Do not ask that again.'}${l['sent'] == true ? ' Something may already have been sent or confirmed: check, and never send it twice.' : ''}'));
   }
 
   /// What a finished phone job teaches, and what is left of an unfinished one.
@@ -69,7 +70,7 @@ extension HesHandsGlue on HesController {
         stopped: () => _handsStop,
         onStatus: (s) {
           syncStatus.value = s;
-          unawaited(HesNative.liveTask('Researching', s));
+          unawaited(HesNative.liveTask('Researching', text: s));
         },
       ).run(question.trim(), deep: deep);
       if (r.sources.isNotEmpty) {

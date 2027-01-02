@@ -48,6 +48,7 @@ object HesLive {
 class HesLiveReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         HesLive.show(c, null, "")
+        HesStopButton.hide()
         HesChannel.channel?.let { runCatching { it.invokeMethod("stopTask", null) } }
     }
 }

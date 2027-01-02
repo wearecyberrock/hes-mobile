@@ -140,6 +140,7 @@ object HesChannel {
                     "walkStop" -> result.success(HesWalk.stop(ctx))
                     "liveTask" -> {
                         HesLive.show(ctx, call.argument<String>("title"), call.argument<String>("text") ?: "")
+                        if (call.argument<Boolean>("hands") == true) HesStopButton.show() else if (call.argument<String>("title") == null) HesStopButton.hide()
                         result.success(true)
                     }
                     "calendarRange" -> {

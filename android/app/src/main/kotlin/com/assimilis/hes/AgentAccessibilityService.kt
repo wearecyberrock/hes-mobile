@@ -360,7 +360,7 @@ class AgentAccessibilityService : AccessibilityService() {
         val path = Path()
         path.moveTo(x, y)
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 100))
+            .addStroke(GestureDescription.StrokeDescription(path, HesStopButton.makeRoom(x, y), 100))
             .build()
         return dispatchGesture(gesture, null, null)
     }
@@ -552,7 +552,7 @@ class AgentAccessibilityService : AccessibilityService() {
         path.moveTo(startX, startY)
         path.lineTo(endX, endY)
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+            .addStroke(GestureDescription.StrokeDescription(path, HesStopButton.makeRoom(startX, startY), durationMs))
             .build()
         return dispatchGesture(gesture, null, null)
     }
@@ -562,7 +562,7 @@ class AgentAccessibilityService : AccessibilityService() {
         val path = Path()
         path.moveTo(x, y)
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 1000))
+            .addStroke(GestureDescription.StrokeDescription(path, HesStopButton.makeRoom(x, y), 1000))
             .build()
         return dispatchGesture(gesture, null, null)
     }

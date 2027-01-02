@@ -229,7 +229,8 @@ class HesNative {
   static Future<Map<String, dynamic>> healthRead({int days = 14}) async => (await _call<Map>('healthRead', {'days': days}))?.cast<String, dynamic>() ?? const {};
 
   /// The "HES is working" notification with a STOP button (null takes it away). STOP comes back as 'stopTask'.
-  static Future<void> liveTask(String? title, [String text = '']) => _call('liveTask', {'title': title, 'text': text});
+  /// The notice that HES is at work (null ends it). [hands]: it is working the screen, so a STOP button floats over every app.
+  static Future<void> liveTask(String? title, {String text = '', bool hands = false}) => _call('liveTask', {'title': title, 'text': text, 'hands': hands});
 
   /// Every event between two times, with its id and whether it repeats.
   static Future<List<Map<String, dynamic>>> calendarRange(DateTime from, DateTime to) async {

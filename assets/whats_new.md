@@ -3,6 +3,19 @@
 Newest first. HES reads this after every update and keeps it in its own memory (engine/self_updates.dart).
 Add a section here in the same commit as any change the player can notice, in plain words.
 
+## It listens, reads, and knows when to stop
+- "Read my messages", "what did Mom say", "any new WhatsApp messages": I read them to you, through the speaker too, not only in earbuds. Gmail too when it is connected.
+- "Read my previous messages with Dana": I open the chat, scroll up, and read back who said what.
+- "Read my messages out loud when they come in" makes it a rule. "Stop reading my messages" ends it. The choice is also in System → Devices. Never codes, never in quiet hours.
+- Send me a link and I open it myself: pages, PDFs, and what YouTube, TikTok and X say about a post.
+- A round STOP button floats over every app while I work your phone. Drag it out of the way, or tap it to stop me.
+- When a tap does nothing I do not keep tapping. I try another way, and if that fails too I stop and tell you what did not work.
+- When it is not clear who, which one, or what words, I ask one short question, and your answer carries the job on.
+- I say everything I show, once. I start talking at the first sentence instead of waiting for the whole answer.
+- In a talk I notice sooner that you are finished, and wait longer when your sentence hangs in the air.
+- "Call Mom". You press the last button, or say yes first.
+- I know my way around WhatsApp, Gmail, Messages, Maps, Chrome, Settings, Snapchat, Play Store and Spotify much better.
+
 ## The max upgrade
 - Reminders only remind. "Remind me to take my medicine at 5" pops up with DONE and SNOOZE, and never asks if you woke up.
 - Only wake up alarms run the wake quest and the morning brief. You can switch any alarm between the two in Alarms.

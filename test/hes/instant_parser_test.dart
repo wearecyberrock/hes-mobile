@@ -18,7 +18,7 @@ void main() {
 
   test('an order to read is not a report of reading', () {
     expect(InstantParser.parse('Read the note called Reply from the desktop and tell me what it says.', now: now), isNull);
-    expect(InstantParser.parse('read my last 3 messages', now: now), isNull);
+    expect(one('read my last 3 messages')!.args, {'count': 3});
     expect(one('read 20 pages')!.str('stat'), 'INT');
     expect(one('I read my book')!.str('stat'), 'INT');
   });

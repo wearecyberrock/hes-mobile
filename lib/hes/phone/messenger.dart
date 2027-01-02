@@ -257,26 +257,66 @@ class AppPlaybooks {
 - Follow: the "+" under the creator's picture or "Follow" on the profile.
 - Post (a file HES shared in opens TikTok's editor): tap "Next", tap the description box ("Add description..." / "Describe your post"), type_text, then "Post". Ignore "Drafts".''',
     'whatsapp': '''WHATSAPP (com.whatsapp):
-- Open a chat: tap the search icon ("Search"), type the name, tap the chat.
-- Send: tap the message box ("Message"), type_text, then click_text "Send" (the green arrow's label is "Send").
-- React to a message: long-press is not available; open the chat and reply instead.''',
+- Tabs: Chats, Updates (status and channels), Communities, Calls. If a chat is open, press_back first to see the tabs.
+- Open a chat: in Chats tap the search field or magnifier ("Search"), type the name, tap the person under "Chats" or "Contacts". Two people with the same name: ask.
+- Read: the newest message is at the bottom. Older ones: scroll up. Bubbles on the right are the player's own, on the left the other person's. "Read more" opens a long one.
+- Send: tap the message box ("Message"), type_text, then click_text "Send". The send button only shows when there is text. It went out when the text stands in a bubble and the box is empty.
+- Photo or file: "Attach" (paper clip) → Gallery or Document → pick → "Send". Camera: "Camera".
+- Call: inside the chat, "Voice call" or "Video call" at the top, then "Call" if it asks.
+- Status: Updates tab → "My status" or the camera or pencil button. Someone's status: Updates → their name.
+- Mute, block, clear, view contact: inside the chat, "More options" (three dots).
+- Voice messages cannot be read, only played: say there is one.''',
+    'gmail': '''GMAIL (com.google.android.gm):
+- Find: tap "Search in mail", type (from:name, or words), press_enter, tap the mail. Inboxes and labels: the menu at the top left ("Open navigation drawer").
+- Write: "Compose" → "To" (type the address, tap the suggestion) → "Subject" → "Compose email" → "Send" (paper plane at the top). Answer: open the mail, scroll down, "Reply". Archive, delete: the icons at the top.''',
+    'messages': '''MESSAGES / SMS (com.google.android.apps.messaging or com.samsung.android.messaging):
+- Open the conversation from the list, or "Search" (magnifier). New: "Start chat" (or the pencil), type the name or number, tap it. Write in "Text message", then "Send SMS" or "Send".''',
+    'phone': '''PHONE (dialer): tabs Favorites/Keypad, Recents, Contacts. Missed calls are in Recents. Search a name at the top; tap the phone icon beside the name to call.''',
+    'maps': '''GOOGLE MAPS (com.google.android.apps.maps): "Search here", type, press_enter, tap the place → "Directions" → pick driving, walking or transit → "Start". Share a place: "Share". Close a popup or sheet with press_back.''',
+    'chrome': '''CHROME (com.android.chrome): tap the address bar at the top, type, press_enter. Cookie or sign-in popups: "Reject all", "No thanks" or "Close" first. Tabs: the square with a number. Page menu: "More options".''',
+    'settings': '''SETTINGS: use "Search settings" at the top, type what you want ("battery", "notifications"), tap the result. Samsung groups things under Connections, Display, Apps, Battery.''',
+    'snapchat': '''SNAPCHAT (com.snapchat.android): opens on the camera. Chats: bottom left ("Chat"). Search at the top. In a chat: "Send a chat", type, press_enter. Snaps vanish after opening: open one only when asked.''',
+    'play store': '''PLAY STORE (com.android.vending): "Search apps & games" → type → press_enter → the app → "Install" (or "Update"/"Open"). "Install" turns into "Open" when it is ready. Never tap ads or a price.''',
+    'telegram': '''TELEGRAM (org.telegram.messenger): "Search" (magnifier) → name → chat → "Message" → type → "Send".''',
+    'spotify': '''SPOTIFY (com.spotify.music): "Search" tab at the bottom → "What do you want to listen to?" → type → tap the song, or the round play button on an artist or playlist.''',
     'facebook': '''FACEBOOK (com.facebook.katana):
 - Like: click_text "Like" under the post. Comment: click_text "Comment", type_text, click_text "Post" or "Send".''',
     'x': '''X / TWITTER (com.twitter.android):
 - Like: click_text "Like" under the post. Reply: click_text "Reply", type_text, click_text "Reply" or "Post". Follow: "Follow".''',
   };
 
+  /// How anybody finds their way in an app they do not know.
+  static const general = '''HOW PEOPLE USE A PHONE:
+- Main parts of an app are tabs along the bottom or behind the menu at the top left; "More options" (three dots) holds the rest. A magnifier finds anything faster than scrolling.
+- Lists are longer than the screen: what you look for may be below (scroll down) or, in a chat, above (scroll up). Two screens without news means it is not there.
+- A dialog, sheet, ad or keyboard can cover what you need: deal with it first (close, "Not now", "Skip", press_back). Allow a permission only when the job needs it.
+- After a tap, look at what changed. Nothing changed: the tap did not work. Do not tap the same thing again: try its label, the row around it, another road (search, menu, a shared link) or go back one screen.
+- Before you send, post, buy or delete: check the name at the top and the exact words. Two people or things with that name, or no words given: use "ask".''';
+
+  static final _when = <String, RegExp>{
+    'youtube': RegExp(r'youtube|subscribe|\bvideos?\b(?! call)'),
+    'instagram': RegExp(r'insta|\big\b|\breels?\b'),
+    'tiktok': RegExp(r'tik ?tok'),
+    'whatsapp': RegExp(r'whats ?app|\bwa\b'),
+    'gmail': RegExp(r'g?mail|inbox'),
+    'messages': RegExp(r'\bsms\b|text message|messages app'),
+    'phone': RegExp(r'missed calls?|call log|\bdialer\b|phone app|recent calls'),
+    'maps': RegExp(r'\bmaps?\b|directions|navigate to'),
+    'chrome': RegExp(r'chrome|browser|web ?site|\.com\b'),
+    'settings': RegExp(r'\bsettings?\b'),
+    'snapchat': RegExp(r'snap ?chat|\bsnaps?\b'),
+    'play store': RegExp(r'play store|\b(?:un)?install\b|download (?:the )?\w+ app'),
+    'telegram': RegExp(r'telegram'),
+    'spotify': RegExp(r'spotify'),
+    'facebook': RegExp(r'facebook|\bfb\b'),
+    'x': RegExp(r'twitter|\bx\b|tweet'),
+  };
+
   /// The guides that fit a goal ("like the latest MrBeast video and comment fire" → YouTube's).
   static String forGoal(String goal) {
     final g = goal.toLowerCase();
-    final hits = <String>[];
-    if (g.contains('youtube') || g.contains('subscribe') || g.contains('video')) hits.add(_guides['youtube']!);
-    if (g.contains('insta') || g.contains(' ig ') || g.contains('reel')) hits.add(_guides['instagram']!);
-    if (g.contains('tiktok') || g.contains('tik tok')) hits.add(_guides['tiktok']!);
-    if (g.contains('whatsapp') || g.contains('whats app')) hits.add(_guides['whatsapp']!);
-    if (g.contains('facebook') || g.contains(' fb ')) hits.add(_guides['facebook']!);
-    if (g.contains('twitter') || RegExp(r'\bx\b').hasMatch(g) || g.contains('tweet')) hits.add(_guides['x']!);
-    return hits.isEmpty ? '' : 'APP GUIDE (how these apps are laid out; follow it):\n${hits.join('\n')}';
+    final hits = [for (final x in _when.entries) if (x.value.hasMatch(g)) _guides[x.key]!];
+    return hits.isEmpty ? '' : 'APP GUIDE (how these apps are laid out; follow it):\n${hits.take(3).join('\n')}';
   }
 
   /// A deep link that skips the menus: a YouTube search or video, an Instagram or TikTok profile.

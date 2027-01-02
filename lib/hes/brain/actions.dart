@@ -1,5 +1,6 @@
 import '../engine/addon_seeds.dart';
 import '../engine/engine.dart';
+import '../tools/links.dart';
 import '../engine/models.dart';
 import '../engine/real_class.dart';
 import '../../hub/shadow_brain.dart';
@@ -92,6 +93,9 @@ class BrainAction {
     'block_site', // {site}
     'unblock_site', // {site}
     'read', // {addon, days} or {what: events|meals|quests|facts|sensors|notifications|security|location|wahgwan, days}: the brain asks to see data (handled in HesBrain.think)
+    'messages', // {do: read|chat|aloud, from?, app?, count?, new?, when?: always|earbuds|off}  reads what people wrote (controller/inbox_glue.dart)
+    'call', // {to, app?, video?}  the dialer opens with the number, or the call button in the chat app
+    'open_link', // {url}  opens a web address on the phone
     'send_message', // {app: whatsapp|sms|telegram|<app>, to: name or number, text, send?: true}
     'social', // {app: youtube|instagram|tiktok|facebook|x|<app>, do: like|comment|subscribe|follow|share|search|open, target?, text?}
     'build', // {name, brief, fields?, fullscreen?, perms?, seed?}  the addon builder writes a whole app or game (its own HTML/JS)
@@ -137,7 +141,18 @@ class BrainResult {
   final String source; // instant | assimilis | chatgpt | api | local | offline
   /// Things to draw under the reply: `{"template": "food|workout|panel|object", "title": ..., "data"/"sections"/"html": ...}`.
   final List<Map<String, dynamic>> cards;
-  const BrainResult(this.reply, this.actions, this.source, {this.cards = const []});
+  /// Action names that do not exist: told back to the brain, so nothing is silently not done.
+  final List<String> unknown;
+  const BrainResult(this.reply, this.actions, this.source, {this.cards = const [], this.unknown = const []});
+
+  /// Names a brain makes up for things HES can do.
+  static const _alias = {
+    'message': 'send_message', 'text': 'send_message', 'sms': 'send_message', 'whatsapp': 'send_message', 'send_text': 'send_message', 'send_whatsapp': 'send_message', 'reply': 'send_message', //
+    'read_messages': 'messages', 'read_message': 'messages', 'get_messages': 'messages', 'check_messages': 'messages', 'read_inbox': 'messages', 'inbox': 'messages', //
+    'phone_call': 'call', 'dial': 'call', 'make_call': 'call', 'open_url': 'open_link', 'url': 'open_link', 'browse': 'open_link', 'open_website': 'open_link', //
+    'reminder': 'alert', 'remind': 'alert', 'set_reminder': 'alert', 'popup': 'alert', 'set_alarm': 'alarm', 'launch_app': 'open_app', 'phone': 'phone_task', 'phone_agent': 'phone_task', 'task': 'phone_task', 'screen': 'phone_task', //
+    'search': 'web_search', 'google': 'web_search', 'youtube_search': 'youtube', 'memory': 'remember', 'create_calendar_event': 'calendar', 'event': 'calendar', 'setting': 'set_phone_setting', 'phone_setting': 'set_phone_setting', //
+  };
 
   static final _fence = RegExp(r'```(?:json|hes)?\s*([\s\S]*?)```');
 
@@ -156,11 +171,18 @@ class BrainResult {
     for (final c in candidates) {
       try {
         final j = decode(c);
-        final actions = ((j['actions'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((m) => BrainAction.fromJson(m.cast<String, dynamic>()))
-            .where((a) => types.contains(a.type))
-            .toList();
+        final unknown = <String>[], actions = <BrainAction>[];
+        for (final m in (j['actions'] is List ? j['actions'] as List : j['actions'] is Map ? [j['actions']] : const []).whereType<Map>()) {
+          final a = BrainAction.fromJson({...m.cast<String, dynamic>(), if (m['type'] == null && m['action'] is String) 'type': m['action']});
+          final other = _alias[a.type.toLowerCase()];
+          if (types.contains(a.type)) {
+            actions.add(a);
+          } else if (other != null && types.contains(other)) {
+            actions.add(BrainAction(other, a.args));
+          } else if (a.type.isNotEmpty) {
+            unknown.add(a.type);
+          }
+        }
         final cards = ((j['cards'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) => m.cast<String, dynamic>())
@@ -172,9 +194,12 @@ class BrainResult {
           final outside = text.replaceAll(_fence, '').replaceAll(c, '').trim();
           reply = outside.isNotEmpty ? outside : (actions.isEmpty && cards.isEmpty ? '' : 'Done.');
         }
-        return BrainResult(reply, actions, source, cards: cards);
+        return BrainResult(reply, actions, source, cards: cards, unknown: unknown);
       } catch (_) {}
     }
+    // An answer that was cut off: its words, never the bare code.
+    final cut = first < 0 ? null : RegExp(r'"reply"\s*:\s*"((?:[^"\\]|\\.)*)').firstMatch(text);
+    if (cut != null && cut[1]!.trim().isNotEmpty) return BrainResult(cut[1]!.replaceAll(r'\n', '\n').replaceAll(r'\"', '"').trim(), const [], source);
     return BrainResult(text, const [], source);
   }
 }
@@ -309,8 +334,16 @@ class InstantParser {
       return r('Making ${seed.name}.', [BrainAction('build', {'name': seed.name, 'brief': seed.description, 'seed': seed.id})]);
     }
 
+    // A link belongs to the words around it: only "open <link>" is a command by itself.
+    final go = RegExp(r'^(?:hes,? )?(?:open|launch|go to|visit|take me to|show me) (\S+)$', caseSensitive: false).firstMatch(raw), link = go == null ? null : Links.one(go[1]!);
+    if (link != null) return r('Opening it.', [BrainAction('open_link', {'url': link})]);
+    if (RegExp(r'https?://|\bwww\.').hasMatch(l) && !RegExp(r'^(?:hes,? )?(?:un)?block\b').hasMatch(l)) return null;
+
     final later = _later(raw, l, t);
     if (later != null) return later;
+
+    final mail = _messages(raw, l);
+    if (mail != null) return mail;
 
     // Alarm: "alarm 6:30", "set an alarm for 7am weekdays", "wake me up at 5:45"
     final alarm = RegExp(r'^(?:set (?:an? )?)?(?:alarm|wake me(?: up)?)(?: (?:for|at))? (.+)$').firstMatch(l);
@@ -687,6 +720,52 @@ class InstantParser {
       ]);
     }
 
+    return null;
+  }
+
+  static const _msgApp = r'(?:whats ?app|sms|text|e-?mail|g?mail|telegram|insta(?:gram)?|messenger|signal|discord|snapchat)';
+  static const _msgs = r'(?:messages?|texts?|e-?mails?|g?mails?|dms?|chats?|inbox)';
+
+  /// Reading what people wrote: "read my latest whatsapp messages", "what did Mom say", "read the chat with Sam",
+  /// "read my messages out when they come in".
+  static BrainResult? _messages(String raw, String lower) {
+    final l = lower.replaceFirst(RegExp(r'^(?:(?:hey )?hes,? |please |can you |could you |will you |i want you to |go (?:on|to) whats ?app and (?=read))+'), '').replaceAll(RegExp(r'(?:,? please|,? for me|,? to me|,? out loud|,? aloud)*[.!?]*$'), '').trim();
+    String app(String? x) => x == null ? '' : RegExp('mail').hasMatch(x) ? 'gmail' : x.startsWith('insta') ? 'instagram' : x == 'text' ? 'sms' : x.replaceAll(' ', '');
+    String name(String x) => _words(raw, x.trim()).replaceFirst(RegExp(r"['’]s?$"), '');
+    BrainResult act(Map<String, dynamic> a) => BrainResult('', [BrainAction('messages', {for (final x in a.entries) if (x.value != '') x.key: x.value})], 'instant');
+
+    // By itself, from now on, or no more.
+    if (RegExp('^(?:stop|don.?t|do not|never|quit) (?:reading|read|saying|announcing)(?: me)?(?: out)? (?:my |the |new |incoming |any )*$_msgApp? ?$_msgs(?: (?:out|anymore|any more|by yourself).*)?\$').hasMatch(l)) return act({'do': 'aloud', 'when': 'off'});
+    final auto = RegExp('^(?:always )?(?:read|say|announce)(?: me)?(?: out)? (?:my |the |all |every |new |incoming )*($_msgApp)? ?$_msgs(?: from ([a-z][a-z .\'-]{0,30}?))?(?: out(?: loud)?| aloud| to me)?,? (?:when(?:ever)?|as|every time|each time|once|the moment) (?:they|it|one|i|a|new|messages?)\\b.*\$').firstMatch(l);
+    if (auto != null) return act({'do': 'aloud', 'when': RegExp(r'ear ?(?:buds?|phones?)|airpods?|airbuds?|headphones?').hasMatch(l) ? 'earbuds' : 'always', 'app': app(auto[1]), 'from': auto[2] == null ? '' : name(auto[2]!)});
+
+    // Back in one chat.
+    final on = '(?: (?:on|in|from) ($_msgApp))?';
+    final chat = RegExp('^read(?: me)?(?: back)? (?:my |the |our )?(?:(?:previous|old|older|past|whole|last|recent|latest) )?($_msgApp)? ?(?:chats?|conversations?|convo|thread) (?:with|from|between me and) ([a-z][a-z .\'-]{0,30}?)$on\$').firstMatch(l) ??
+        RegExp('^read(?: me)?(?: back)? (?:my |the )?(?:previous|old|older|past|earlier) ($_msgApp)? ?(?:messages?|texts?) (?:from|with|by|of) ([a-z][a-z .\'-]{0,30}?)$on\$').firstMatch(l);
+    if (chat != null) return act({'do': 'chat', 'from': name(chat[2]!), 'app': app(chat[1] ?? chat[3])});
+    final theirs = RegExp('^read(?: me)? (?!my |the |all |new )([a-z][a-z .-]{0,30}?)[\'’]s? (previous|old|past|earlier|last|latest|new|recent)? ?($_msgApp)? ?(?:messages?|texts?|e-?mails?|chat)$on\$').firstMatch(l);
+    if (theirs != null) {
+      return act({'do': RegExp(r'previous|old|past|earlier').hasMatch(theirs[2] ?? '') || l.contains('chat') ? 'chat' : 'read', 'from': name(theirs[1]!), 'app': app(theirs[3] ?? theirs[4])});
+    }
+
+    // What came in.
+    final read = RegExp('^(?:read|check|show|tell)(?: me)?(?: out)? (?:my |the |all |any )*(?:(latest|last|new|newest|recent|unread) )?(?:(\\d{1,2}|two|three|five|ten) )?($_msgApp)? ?$_msgs(?: from ([a-z][a-z .\'-]{0,30}?))?$on\$').firstMatch(l);
+    if (read != null) {
+      const n = {'two': 2, 'three': 3, 'five': 5, 'ten': 10};
+      final mail = app(read[3] ?? read[5]), who = read[4] ?? '', isApp = RegExp('^$_msgApp\$').hasMatch(who);
+      return act({
+        'from': who.isEmpty || isApp ? '' : name(who),
+        'app': mail.isNotEmpty ? mail : isApp ? app(who) : RegExp('mail').hasMatch(l) ? 'gmail' : '',
+        if (const {'new', 'unread'}.contains(read[1])) 'new': true,
+        if (read[2] != null) 'count': n[read[2]] ?? int.parse(read[2]!),
+      });
+    }
+    final any = RegExp('^(?:do i have|have i got|did i get|are there|is there|got) (?:any )?(?:new |unread )?($_msgApp)? ?$_msgs(?: from ([a-z][a-z .\'-]{0,30}?))?$on\$').firstMatch(l);
+    if (any != null) return act({'new': any[2] == null, 'app': app(any[1] ?? any[3]).isEmpty && l.contains('mail') ? 'gmail' : app(any[1] ?? any[3]), 'from': any[2] == null ? '' : name(any[2]!)});
+    final said = RegExp('^what (?:did|has) (?!i |you |we |they |he |she |it |hes )([a-z][a-z .\'-]{0,30}?) (?:just )?(?:say|said|text|texted|write|written|send|sent|message|messaged)(?: me)?$on\$').firstMatch(l);
+    if (said != null) return act({'from': name(said[1]!), 'app': app(said[2])});
+    if (RegExp(r'^(?:who (?:texted|messaged|wrote(?: to)?|emailed) me|what did i miss)$').hasMatch(l)) return act({'new': true});
     return null;
   }
 

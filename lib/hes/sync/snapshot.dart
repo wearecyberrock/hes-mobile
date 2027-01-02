@@ -32,7 +32,7 @@ class HesSnapshot {
   static const phoneOnly = {'soulBody', 'biometric_raids', 'healthSeen', 'healthAt', 'statTests', 'statLog', 'editUndo', //
     'places', 'placeVisits', 'placeTrips', 'placeTail', 'placeLastSteps', 'placeAsked', 'rooms', //
     'money', 'moneyBudgets', 'moneyRates', 'moneyLearn', 'moneyCur', 'moneyAsked', //
-    'people', 'letters', 'lifeAsk', 'agentNotes', 'leave', 'homeApps', 'homeTiles', 'terminalJobs', 'eventFired', 'wakeFired', 'tv', 'buds', 'budsAt', 'myCard', 'laptopNow', 'clients', 'ideas', 'notes', 'deskAsk', 'calls', 'weather', 'weatherTry'};
+    'people', 'letters', 'lifeAsk', 'agentNotes', 'leave', 'homeApps', 'homeTiles', 'terminalJobs', 'eventFired', 'wakeFired', 'tv', 'buds', 'budsAt', 'myCard', 'laptopNow', 'clients', 'ideas', 'notes', 'deskAsk', 'calls', 'weather', 'weatherTry', 'aloud', 'inboxRead', 'lastPhone'};
 
   /// The only parts of a day record that are synced. Heart, workouts and watch sleep are not here on purpose.
   static const dayKeys = {'done', 'all', 'first', 'xp', 'missed', 'opened', 'screen', 'night', 'pickups', 'steps', 'pull', 'tomorrow'};

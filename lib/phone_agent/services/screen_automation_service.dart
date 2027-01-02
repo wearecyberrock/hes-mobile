@@ -171,7 +171,8 @@ class ScreenAutomationService {
   }
 
   /// Get a highly compressed text description of the screen for the LLM
-  Future<String> getCompressedScreenDescription(String task) async {
+  /// [words]: how much of one text is shown. A job that reads messages needs them whole.
+  Future<String> getCompressedScreenDescription(String task, {int words = 80}) async {
     final nodes = await dumpScreen();
     if (nodes.isEmpty) {
       return 'Could not read screen. Make sure accessibility service is enabled.';
@@ -215,8 +216,8 @@ class ScreenAutomationService {
       }
 
       // Truncate very long text to save tokens
-      if (displayText.length > 50) {
-        displayText = '${displayText.substring(0, 50)}...';
+      if (displayText.length > words) {
+        displayText = '${displayText.substring(0, words)}...';
       }
 
       final tags = <String>[];

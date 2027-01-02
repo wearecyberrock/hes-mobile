@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../assimilis/voice/jarvis_voice.dart';
 import '../native/hes_native.dart';
+import 'speech.dart';
 
 /// The System's voice. Order: Fish Audio straight from the phone (if you saved a Fish key here) →
 /// your Assimilis core voice (Fish JARVIS on the server) → Edge Ryan → the phone's own TTS.
@@ -68,6 +69,8 @@ class HesVoice {
     await _secure.write(key: 'hes_fish_key', value: key.trim());
     if (reference != null && reference.trim().isNotEmpty) await _secure.write(key: 'hes_fish_ref', value: reference.trim());
     if (model != null && model.trim().isNotEmpty) await _secure.write(key: 'hes_fish_model', value: model.trim());
+    _fishRests = DateTime(2000);
+    _cache.clear();
   }
 
   /// Clears every queued line and stops the voice speaking right now.
@@ -77,6 +80,7 @@ class HesVoice {
       if (!item.done.isCompleted) item.done.complete();
     }
     _queue.clear();
+    _now?.grow();
     queued.value = 0;
     final cut = _hushed;
     _hushed = Completer<void>();
@@ -94,11 +98,25 @@ class HesVoice {
 
   /// Speaks [text] in FIFO order so a new output never cuts off the previous one.
   /// Pass [interrupt] true to stop the current line immediately (e.g. user barge-in), or [urgent] true to speak next.
+  /// The same words already being said or waiting are not said a second time.
   Future<void> say(String text, {bool interrupt = false, bool urgent = false}) async {
-    final clean = text.replaceAll(RegExp(r'[\[\]*_#>`|]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    final clean = Speech.clean(text);
     if (clean.isEmpty) return;
     if (interrupt) await stop();
-    final item = _SpeechItem(clean);
+    final twin = [?_now, ..._queue].where((x) => x.whole == clean).firstOrNull;
+    if (twin != null) return twin.done.future;
+    final item = _SpeechItem(clean, speakerOverride != null ? [clean] : Speech.parts(clean));
+    _add(item, urgent: urgent);
+    return item.done.future;
+  }
+
+  /// An answer that is still being written: add its sentences as they come, then close it.
+  LiveSpeech begin() {
+    final item = _SpeechItem('', [])..open = true;
+    return LiveSpeech._(this, item);
+  }
+
+  void _add(_SpeechItem item, {bool urgent = false}) {
     if (urgent) {
       _queue.insert(0, item);
     } else {
@@ -110,9 +128,11 @@ class HesVoice {
       _queue.add(item);
     }
     queued.value = _queue.length;
+    if (_draining && identical(_queue.first, item)) _prime(item, 0);
     unawaited(_drain());
-    return item.done.future;
   }
+
+  _SpeechItem? _now;
 
   Future<void> _drain() async {
     if (_draining) return;
@@ -120,52 +140,76 @@ class HesVoice {
     try {
       while (_queue.isNotEmpty) {
         final gen = _generation;
-        final item = _queue.removeAt(0);
+        final item = _now = _queue.removeAt(0);
         queued.value = _queue.length;
         speaking.value = true;
         try {
-          await Future.any([_speakOnce(item.text, gen), _hushed.future]);
+          await Future.any([_speakItem(item, gen), _hushed.future]);
         } catch (e) {
           debugPrint('[HES voice] speak error: $e');
         } finally {
           if (!item.done.isCompleted) item.done.complete();
+          item.open = false;
         }
       }
     } finally {
+      _now = null;
       _draining = false;
       speaking.value = false;
       queued.value = _queue.length;
     }
   }
 
-  Future<void> _speakOnce(String clean, int gen) async {
-    if (gen != _generation) return;
-    final override = speakerOverride;
-    if (override != null) {
-      await override(clean);
-      return;
-    }
-    final fish = await fishConfig();
-    if (gen != _generation) return;
-    if (fish.key.isNotEmpty) {
-      Uint8List? bytes;
+  /// Says the pieces of [item] one after the other, and makes the sound of the next one while this one plays.
+  Future<void> _speakItem(_SpeechItem item, int gen) async {
+    for (var i = 0; gen == _generation; i++) {
+      while (i >= item.parts.length) {
+        if (!item.open) return;
+        await (item.grew = Completer<void>()).future;
+        if (gen != _generation) return;
+      }
+      final text = item.parts[i], override = speakerOverride;
+      if (override != null) {
+        await override(text);
+        continue;
+      }
+      final bytes = await _prime(item, i);
+      if (gen != _generation) return;
+      if (i + 1 < item.parts.length) {
+        unawaited(_prime(item, i + 1));
+      } else if (!item.open && _queue.isNotEmpty) {
+        unawaited(_prime(_queue.first, 0));
+      }
       try {
-        bytes = _cache[clean] ?? await fishSpeech(clean, fish.key, fish.reference, fish.model);
-        fishError.value = '';
+        bytes == null ? await JarvisVoice.instance.phone(text) : await _play(bytes);
       } catch (e) {
+        debugPrint('[HES voice] could not play: $e'); // the rest is still said
+      }
+    }
+  }
+
+  Future<Uint8List?> _prime(_SpeechItem item, int i) => i >= item.parts.length || speakerOverride != null ? Future.value() : item.audio[i] ??= _sound(item.parts[i]).catchError((_) => null);
+
+  DateTime _fishRests = DateTime(2000);
+
+  /// [text] as sound in the best voice there is; null = the phone's own voice has to say it.
+  Future<Uint8List?> _sound(String text) async {
+    final had = _cache[text];
+    if (had != null) return had;
+    final fish = await fishConfig();
+    if (fish.key.isNotEmpty && DateTime.now().isAfter(_fishRests)) {
+      try {
+        final bytes = await fishSpeech(text, fish.key, fish.reference, fish.model).timeout(const Duration(seconds: 12), onTimeout: () => throw Exception('Fish Audio did not answer in time'));
+        fishError.value = '';
+        if (_cache.length > 60) _cache.remove(_cache.keys.first);
+        return _cache[text] = bytes;
+      } catch (e) {
+        _fishRests = DateTime.now().add(const Duration(minutes: 3)); // the next sentences do not wait for it again
         fishError.value = '$e'.replaceFirst('Exception: ', '');
         debugPrint('[HES voice] Fish Audio failed, using the backup voice: $e');
       }
-      if (gen != _generation) return;
-      if (bytes != null) {
-        if (_cache.length > 60) _cache.remove(_cache.keys.first);
-        _cache[clean] = bytes;
-        await _play(bytes);
-        return;
-      }
     }
-    if (gen != _generation) return;
-    await JarvisVoice.instance.speak(clean);
+    return JarvisVoice.instance.synth(text);
   }
 
   /// MP3 of [text] in the Fish voice [reference]. Throws a message that says what to fix.
@@ -262,15 +306,60 @@ class HesVoice {
     late StreamSubscription sub;
     sub = player.onPlayerComplete.listen((_) {
       if (!done.isCompleted) done.complete();
-      sub.cancel();
     });
-    await player.play(BytesSource(bytes, mimeType: 'audio/mpeg'));
-    await done.future.timeout(const Duration(minutes: 2), onTimeout: () {});
+    try {
+      await player.play(BytesSource(bytes, mimeType: 'audio/mpeg'));
+      // The player says when it is done. If that word never comes, go on after the longest this can take.
+      await done.future.timeout(Duration(seconds: 4 + bytes.length ~/ 4000), onTimeout: () {});
+    } finally {
+      await sub.cancel();
+    }
   }
 }
 
 class _SpeechItem {
-  final String text;
+  final String whole;
+  final List<String> parts;
+  final audio = <int, Future<Uint8List?>>{};
   final Completer<void> done = Completer<void>();
-  _SpeechItem(this.text);
+
+  /// More may come.
+  bool open = false;
+  Completer<void>? grew;
+  _SpeechItem(this.whole, this.parts);
+
+  void grow() {
+    final g = grew;
+    grew = null;
+    if (g != null && !g.isCompleted) g.complete();
+  }
+}
+
+/// One answer being said while it is written.
+class LiveSpeech {
+  final HesVoice _voice;
+  final _SpeechItem _item;
+  bool _queued = false;
+  LiveSpeech._(this._voice, this._item);
+
+  bool get started => _queued;
+
+  void add(String text) {
+    final clean = Speech.clean(text);
+    if (clean.isEmpty || !_item.open || _item.done.isCompleted) return;
+    _item.parts.addAll(Speech.parts(clean));
+    if (!_queued) {
+      _queued = true;
+      _voice._add(_item);
+    } else if (identical(_voice._now, _item)) {
+      unawaited(_voice._prime(_item, _item.parts.length - 1));
+    }
+    _item.grow();
+  }
+
+  void close() {
+    _item.open = false;
+    _item.grow();
+    if (!_queued && !_item.done.isCompleted) _item.done.complete();
+  }
 }

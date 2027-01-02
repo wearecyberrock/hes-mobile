@@ -125,6 +125,31 @@ void main() {
     expect(taps, ['Dana Brown', 'Send']);
   });
 
+  test('a tap that does nothing is not repeated for ever: it is told, replanned, and then it stops and says so', () async {
+    final (ex, b) = agent([
+      (_) => act('open_app', {'app_name': 'WhatsApp'}),
+      (_) => act('click_text', {'text': 'Search'}), // on this phone it does nothing
+    ], [plan, '{"parts":[{"do":"search for Dana","check":""}]}']);
+    final r = await ex.executeTask('Find Dana Brown in WhatsApp and send her: hi');
+    expect(b.prompts.length, lessThan(25), reason: 'it went on until the step limit before');
+    expect(taps.where((t) => t == 'Search').length, lessThan(10));
+    expect(b.prompts.join(), contains('BLOCKED'));
+    expect(b.plans.length, greaterThan(1), reason: 'it looked for another way');
+    expect(r, anyOf(contains('not working'), contains('Stopped at')));
+    expect(ex.report.ok, isFalse);
+  });
+
+  test('a reading job gives the words back, also when the agent answers in plain words', () async {
+    final (ex, _) = agent([
+      (_) => act('open_app', {'app_name': 'WhatsApp'}),
+      (_) => act('click_text', {'text': 'Dana Brown'}),
+      (_) => 'The last message from Dana Brown says: see you at 8.',
+    ], ['{"parts":[{"do":"read it","check":""}]}']);
+    final r = await ex.executeTask('Open WhatsApp and read me the last message from Dana Brown');
+    expect(r, contains('see you at 8'));
+    expect(r, isNot(contains('could not understand')));
+  });
+
   test('stuck: tries another way, up to three times, then says where it stopped', () async {
     final said = <String>[];
     final (ex, b) = agent([(_) => act('stuck', {})], [plan, '{"parts":[{"do":"search for Dana","check":""}]}'], said: said);

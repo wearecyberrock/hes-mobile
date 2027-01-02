@@ -223,3 +223,56 @@ class StepLedger {
       ? ''
       : 'SO FAR (one line per step, newest last${_dropped > 0 ? '; $_dropped earlier steps not shown' : ''}):\n${_lines.join('\n')}';
 }
+
+/// Notices that the phone agent is going round in circles: the same move on the same screen, or move after move that
+/// changes nothing.
+class Rut {
+  final _tries = <String, List<Set<String>>>{};
+  int _misses = 0;
+
+  /// Moves in a row that changed nothing before another way is planned.
+  static const limit = 3;
+
+  /// Looking and waiting may be repeated; a list is scrolled many times.
+  static const _free = {'wait', 'scroll', 'swipe', 'done', 'ask', 'stuck', 'press_home'};
+
+  /// A move in words that stay the same when the numbers on the screen shift.
+  static String name(String action, Map<String, dynamic> p, ScreenIndex screen) {
+    String label(UiElement? x) => x == null ? '' : (x.label.isEmpty ? '${(x.cx / 40).round()},${(x.cy / 40).round()}' : '"${x.label.length > 40 ? x.label.substring(0, 40) : x.label}"');
+    final i = (p['index'] as num?)?.toInt(), at = i == null ? null : screen.byIndex(i);
+    return switch (action) {
+      'tap' => 'tapping ${at == null ? '[$i]' : label(at)}',
+      'click_text' => 'tapping "${p['text'] ?? ''}"',
+      'click_at' => 'tapping ${() {
+          final x = (p['x'] as num?)?.toDouble() ?? 0, y = (p['y'] as num?)?.toDouble() ?? 0, hit = screen.hitTest(x, y);
+          return hit == null ? '${(x / 40).round()},${(y / 40).round()}' : label(hit);
+        }()}',
+      'type_into' || 'type_text' => 'typing "${p['text'] ?? ''}"',
+      'open_app' => 'opening ${p['app_name'] ?? ''}',
+      _ => action.replaceAll('_', ' '),
+    };
+  }
+
+  static Set<String> _words(String screen) => screen.toLowerCase().split(RegExp(r'[^a-z0-9\u00c0-\uffff]+')).where((w) => w.length > 1 && !RegExp(r'^\d+$').hasMatch(w)).toSet();
+
+  /// Nearly the same screen: a clock, "typing" or one new word does not make it another one.
+  static bool _same(Set<String> a, Set<String> b) {
+    final all = a.union(b).length;
+    return all == 0 || a.intersection(b).length / all >= 0.94;
+  }
+
+  /// This move was done twice already on this screen, and here we are again.
+  bool spent(String move, String screen) {
+    if (_free.contains(move.replaceAll(' ', '_'))) return false;
+    final now = _words(screen);
+    return (_tries[move] ?? const []).where((x) => _same(x, now)).length >= 2;
+  }
+
+  void tried(String move, String screen) => (_tries[move] ??= []).add(_words(screen));
+  void miss() => _misses++;
+  void hit() => _misses = 0;
+  bool get stuck => _misses >= limit;
+
+  /// A new plan starts with a clean count; what was tried stays known.
+  void fresh() => _misses = 0;
+}

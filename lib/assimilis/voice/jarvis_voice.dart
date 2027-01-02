@@ -94,50 +94,70 @@ class JarvisVoice {
     return true;
   }
 
-  /// Speak and wait until finished.
-  Future<void> speak(String text) async {
+  final _rest = <String, DateTime>{};
+  bool _rests(String voice) => _rest[voice]?.isAfter(DateTime.now()) ?? false;
+  void _tire(String voice) => _rest[voice] = DateTime.now().add(const Duration(minutes: 3));
+
+  /// [text] as sound: the core's own voice, else Edge. Null when only the phone's own voice is left ([phone]).
+  /// A voice that did not answer rests for three minutes, so the next sentence does not wait for it again.
+  Future<Uint8List?> synth(String text) async {
+    final clean = _speechText(text);
+    if (clean.isEmpty) return null;
+    final s = await AssimilisSettings.get();
+    final p = personas[s.persona] ?? personas['jarvis']!;
+    Uint8List keep(String key, Uint8List b) {
+      if (_cache.length > 40) _cache.remove(_cache.keys.first);
+      return _cache[key] = b;
+    }
+
+    // 1. The core's own voice from your Hermes (Fish JARVIS if the server has a key, else its Edge voice).
+    if (s.blob('voice_source') != 'phone' && !_rests('core') && await HermesLink.instance.configured) {
+      final key = 'core|$clean', had = _cache[key];
+      if (had != null) return had;
+      try {
+        final bytes = await HermesLink.instance.speak(clean, persona: s.persona).timeout(const Duration(seconds: 9));
+        if (bytes != null && bytes.isNotEmpty) return keep(key, bytes);
+      } catch (_) {}
+      _tire('core');
+    }
+    // 2. Edge Ryan straight from the phone.
+    if (s.edgeVoice && !_rests('edge')) {
+      final key = '${p.voice}|$clean', had = _cache[key];
+      if (had != null) return had;
+      try {
+        return keep(key, await EdgeTts.synthesize(clean, voice: p.voice, ratePercent: p.rate, pitchHz: p.pitch, timeout: const Duration(seconds: 9)));
+      } catch (_) {
+        _tire('edge'); // offline, or Edge changed its handshake
+      }
+    }
+    return null;
+  }
+
+  /// The phone's own voice, which works offline. Completes when it is finished.
+  Future<void> phone(String text) async {
     final clean = _speechText(text);
     if (clean.isEmpty) return;
-    await stop();
-    final me = _said;
     _used = true;
     final s = await AssimilisSettings.get();
     final p = personas[s.persona] ?? personas['jarvis']!;
-    speakingStream.add(true);
     try {
-      // 1. The core's own voice from your Hermes (Fish JARVIS if the server has a key, else its Edge voice).
-      if (s.blob('voice_source') != 'phone' && await HermesLink.instance.configured) {
-        try {
-          final key = 'core|$clean';
-          final bytes = _cache[key] ?? await HermesLink.instance.speak(clean, persona: s.persona);
-          if (me != _said) return;
-          if (bytes != null && bytes.isNotEmpty) {
-            _cache[key] = bytes;
-            await _play(bytes);
-            return;
-          }
-        } catch (_) {}
-      }
-      // 2. Edge Ryan straight from the phone.
-      if (s.edgeVoice) {
-        try {
-          final key = '${p.voice}|$clean';
-          final bytes = _cache[key] ??
-              await EdgeTts.synthesize(clean, voice: p.voice, ratePercent: p.rate, pitchHz: p.pitch);
-          if (_cache.length > 40) _cache.remove(_cache.keys.first);
-          _cache[key] = bytes;
-          if (me != _said) return;
-          await _play(bytes);
-          return;
-        } catch (_) {
-          // Offline or Edge changed its handshake: fall through to the phone voice.
-        }
-      }
-      if (me != _said) return;
-      final tts = await _ensureTts(p.locale, p.rate, p.pitch);
-      await tts.speak(clean);
+      await (await _ensureTts(p.locale, p.rate, p.pitch)).speak(clean);
     } catch (_) {
       _ttsReady = false;
+    }
+  }
+
+  /// Speak and wait until finished.
+  Future<void> speak(String text) async {
+    if (_speechText(text).isEmpty) return;
+    await stop();
+    final me = _said;
+    _used = true;
+    speakingStream.add(true);
+    try {
+      final bytes = await synth(text);
+      if (me != _said) return;
+      bytes == null ? await phone(text) : await _play(bytes);
     } finally {
       if (me == _said) speakingStream.add(false);
     }

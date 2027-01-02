@@ -63,6 +63,7 @@ class _HesShellState extends State<HesShell> {
             hes.nativeEvent(m);
           case 'stopTask':
             hes.stopHands();
+            hes.stopAnswer();
           case 'jobDue':
             await hes.jobsTick();
           case 'alertEvent':
