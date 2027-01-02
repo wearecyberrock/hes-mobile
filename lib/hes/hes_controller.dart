@@ -56,6 +56,7 @@ import 'engine/alerts.dart';
 import 'engine/calendar.dart';
 import 'engine/fixer.dart';
 import 'engine/act_log.dart';
+import 'engine/last_made.dart';
 import 'engine/manner.dart';
 import 'engine/missions.dart';
 import 'engine/money.dart';
@@ -1498,6 +1499,60 @@ class HesController extends GetxService with WidgetsBindingObserver {
   }
 
   /// Puts an answer in the chat it belongs to, even when another chat has been opened meanwhile.
+  /// What the last answer set, for "make it 11" and "cancel that" right after it (engine/last_made.dart).
+  final List<LastMade> _made = [];
+
+  /// Moves or removes the thing that was just set, and says what the phone holds now.
+  Future<String> _changeMade(LastMade m, DateTime? to) async {
+    // The calendar entry that was written with it goes along.
+    if (m.at case final was?) {
+      for (final ev in await HesNative.calendarRange(was, was.add(const Duration(minutes: 1)))) {
+        if ('${ev['title']}'.toLowerCase() != m.title.toLowerCase() || ev['start'] != was.millisecondsSinceEpoch || ev['repeats'] == true) continue;
+        final long = Duration(milliseconds: ((ev['end'] as num?) ?? 0).toInt() - was.millisecondsSinceEpoch);
+        await HesNative.changeEvent('${ev['id']}', start: to, end: to?.add(long), delete: to == null);
+      }
+    }
+    if (m.kind == 'alarm') {
+      final al = state.alarms.where((a) => a.id == m.id).firstOrNull;
+      if (al == null) return 'That alarm is already gone.';
+      if (to == null) {
+        state.alarms.remove(al);
+      } else {
+        al
+          ..hour = to.hour
+          ..minute = to.minute;
+      }
+      await scheduleAlarms();
+      final next = to == null ? null : al.nextFire(DateTime.now());
+      if (to != null) _made.add(LastMade(kind: m.kind, id: m.id, title: m.title, at: to, setAt: DateTime.now()));
+      return to == null ? 'Alarm "${m.title}" is cancelled.' : 'Alarm "${m.title}" moved. It rings ${next == null ? 'at ${to.hour}:${'${to.minute}'.padLeft(2, '0')}' : dayAndTime(next, DateTime.now())}.';
+    }
+    if (to == null) {
+      await HesNative.alertCancel(m.id);
+      await refreshPopups();
+      return popups.any((p) => p['id'] == m.id) ? 'I could not cancel "${m.title}". Remove it in System → Popups.' : 'Reminder "${m.title}" is cancelled.';
+    }
+    final raw = {...m.args, 'id': m.id, 'at': to.toIso8601String()}..removeWhere((k, _) => const ['in', 'in_minutes', 'minutes', 'time'].contains(k));
+    final said = await setPopup(raw);
+    if (!said.startsWith('Popup "')) return said;
+    _remember('alert', raw);
+    final next = popups.where((p) => p['id'] == m.id).map((p) => p['state'] is Map ? (p['state'] as Map)['next'] : null).whereType<num>().firstOrNull;
+    return 'Moved. I will remind you ${dayAndTime(next != null && next > 0 ? DateTime.fromMillisecondsSinceEpoch(next.toInt()) : to, DateTime.now())}: ${m.title}.';
+  }
+
+  void _remember(String kind, Map<String, dynamic> args) {
+    final now = DateTime.now();
+    if (kind == 'alarm') {
+      final al = state.alarms.lastOrNull;
+      if (al != null) _made.add(LastMade(kind: kind, id: al.id, title: al.label, at: al.nextFire(now), setAt: now));
+      return;
+    }
+    final p = popups.where((p) => p['owner'] == 'hes').fold<Map<String, dynamic>?>(null, (a, b) => a == null || ((b['createdAt'] as num?) ?? 0) >= ((a['createdAt'] as num?) ?? 0) ? b : a);
+    if (p == null) return;
+    final at = ((p['at'] as num?) ?? 0).toInt();
+    _made.add(LastMade(kind: kind, id: '${p['id']}', title: '${p['title']}', at: at > 0 ? DateTime.fromMillisecondsSinceEpoch(at) : null, args: args, setAt: now));
+  }
+
   ChatLine _answer(String? sid, ChatLine line) {
     final s = sid == null || sid == sessions?.currentId ? null : sessions?.all.where((x) => x.id == sid).firstOrNull;
     if (s == null) {
@@ -1530,6 +1585,18 @@ class HesController extends GetxService with WidgetsBindingObserver {
   Future<ChatLine?> send(String text, {String? imagePath, String? skill, String? shown, bool voice = false, bool aloud = false, String screen = ''}) async {
     final t = text.trim();
     if (t.isEmpty && imagePath == null) return null;
+    final made = _made.length == 1 ? _made.single : null;
+    _made.clear();
+    final wants = imagePath == null && skill == null && !busy.value ? made?.wants(t, DateTime.now()) : null;
+    if (made != null && wants != null) {
+      unawaited(HesVoice.instance.stop());
+      chat.add(ChatLine(true, shown ?? t));
+      final words = await run(BrainAction(wants is DateTime ? 'alert_move' : 'alert_undo', {'kind': made.kind, 'id': made.id, 'title': made.title, if (wants is DateTime) 'at': wants.toIso8601String()}), player: t, made: made);
+      final said = _answer(sessions?.currentId, ChatLine(false, words ?? 'Done.', source: 'instant'));
+      if (state.settings.voiceOn || aloud) unawaited(HesVoice.instance.say(said.text));
+      changed();
+      return said;
+    }
     if (imagePath == null && skill == null && InstantParser.isStop(t) && _stopNow(t, shown, always: busy.value || handsBusy || HesVoice.instance.speaking.value)) return null;
     if (imagePath == null && skill == null && t.startsWith('/') && await _slash(t)) return null;
     if (imagePath == null && skill == null && DiagramSpec.asksForPlan(t)) {
@@ -1821,8 +1888,8 @@ class HesController extends GetxService with WidgetsBindingObserver {
   /// Runs one action. Returns a short result line for the chat (or null).
   /// [player]: the player's own words, only when they are talking to the Core; [agreed]: the Council let it through.
   /// Does one action and writes it in the action log, with what really changed (engine/act_log.dart).
-  Future<String?> run(BrainAction a, {String? imagePath, List<VideoHit>? videos, List<WebHit>? links, String? player, bool agreed = false}) async {
-    Future<String?> go() => _run(a, imagePath: imagePath, videos: videos, links: links, player: player, agreed: agreed);
+  Future<String?> run(BrainAction a, {String? imagePath, List<VideoHit>? videos, List<WebHit>? links, String? player, bool agreed = false, LastMade? made}) async {
+    Future<String?> go() => made != null ? _changeMade(made, DateTime.tryParse(a.str('at'))) : _run(a, imagePath: imagePath, videos: videos, links: links, player: player, agreed: agreed);
     // Inside an action that is already being logged, its changes are part of that one.
     if (agreed) return go();
     return logged('HES', a.type, a.args, player == 'button' ? 'You pressed a button' : player ?? 'By itself', go);
@@ -1947,6 +2014,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
         // Only an alarm for waking up runs the wake quest. Anything else that rings is a plain alarm.
         final al = eng.addAlarm(a.integer('hour', 7).clamp(0, 23), a.integer('minute').clamp(0, 59), weekdays: days, label: a.str('label', 'Wake up'), wakeQuest: a.args['wake'] is bool ? a.args['wake'] as bool : null);
         await scheduleAlarms();
+        _remember('alarm', a.args);
         if (!await HesNative.canExactAlarm()) return 'Allow "Alarms & reminders" for HES so it rings on time: System → Permissions.';
         final next = al.nextFire(DateTime.now());
         return next == null ? null : 'Rings ${_when(next)}.';
@@ -2005,7 +2073,9 @@ class HesController extends GetxService with WidgetsBindingObserver {
       case 'costs':
         return costCheck(report: true);
       case 'alert':
-        return setPopup(a.args);
+        final said = await setPopup(a.args);
+        if (said.startsWith('Popup "')) _remember('alert', a.args);
+        return said;
       case 'alert_cancel':
         return cancelPopup(a.str('id', a.str('title', a.str('match'))));
       case 'alert_bump':

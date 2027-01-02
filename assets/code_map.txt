@@ -84,6 +84,7 @@ lib/hes/engine/fixer.dart | THE FIXER's memory: what went wrong on the phone and
 lib/hes/engine/home.dart | What the home page is about right now. | HomeFace, HomeAct, HomeNow
 lib/hes/engine/icm_memory.dart | One structured memory fact in HES's Hermes/ICM 3-tier memory system. | MemoryFact, MemoryEpisode, SoulBodyProfile, IcmMemory
 lib/hes/engine/jobs.dart | SCHEDULED JOBS: something HES does by itself later ("at 5pm text Mom I'm on my way", "every weekday at 6 read me my brief", "tonight at 9 post it"). | Job, Jobs
+lib/hes/engine/last_made.dart |  | LastMade
 lib/hes/engine/life.dart | Three things HES keeps for the player besides the plan: the PEOPLE who matter, the DECISIONS they made and what came of them, and LETTERS from past t… | LifeBook
 lib/hes/engine/manner.dart | HOW HES TALKS: how loud, how much, and how hard it pushes. | Manner
 lib/hes/engine/missions.dart | One big goal HES works on over days, one step at a time. | Mission, Missions

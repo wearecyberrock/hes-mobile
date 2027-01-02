@@ -347,7 +347,12 @@ class InstantParser {
       .replaceAll(RegExp(r'^[\s,.;:!?-]+|[\s,.;:!?-]+$'), '');
 
   /// "remind me every day at 8am to drink water", "set a reminder for 6:30 pm to study", "don't let me forget the dentist on January 15".
-  static BrainResult? _reminder(String raw, DateTime now) {
+  static BrainResult? _reminder(String said0, DateTime now) {
+    var raw = said0;
+    // The time first: "every monday at 9 remind me take out the garbage".
+    if (RegExp(r'^(.{3,50}?),? remind me (.+)$', caseSensitive: false).firstMatch(raw) case final f?) {
+      if (When.find(f[1]!, now)?.rest.trim().isEmpty ?? false) raw = 'remind me ${f[1]} to ${f[2]!.replaceFirst(RegExp(r'^to ', caseSensitive: false), '')}';
+    }
     final m = RegExp(r"^(?:remind me|(?:set|make|create|add)(?: me)?(?: an?| the)? reminder|(?:do not|don'?t|don’t) let me forget)\b(.+)$", caseSensitive: false).firstMatch(raw);
     if (m == null) return null;
     // With a place, a person or an event in it ("when I get home", "before my exam") the brain sets it: no clock time is meant.
