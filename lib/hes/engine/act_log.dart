@@ -73,9 +73,9 @@ class ActLog {
 
   List<Map<String, dynamic>> get all => [for (final x in (ext['acts'] as List? ?? const [])) if (x is Map) x.cast<String, dynamic>()];
 
-  void add({required String type, required Map<String, dynamic> args, required String asked, required String? said, required List<String> changed, required int now, bool failed = false}) {
+  void add({String by = 'HES', required String type, required Map<String, dynamic> args, required String asked, required String? said, required List<String> changed, required int now, bool failed = false}) {
     final what = [for (final x in args.entries) if (x.value is! Map && x.value is! List && '${x.value}'.isNotEmpty) '${x.key}: ${_secret(x.key) ? '(hidden)' : _cut(x.value, 60)}'].take(6).join(', ');
-    final l = [...all, {'at': now, 'type': type, 'what': what, 'asked': _cut(asked, 160), 'said': _cut(said, 240), 'changed': changed.take(6).toList(), if (failed) 'failed': true}];
+    final l = [...all, {'at': now, 'by': by, 'type': type, 'what': what, 'asked': _cut(asked, 160), 'said': _cut(said, 240), 'changed': changed.take(6).toList(), if (failed) 'failed': true}];
     ext['acts'] = l.length > max ? l.sublist(l.length - max) : l;
   }
 
@@ -101,5 +101,5 @@ class ActLog {
         _ => 'Done on the phone, not in my data. Look there to be sure.',
       };
 
-  static String line(Map x) => '${x['type']}${'${x['what']}'.isEmpty ? '' : ' (${x['what']})'}. I said: ${'${x['said']}'.isEmpty ? 'nothing' : x['said']}. ${proofLine(x)}';
+  static String line(Map x) => '${x['by'] ?? 'HES'}: ${x['type']}${'${x['what']}'.isEmpty ? '' : ' (${x['what']})'}. I said: ${'${x['said']}'.isEmpty ? 'nothing' : x['said']}. ${proofLine(x)}';
 }

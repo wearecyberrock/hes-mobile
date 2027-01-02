@@ -38,6 +38,15 @@ void main() {
     expect(ActLog.proof({'type': 'read', 'changed': const []}), 'looked');
   });
 
+  test('an agent and an automatic answer are logged too, once each', () async {
+    final hes = made();
+    await hes.guarded('tools', app: 'toolkit', target: 'agent CLI', text: 'open_app', run: (_) async => 'opened');
+    final l = ActLog(hes.state.ext).all;
+    expect((l.single['by'], l.single['type'], l.single['said']), ('Agent CLI', 'tools', 'opened'));
+    await hes.logged('HES', 'message', const {}, 'x', () => hes.guarded('tools', run: (_) async => 'sent'));
+    expect(ActLog(hes.state.ext).all.length, 2);
+  });
+
   test('a reminder says its day in a way that can only mean one day', () {
     final now = DateTime(2027, 1, 2, 12);
     expect(HesController.dayAndTime(DateTime(2027, 1, 2, 14, 5), now), 'today at 14:05');

@@ -643,7 +643,13 @@ class HesController extends GetxService with WidgetsBindingObserver {
   /// Runs one outward action of [kind] (send, comment, like, post, tools) under AUTO MODE: on and within its limits,
   /// HES waits out the human pace, opens a short native grant for that kind only, and acts; otherwise the
   /// on-device Allow card asks as before. Either way it lands in the action log.
-  Future<String> guarded(String kind, {String app = '', String target = '', String text = '', List<String> packages = const [], required Future<String> Function(bool auto) run}) async {
+  Future<String> guarded(String kind, {String app = '', String target = '', String text = '', List<String> packages = const [], required Future<String> Function(bool auto) run}) {
+    Future<String> go() => _guarded(kind, app: app, target: target, text: text, packages: packages, run: run);
+    // An agent CLI or an automatic answer comes in here without going through [run].
+    return _logging > 0 ? go() : logged(target == 'agent CLI' ? 'Agent CLI' : 'HES', kind, {'app': app, 'to': target, 'text': text}, 'By itself', go);
+  }
+
+  Future<String> _guarded(String kind, {String app = '', String target = '', String text = '', List<String> packages = const [], required Future<String> Function(bool auto) run}) async {
     var check = AutoMode(state.ext).check(kind, now: DateTime.now().millisecondsSinceEpoch);
     if (check.auto && check.waitMs > 0) {
       syncStatus.value = 'Pacing like a person: next ${AutoMode.labels[kind]?.toLowerCase()} in ${(check.waitMs / 1000).ceil()} s';
@@ -1816,22 +1822,33 @@ class HesController extends GetxService with WidgetsBindingObserver {
   /// [player]: the player's own words, only when they are talking to the Core; [agreed]: the Council let it through.
   /// Does one action and writes it in the action log, with what really changed (engine/act_log.dart).
   Future<String?> run(BrainAction a, {String? imagePath, List<VideoHit>? videos, List<WebHit>? links, String? player, bool agreed = false}) async {
+    Future<String?> go() => _run(a, imagePath: imagePath, videos: videos, links: links, player: player, agreed: agreed);
     // Inside an action that is already being logged, its changes are part of that one.
-    if (agreed) return _run(a, imagePath: imagePath, videos: videos, links: links, player: player, agreed: true);
+    if (agreed) return go();
+    return logged('HES', a.type, a.args, player == 'button' ? 'You pressed a button' : player ?? 'By itself', go);
+  }
+
+  int _logging = 0;
+
+  /// Writes what [by] did in the action log: HES, an add-on or an agent CLI. The same check for all of them.
+  Future<T> logged<T extends String?>(String by, String type, Map<String, dynamic> args, String asked, Future<T> Function() go) async {
     // Reminders are kept by Android: read back from there, so the log shows what the phone really holds.
-    Future<Map<String, String>> snap() async => ActLog.snap({...state.toJson(), if (a.type.startsWith('alert')) 'reminders': await refreshPopups()});
+    Future<Map<String, String>> snap() async => ActLog.snap({...state.toJson(), if (type.startsWith('alert')) 'reminders': await refreshPopups()});
     final was = await snap();
     String? said;
     var failed = true;
+    _logging++;
     try {
-      said = await _run(a, imagePath: imagePath, videos: videos, links: links, player: player);
+      final r = await go();
+      said = r;
       failed = false;
-      return said;
+      return r;
     } catch (err) {
       said = _plainError(err);
       rethrow;
     } finally {
-      ActLog(state.ext).add(type: a.type, args: a.args, asked: player == 'button' ? 'You pressed a button' : player ?? 'By itself', said: said, changed: ActLog.diff(was, await snap()), now: DateTime.now().millisecondsSinceEpoch, failed: failed);
+      _logging--;
+      ActLog(state.ext).add(by: by, type: type, args: args, asked: asked, said: said, changed: ActLog.diff(was, await snap()), now: DateTime.now().millisecondsSinceEpoch, failed: failed);
       changed();
     }
   }
@@ -4210,7 +4227,7 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
       case 'alert':
         final spec = m['spec'] is Map ? Map<String, dynamic>.from(m['spec'] as Map) : <String, dynamic>{};
         spec.remove('addon'); // its own popup is tied to itself
-        final said = await setPopup(spec, addon: addon);
+        final said = await logged('${addon['name']}', 'alert', spec, 'The add-on did this', () => setPopup(spec, addon: addon));
         if (!said.startsWith('Popup "')) return {'error': said};
         String? id;
         try {
@@ -4218,7 +4235,7 @@ Answer ONLY JSON: {"youtube_title":"under 70 chars","youtube_description":"2-4 s
         } catch (_) {}
         return {'ok': true, 'id': id, 'said': said};
       case 'alert_cancel':
-        final said = await cancelPopup('${m['alert'] ?? ''}', owner: owner);
+        final said = await logged('${addon['name']}', 'alert_cancel', {'alert': m['alert']}, 'The add-on did this', () => cancelPopup('${m['alert'] ?? ''}', owner: owner));
         return said.endsWith('removed.') ? {'ok': true} : {'error': said};
       case 'alert_bump':
         final said = await bumpPopup('${m['alert'] ?? ''}', '${m['why'] ?? '${addon['name']} saw it was not done'}', owner: owner);

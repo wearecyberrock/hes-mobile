@@ -151,7 +151,7 @@ class _TeamViewState extends State<TeamView> {
             padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
             accent: _proofColor(x),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${_when(x['at'])} · ${x['asked']}', style: AssimilisBrand.body(11, color: AssimilisBrand.muted)),
+              Text('${x['by'] ?? 'HES'} · ${_when(x['at'])} · ${x['asked']}', style: AssimilisBrand.body(11, color: AssimilisBrand.muted)),
               Text('${'${x['type']}'.replaceAll('_', ' ')}${'${x['what']}'.isEmpty ? '' : ' · ${x['what']}'}', style: AssimilisBrand.body(13.5, w: FontWeight.w600)),
               if ('${x['said']}'.isNotEmpty) Text('I said: ${x['said']}', style: dim),
               Text(ActLog.proofLine(x), style: AssimilisBrand.body(12.5, color: _proofColor(x))),
