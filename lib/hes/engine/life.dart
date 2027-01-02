@@ -11,7 +11,9 @@ class LifeBook {
 
   List<Map<String, dynamic>> _l(String k) => [for (final x in (ext[k] is List ? ext[k] as List : const [])) if (x is Map) x.cast<String, dynamic>()];
   static String _cut(String t, int n) => t.length > n ? t.substring(0, n) : t;
-  static String newId(String p, int now) => '$p${now.toRadixString(36)}${Random().nextInt(1296).toRadixString(36)}';
+  static int _idSeq = Random().nextInt(1296);
+  /// Counts on, so two things written in the same moment never share an id (the second was changed with the first).
+  static String newId(String p, int now) => '$p${now.toRadixString(36)}${(_idSeq = (_idSeq + 1) % 1296).toRadixString(36).padLeft(2, '0')}';
   static String _n(String s) => s.toLowerCase().replaceAll(RegExp(r"[^a-z0-9' ]"), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
   static const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 

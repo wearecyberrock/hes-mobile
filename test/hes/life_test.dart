@@ -57,6 +57,10 @@ void main() {
     });
   });
 
+  test('things written in the same moment never share an id', () {
+    expect({for (var i = 0; i < 1000; i++) LifeBook.newId('d', 1)}.length, 1000);
+  });
+
   test('decisions: asked later, judged, and the lesson comes back', () {
     final l = LifeBook({});
     for (var i = 0; i < 4; i++) {

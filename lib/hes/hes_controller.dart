@@ -1645,6 +1645,7 @@ class HesController extends GetxService with WidgetsBindingObserver {
       final r = await Future.any<BrainResult?>([thought, halt.future.then((_) => null)]);
       if (r == null) return _answer(sid, ChatLine(false, 'Stopped.', source: 'system'));
       beat?.cancel();
+      if (r.source != 'instant') Manner(state.ext, DateTime.now()).answered();
       final (words, drawn) = DiagramSpec.lift(r.reply);
       writing.value = words;
       feed.finish(words);

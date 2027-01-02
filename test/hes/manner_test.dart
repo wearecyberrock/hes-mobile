@@ -44,6 +44,16 @@ void main() {
     expect(p, allOf(contains('PUSH HARD'), contains('at most 40 words'), isNot(contains('under 80 words'))));
   });
 
+  test('it pushes once, then waits before it pushes again', () {
+    final ext = days([8, 8, 8, 8, 8, 8, 8, 2, 2, 2]);
+    expect(Manner(ext, noon).brief(), contains('PUSH HARD'));
+    Manner(ext, noon).answered();
+    final soon = Manner(ext, noon.add(const Duration(minutes: 5)));
+    expect(soon.brief(), allOf(contains('DO NOT PUSH'), isNot(contains('PUSH HARD'))));
+    soon.answered(); // an answer without a push does not make it wait longer
+    expect(Manner(ext, noon.add(const Duration(minutes: 31))).brief(), contains('PUSH HARD'));
+  });
+
   test('the phone is turned up only when it stands lower, and never into headphones', () {
     final m = Manner({'manner': {'loudness': 'max'}}, noon);
     expect(m.volumeFor(at: 30, headphones: false), 100);

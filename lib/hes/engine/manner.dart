@@ -46,14 +46,23 @@ class Manner {
     return headphones || at == null || at >= want ? null : want;
   }
 
+  /// Minutes before HES may push again: the same "eat and do your push-ups" under every answer is only noise.
+  int get _rest => const {'hard': 30, 'normal': 60, 'soft': 180}[push]!;
+  bool get mayPush => now.millisecondsSinceEpoch - ((_m['pushedAt'] as num?) ?? 0) >= _rest * 60000;
+
+  /// HES answered: when it was free to push, its next push waits.
+  void answered() {
+    if (mayPush) ext['manner'] = {..._m, 'pushedAt': now.millisecondsSinceEpoch};
+  }
+
   int get words => const {'short': 40, 'normal': 80, 'chatty': 170}[talk]!;
 
   /// For the prompt.
   String brief() => 'HOW TO TALK NOW: at most $words words. ${switch (talk) {
         'short' => 'Just the answer.',
-        'chatty' => 'Be good company, not a notice board: answer first, then what you notice in their day or numbers, what you think of it, and often a question or the next step. A plain order still gets one short line.',
+        'chatty' => 'Be good company, not a notice board: answer first, then what you notice in their day or numbers, what you think of it, and sometimes a question. A plain order still gets one short line.',
         _ => 'The answer and the next step.',
-      }} ${switch (push) {
+      }} ${!mayPush ? 'DO NOT PUSH IN THIS ANSWER: you did a short while ago. Say nothing about meals, penalties, quests or what is still open, unless they ask about it.' : switch (push) {
         'hard' => 'PUSH HARD: be direct and firm, name what they said they would do and have not done, with the numbers, take no excuse twice, and ask for one thing now. Never insult or shame them, and drop it at once when they are sick, sad or overwhelmed.',
         'soft' => 'Go easy: they are doing well, say so.',
         _ => 'Push them when it helps, kindly.',
