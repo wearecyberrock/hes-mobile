@@ -34,7 +34,57 @@ object AlertLadder {
         val to: Int = 0, // minute of the day it closes; from == to = all day
         val doneMode: String = "", // ack | day | end ("" = ack when repeating, end when one time)
         val until: Long = 0, // stop after this time (ms); 0 = never
+        val anchor: Long = 0, // the time it was set for (ms): a daily one keeps this hour however late it is answered
+        val monthDay: Int = 0, // 1..31: once a month on that day (the last day when the month is shorter)
     )
+
+    /** Tries after an ignored daily popup before it waits for its next regular time. */
+    const val TRIES = 6
+
+    /** Comes back at a fixed hour: every day, some days of the week, every few days, or once a month. */
+    fun byClock(s: Spec): Boolean = s.anchor > 0 && s.every > 0 && s.every % 1440 == 0
+
+    /** The next regular time of a [byClock] popup after [now], or 0 when there is none. */
+    fun regular(s: Spec, now: Long): Long {
+        val a = Calendar.getInstance().apply { timeInMillis = s.anchor }
+        val c = Calendar.getInstance().apply {
+            timeInMillis = max(now, s.anchor - 1)
+            set(Calendar.HOUR_OF_DAY, a.get(Calendar.HOUR_OF_DAY))
+            set(Calendar.MINUTE, a.get(Calendar.MINUTE))
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        fun noon(x: Calendar) = Math.floorDiv(x.timeInMillis + x.timeZone.getOffset(x.timeInMillis), 86_400_000L)
+        val step = s.every / 1440L
+        repeat(63) {
+            val iso = ((c.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1
+            val ok = when {
+                s.monthDay > 0 -> c.get(Calendar.DAY_OF_MONTH) == min(s.monthDay, c.getActualMaximum(Calendar.DAY_OF_MONTH))
+                s.days.isNotEmpty() -> iso in s.days
+                else -> Math.floorMod(noon(c) - noon(a), step) == 0L
+            }
+            if (ok && c.timeInMillis > now) return if (s.until in 1 until c.timeInMillis) 0 else c.timeInMillis
+            c.add(Calendar.DAY_OF_MONTH, 1)
+        }
+        return 0
+    }
+
+    /** When a stored popup shows after a restart or an update: its own time, or soon when that was missed. */
+    fun restored(s: Spec, st: State, now: Long): Long = when {
+        st.next > now -> if (byClock(s) && !st.pending && st.level == 0) regular(s, now) else st.next // older versions let the hour drift
+        byClock(s) && now - st.next > 12 * 3_600_000L -> regular(s, now)
+        byClock(s) -> now + 60_000
+        else -> fit(s, now + 60_000)
+    }
+
+    /** When an ignored [byClock] popup tries again: soon, sooner each time, and never past its next regular time. */
+    private fun again(s: Spec, now: Long, level: Int, streak: Int): Long {
+        val next = regular(s, now)
+        if (s.after <= 0 || streak > TRIES) return next
+        val gap = if (s.escalate) max(max(1.0, s.minGap.toDouble()), s.after * s.factor.coerceIn(0.1, 1.0).pow(max(0, level - 1))) else s.after.toDouble()
+        val t = now + (gap * 60_000).toLong()
+        return if (next in 1..t || !allowed(s.copy(days = emptySet()), t) || s.until in 1 until t) next else t
+    }
 
     data class State(
         val level: Int = 0,
@@ -116,20 +166,21 @@ object AlertLadder {
     fun after(s: Spec, st: State, o: Outcome, now: Long, snoozeMin: Int = 10): State = when (o) {
         Outcome.DONE -> when (doneMode(s)) {
             "end" -> st.copy(level = 0, streak = 0, next = 0, ended = true, pending = false)
-            "day" -> nextDay(s, now).let { st.copy(level = 0, streak = 0, next = it, ended = it == 0L, pending = false) }
+            "day" -> (if (byClock(s)) regular(s, now) else nextDay(s, now)).let { st.copy(level = 0, streak = 0, next = it, ended = it == 0L, pending = false) }
             else -> {
-                val n = if (s.every > 0) fit(s, now + (gapMin(s, 0) * 60_000).toLong()) else 0L
+                val n = if (byClock(s)) regular(s, now) else if (s.every > 0) fit(s, now + (gapMin(s, 0) * 60_000).toLong()) else 0L
                 st.copy(level = 0, streak = 0, next = n, ended = n == 0L, pending = false)
             }
         }
         Outcome.IGNORED, Outcome.WRONG -> {
             val lv = if (s.escalate) min(s.maxLevel, st.level + 1) else st.level
             val comesBack = s.every > 0 || s.after > 0
-            val n = if (comesBack) fit(s, now + (gapMin(s, lv) * 60_000).toLong()) else 0L
+            val n = if (byClock(s)) again(s, now, lv, st.streak + 1) else if (comesBack) fit(s, now + (gapMin(s, lv) * 60_000).toLong()) else 0L
             st.copy(level = lv, ignored = st.ignored + 1, streak = st.streak + 1, next = n, ended = n == 0L, pending = n != 0L)
         }
         Outcome.SNOOZE -> {
-            val n = fit(s, now + snoozeMin.coerceIn(1, 240) * 60_000L)
+            val t = now + snoozeMin.coerceIn(1, 240) * 60_000L
+            val n = if (byClock(s)) t else fit(s, t) // "in 10 minutes" of a Monday one is 10 minutes, also past midnight
             st.copy(next = n, ended = n == 0L, pending = true)
         }
     }

@@ -78,7 +78,11 @@ class HesCalendar {
     if (day(at) == d) return at;
     final every = (p['every'] as num?)?.toInt() ?? 0;
     if (every == 0 || every % 1440 != 0 || !d.isAfter(at)) return every > 0 && every < 1440 && d.isAfter(at) && _dayOk(p, d) ? DateTime(d.year, d.month, d.day, _windowFrom(p) ~/ 60, _windowFrom(p) % 60) : null;
-    return day(d).difference(day(at)).inDays % (every ~/ 1440) == 0 && _dayOk(p, d) ? DateTime(d.year, d.month, d.day, at.hour, at.minute) : null;
+    // Its own hour, also while an ignored one is trying again a little later.
+    final own = (p['at'] as num?)?.toInt() ?? 0, clock = own > 0 ? DateTime.fromMillisecondsSinceEpoch(own) : at;
+    final month = (p['monthDay'] as num?)?.toInt() ?? 0, last = DateTime(d.year, d.month + 1, 0).day;
+    final ok = month > 0 ? d.day == (month < last ? month : last) : _dayOk(p, d) && (p['days'] is List && (p['days'] as List).isNotEmpty || DateTime.utc(d.year, d.month, d.day).difference(DateTime.utc(clock.year, clock.month, clock.day)).inDays % (every ~/ 1440) == 0);
+    return ok ? DateTime(d.year, d.month, d.day, clock.hour, clock.minute) : null;
   }
 
   static bool _dayOk(Map p, DateTime d) => p['days'] is! List || (p['days'] as List).isEmpty || (p['days'] as List).contains(d.weekday);

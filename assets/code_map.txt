@@ -46,6 +46,7 @@ lib/hes/brain/hes_self.dart | HES knowing itself: what it is made of, every orga
 lib/hes/brain/icm_subagent.dart | Focused ICM Subagent runner: instead of juggling separate isolated agent apps with broken delegation, spawns a clean, scoped context window on HES's … | IcmSubagent
 lib/hes/brain/skills.dart | A skill is a plain-text playbook in `assets/skills/*.md`: a role, the steps to think through, the action to log and the card to show. | BrainSkill
 lib/hes/brain/token_meter.dart | Visible token usage: every call HES makes to a brain adds to today's total, the current chat's total and a per-brain split. | TokenMeter
+lib/hes/brain/when.dart | Times as people say them: "every weekday at 7", "January 15 at 10am", "on the 1st", "in an hour and a half". | Said, When
 lib/hes/chat/chat_sessions.dart | One conversation with the Core. | ChatSession, ChatSessions
 lib/hes/controller/addon_glue.dart | What an add-on can have HES do: read the plan, act, keep a Drive note, sit on the home page, run while it is closed, and talk to other add-ons. | HesAddonGlue
 lib/hes/controller/devices_glue.dart | Other screens and other people: sharing close by, the TV, the earbuds, and one HES on phone and laptop. | HesDevicesGlue

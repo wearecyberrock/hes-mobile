@@ -4,6 +4,7 @@ import '../tools/links.dart';
 import '../engine/models.dart';
 import '../engine/real_class.dart';
 import '../../hub/shadow_brain.dart';
+import 'when.dart';
 
 /// One thing the System should do. The instant parser and every AI brain (Assimilis, ChatGPT, API key,
 /// local GGUF) produce the same JSON shape, so one executor runs them all:
@@ -252,45 +253,24 @@ class InstantParser {
     return null;
   }
 
-  /// The next time [time] comes round, on [day] ("today", "tomorrow" or none).
-  static DateTime nextAt((int, int) time, DateTime now, [String? day]) {
-    var d = DateTime(now.year, now.month, now.day, time.$1, time.$2);
-    if (day == 'tomorrow') return DateTime(now.year, now.month, now.day + 1, time.$1, time.$2);
-    if (day == null && !d.isAfter(now)) d = DateTime(now.year, now.month, now.day + 1, time.$1, time.$2);
-    return d;
-  }
-
-  /// "remind me in 20 minutes to …", "at 5pm text mom I'm on my way", "text mom at 5pm: I'm outside".
+  /// "at 5pm text mom I'm on my way", "text mom at 5pm: I'm outside".
   static BrainResult? _later(String raw, String l, DateTime t) {
     BrainResult r(String reply, List<BrainAction> a) => BrainResult(reply, a, 'instant');
-    const inPart = r'in (\d+|an?|half an) ?(minutes?|mins?|hours?|hrs?)';
-    int minutes(String n, String unit) {
-      final v = n == 'half an' ? 0.5 : (double.tryParse(n) ?? 1);
-      return (unit.startsWith('h') ? v * 60 : v).round();
-    }
-
-    final soon = RegExp('^remind me $inPart (?:to |that |about )?(.+)\$').firstMatch(l), soon2 = RegExp('^remind me (?:to |about )?(.+?) $inPart\$').firstMatch(l);
-    if (soon != null || soon2 != null) {
-      final what = soon != null ? soon.group(3)! : soon2!.group(1)!;
-      final min = soon != null ? minutes(soon.group(1)!, soon.group(2)!) : minutes(soon2!.group(2)!, soon2.group(3)!);
-      if (min > 0) return r('I will remind you in $min min.', [BrainAction('alert', {'title': _words(raw, what), 'at': t.add(Duration(minutes: min)).toIso8601String(), 'buttons': reminderButtons})]);
-    }
-
     const verb = r'(text|sms|whatsapp|message|telegram)', clock = r'(\d{1,2}(?:[:.]\d{2})? ?(?:am|pm)?)';
-    const when = r'(?:(every day|daily|every weekday|weekdays|today|tomorrow) )?';
+    const dayOf = r'(every day|daily|every weekday|weekdays|on weekdays|every weekend|today|tonight|tomorrow(?: morning| afternoon| evening| night)?|(?:(?:on|next|this|every) )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:on )?(?:the )?(?:january|february|march|april|may|june|july|august|september|october|november|december) \d{1,2}(?:st|nd|rd|th)?)';
     const who = r"((?:my )?[^\s:,]+|.+?(?= (?:saying|that)|:))";
-    final a = RegExp('^${when}at $clock(?: (every day|daily|every weekday|weekdays|today|tomorrow))?,? $verb $who(?: saying| that|:|,)? (.+)\$').firstMatch(l);
-    final b = RegExp('^$verb (.+?) (?:(every day|daily|every weekday|weekdays|today|tomorrow) )?at $clock(?: (every day|daily|every weekday|weekdays|today|tomorrow))?(?: saying| that|:|,)? (.+)\$').firstMatch(l);
+    final a = RegExp('^(?:$dayOf )?at $clock(?: $dayOf)?,? $verb $who(?: saying| that|:|,)? (.+)\$').firstMatch(l);
+    final b = RegExp('^$verb (.+?) (?:$dayOf )?at $clock(?: $dayOf)?(?: saying| that|:|,)? (.+)\$').firstMatch(l);
     if (a == null && b == null) return null;
     final (day, at, app, to, text) = a != null
         ? (a.group(1) ?? a.group(3), a.group(2)!, a.group(4)!, a.group(5)!, a.group(6)!)
         : (b!.group(3) ?? b.group(5), b.group(4)!, b.group(1)!, b.group(2)!, b.group(6)!);
-    final time = parseTime(at);
-    if (time == null) return null;
-    final days = day == null || day == 'today' || day == 'tomorrow' ? const <int>[] : parseDays(day);
-    return r('Setting it.', [
+    final time = When.find('${day ?? ''} at $at'.trim(), t);
+    if (time == null || to.split(' ').length > 4) return null;
+    final days = time.days.isNotEmpty ? time.days : time.every == 1440 ? const [1, 2, 3, 4, 5, 6, 7] : const <int>[];
+    return r('Set ${time.label(t)}.', [
       BrainAction('schedule', {
-        'at': nextAt(time, t, days.isEmpty ? day : null).toIso8601String(),
+        'at': time.at.toIso8601String(),
         if (days.isNotEmpty) 'days': days,
         'do': {'type': 'send_message', 'app': app == 'whatsapp' ? 'whatsapp' : (app == 'telegram' ? 'telegram' : (app == 'message' ? 'whatsapp' : 'sms')), 'to': _words(raw, to.replaceFirst(RegExp(r'^my '), '')), 'text': raw.substring(l.lastIndexOf(text)).trim()},
       }),
@@ -355,23 +335,50 @@ class InstantParser {
     return BrainResult('Timer: $said.', [BrainAction('timer', {'seconds': sec, if (label.isNotEmpty) 'label': _words(raw, label)})], 'instant');
   }
 
-  /// "remind me every day at 8am to drink water", "remind me tomorrow at 9 to call the bank", "remind me to stretch every weekday at 3".
-  static BrainResult? _reminder(String raw, String l, DateTime now) {
-    const day = r'(every ?day|daily|every weekday|weekdays|on weekdays|every weekend|today|tonight|tomorrow|this (?:morning|afternoon|evening))', clock = r'at (\d{1,2}(?:[:.]\d{2})? ?(?:[ap]\.?m\.?)?(?: in the (?:morning|afternoon|evening)| at night)?)';
-    final a = RegExp('^remind me (?:$day )?$clock(?: $day)?,? (?:to |that |about )?(.+)\$').firstMatch(l);
-    final b = RegExp('^remind me (?:to |that |about )?(.+?) $day $clock\$').firstMatch(l) ?? RegExp('^remind me (?:to |that |about )?(.+?) $clock()? $day\$').firstMatch(l);
-    if (a == null && b == null) return null;
-    final bClock = b != null && RegExp(r'^\d').hasMatch(b[2]!);
-    final (d, at, what) = a != null ? (a[1] ?? a[3] ?? '', a[2]!, a[4]!) : (bClock ? b![4]! : b![2]!, bClock ? b[2]! : b[3]!, b[1]!);
-    final again = RegExp(r'every|daily|weekday').hasMatch(d);
-    final t = saidTime('$at ${RegExp('tonight|morning|afternoon|evening').hasMatch(d) ? d.replaceAll('tonight', 'at night') : ''}', now, day: again ? 'daily' : d == 'tomorrow' ? d : null);
-    if (t == null) return null;
-    final when = nextAt(t, now, d == 'tomorrow' ? d : null), title = _words(raw, what), hm = '${t.$1.toString().padLeft(2, '0')}:${t.$2.toString().padLeft(2, '0')}';
-    final on = d.contains('weekday') ? [1, 2, 3, 4, 5] : d.contains('weekend') ? [6, 7] : const <int>[];
-    final said = again ? (on.isEmpty ? 'every day at $hm' : '${d.replaceFirst('on ', '')} at $hm') : '${when.day == now.day ? 'today' : 'tomorrow'} at $hm';
-    return BrainResult('I will remind you $said.', [
-      BrainAction('alert', {'title': title, 'at': when.toIso8601String(), if (again) 'every': 1440, if (on.isNotEmpty) 'days': on, 'buttons': reminderButtons}),
-    ], 'instant');
+  static String _plain(String x) => x
+      .replaceFirst(RegExp(r'^(?:(?:to|that i (?:need|have) to|that i should|that|about|of|for|saying|called|and|then)\s+)+', caseSensitive: false), '')
+      .replaceFirst(RegExp(r'(?:^|\s+)(?:by|on|at|in|for|to|and|from now)$', caseSensitive: false), '')
+      .replaceAll(RegExp(r'^[\s,.;:!?-]+|[\s,.;:!?-]+$'), '');
+
+  /// "remind me every day at 8am to drink water", "set a reminder for 6:30 pm to study", "don't let me forget the dentist on January 15".
+  static BrainResult? _reminder(String raw, DateTime now) {
+    final m = RegExp(r"^(?:remind me|(?:set|make|create|add)(?: me)?(?: an?| the)? reminder|(?:do not|don'?t|don’t) let me forget)\b(.+)$", caseSensitive: false).firstMatch(raw);
+    if (m == null) return null;
+    // With a place, a person or an event in it ("when I get home", "before my exam") the brain sets it: no clock time is meant.
+    if (RegExp(r'\b(?:when(?:ever)?|once i|if|unless|until|before|after (?:i|my|the|school|work|class|lunch|dinner))\b', caseSensitive: false).hasMatch(m[1]!)) return null;
+    final actions = <BrainAction>[], said = <String>[];
+    final all = When.each(m[1]!.replaceFirst(RegExp(r'^\s+for (?=\d)', caseSensitive: false), ' at '));
+    for (final words in all) {
+      final t = When.find(words, now);
+      if (t == null) return null;
+      final what = _plain(t.rest);
+      if (what.length < 2) return null; // no words for it: the brain asks what it is about
+      final title = what[0].toUpperCase() + what.substring(1), hm = '${t.at.hour}-${t.at.minute}';
+      said.add(t.label(now));
+      // A time on the clock also stands in the calendar, as before.
+      if (all.length == 1 && t.every == 0 && t.exact && !t.span) actions.add(BrainAction('calendar', {'title': what, 'start': t.at.toIso8601String(), 'minutes': 30}));
+      actions.add(BrainAction('alert', {
+        if (all.length > 1) 'id': '$title $hm',
+        'title': title,
+        'at': t.at.toIso8601String(),
+        if (t.every > 0) 'every': t.every,
+        if (t.days.isNotEmpty) 'days': t.days,
+        if (t.monthDay > 0) 'monthDay': t.monthDay,
+        'buttons': reminderButtons,
+      }));
+    }
+    return BrainResult('I will remind you ${said.join(', and ')}${actions.first.type == 'calendar' ? '. It is in your calendar too' : ''}.', actions, 'instant');
+  }
+
+  /// "add my math exam to my calendar on tuesday at 9", "put gym in my calendar tomorrow at 6".
+  static BrainResult? _calendar(String raw, DateTime now) {
+    final m = RegExp(r'^(?:add|put|schedule|book) (.+)$', caseSensitive: false).firstMatch(raw), cal = RegExp(r'\s*\b(?:to|in|on|into) (?:my |the )?(?:calendar|agenda)\b', caseSensitive: false);
+    if (m == null || !cal.hasMatch(m[1]!)) return null;
+    final t = When.find(m[1]!.replaceFirst(cal, ' '), now);
+    if (t == null || !t.exact || t.every > 0) return null; // no hour, or again and again: the brain asks or does it
+    final what = _plain(t.rest);
+    if (what.length < 2) return null;
+    return BrainResult('Added "$what" to your calendar as a timed dungeon, ${t.label(now)}.', [BrainAction('calendar', {'title': what, 'start': t.at.toIso8601String(), 'minutes': 30})], 'instant');
   }
 
   static final _polite = RegExp(r'^(?:(?:hey |ok(?:ay)? |yo )?hes[,!.]? +|(?:hey|ok(?:ay)?|yo|so|um+|uh+),? +(?=\S+ )|please,? +|(?:can|could|would|will) you (?:please |just )?(?=\w)|(?:i want|i need|i.d like) you to )+', caseSensitive: false);
@@ -401,7 +408,7 @@ class InstantParser {
     if (link != null) return r('Opening it.', [BrainAction('open_link', {'url': link})]);
     if (RegExp(r'https?://|\bwww\.').hasMatch(l) && !RegExp(r'^(?:hes,? )?(?:un)?block\b').hasMatch(l)) return null;
 
-    final later = _later(raw, l, t) ?? _timer(raw, l) ?? _reminder(raw, l, t);
+    final later = _later(raw, l, t) ?? _timer(raw, l) ?? _reminder(raw, t) ?? _calendar(raw, t);
     if (later != null) return later;
 
     final mail = _messages(raw, l);
@@ -410,37 +417,15 @@ class InstantParser {
     // Alarm: "alarm 6:30", "set an alarm for 7am weekdays", "wake me up at 5:45"
     final alarm = RegExp(r'^(?:set (?:an? )?)?(?:alarm|wake me(?: up)?)(?: (?:for|at))? (.+)$').firstMatch(l);
     if (alarm != null) {
-      final time = parseTime(alarm.group(1)!);
+      // "alarm in 20 minutes", "for 30 minutes": that long from now, not 20 o'clock.
+      final span = RegExp('^(?:(?:for|in) )?$_spanOf(?: from now)?\$').firstMatch(alarm.group(1)!.trim());
+      final at = span == null ? null : t.add(Duration(seconds: _span(span[1]!, span[2]!) + 59));
+      final time = at == null ? parseTime(alarm.group(1)!) : (at.hour, at.minute);
       if (time != null) {
         final days = parseDays(l);
         final label = RegExp(r'(?:called|label(?:ed)?|for) "?([a-z][^"]+)"?$').firstMatch(alarm.group(1)!)?.group(1);
         return r('Alarm set for ${time.$1.toString().padLeft(2, '0')}:${time.$2.toString().padLeft(2, '0')}. Rise on time to clear your wake quest.', [
           BrainAction('alarm', {'hour': time.$1, 'minute': time.$2, 'days': days, if (label != null) 'label': label}),
-        ]);
-      }
-    }
-
-    // Calendar / reminder: "remind me to call mom at 5pm", "add gym to my calendar tomorrow at 6"
-    final remind = RegExp(r'^(?:remind me to|add) (.+?)(?: to (?:my )?calendar)?(?: (today|tomorrow))?(?: at (.+))?$').firstMatch(l);
-    if (remind != null && (l.startsWith('remind me') || l.contains('calendar')) && remind.group(3) != null) {
-      final time = saidTime(remind.group(3)!, t, day: remind.group(2));
-      if (time != null) {
-        var day = DateTime(t.year, t.month, t.day, time.$1, time.$2);
-        if (remind.group(2) == 'tomorrow' || (remind.group(2) == null && !day.isAfter(t))) day = day.add(const Duration(days: 1));
-        final title = raw.substring(l.indexOf(remind.group(1)!), l.indexOf(remind.group(1)!) + remind.group(1)!.length);
-        final pop = l.startsWith('remind me');
-        final hm = '${day.hour.toString().padLeft(2, '0')}:${day.minute.toString().padLeft(2, '0')}';
-        return r('Added "$title" to your calendar as a timed dungeon${pop ? ', and a popup reminds you at $hm' : ''}.', [
-          BrainAction('calendar', {'title': title, 'start': day.toIso8601String(), 'minutes': 30}),
-          if (pop)
-            BrainAction('alert', {
-              'title': title,
-              'at': day.toIso8601String(),
-              'buttons': [
-                {'label': 'DONE', 'as': 'done'},
-                {'label': '10 MIN', 'as': 'snooze', 'min': 10},
-              ],
-            }),
         ]);
       }
     }

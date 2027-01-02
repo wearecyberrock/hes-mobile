@@ -81,7 +81,7 @@ void main() {
     expect(DateTime.parse(a.str('start')), DateTime(2026, 12, 6, 8));
     final pop = r.actions.last;
     expect(pop.type, 'alert');
-    expect(pop.str('title'), 'call mom');
+    expect(pop.str('title'), 'Call mom');
     expect(DateTime.parse(pop.str('at')), DateTime(2026, 12, 6, 8));
     final b = InstantParser.parse('remind me to submit lab at 5pm', now: now)!.actions.first;
     expect(DateTime.parse(b.str('start')), DateTime(2026, 12, 5, 17));

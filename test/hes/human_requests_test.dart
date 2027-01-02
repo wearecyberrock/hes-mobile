@@ -44,7 +44,7 @@ void main() {
     expect(at(all('remind me at 5 to pick up the kids').last), DateTime(2027, 1, 4, 17));
     expect(at(all('remind me tonight at 8 to pray').last), DateTime(2027, 1, 4, 20));
     final d = all('remind me every day at 8am to drink water').single;
-    expect((at(d), d.args['every'], d.str('title')), (DateTime(2027, 1, 5, 8), 1440, 'Drink Water'));
+    expect((at(d), d.args['every'], d.str('title')), (DateTime(2027, 1, 5, 8), 1440, 'Drink water'));
     final w = all('remind me to pack lunch every weekday at 7am').single;
     expect(w.args['days'], [1, 2, 3, 4, 5]);
     expect(AlertSpec.clean(w.args, now: now)['every'], 1440);
