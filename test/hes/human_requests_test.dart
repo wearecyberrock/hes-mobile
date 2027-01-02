@@ -50,6 +50,16 @@ void main() {
     expect(AlertSpec.clean(w.args, now: now)['every'], 1440);
   });
 
+  test('the same words at another time are a second reminder, not a new time for the first', () {
+    String id(String s) => AlertSpec.clean(all(s).last.args, now: now)['id'] as String;
+    expect(id('remind me to take my pills at 9'), isNot(id('remind me to take my pills at 5')));
+    expect(id('remind me to take my pills tomorrow at 9am'), isNot(id('remind me to take my pills on friday at 9am')));
+    expect(id('remind me every day at 8am to take my pills'), isNot(id('remind me every day at 8pm to take my pills')));
+    expect(id('remind me to take my pills at 9'), id('remind me to take my pills at 9pm'));
+    final long = 'remind me to ${'really ' * 12}call mom';
+    expect(id('$long at 5'), isNot(id('$long at 9')));
+  });
+
   test('a popup with days of the week comes back, also when "every" was forgotten', () {
     final c = AlertSpec.clean({'title': 'Gym', 'at': '2027-01-05T18:00:00', 'days': [2, 4]}, now: now);
     expect(c['every'], 1440);

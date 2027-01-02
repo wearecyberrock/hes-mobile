@@ -353,12 +353,14 @@ class InstantParser {
       if (t == null) return null;
       final what = _plain(t.rest);
       if (what.length < 2) return null; // no words for it: the brain asks what it is about
-      final title = what[0].toUpperCase() + what.substring(1), hm = '${t.at.hour}-${t.at.minute}';
+      final title = what[0].toUpperCase() + what.substring(1);
+      // Its own name by time: "take my pills at 9" and later "take my pills at 5" are two reminders, the same one twice is one.
+      final when = '${t.every > 0 ? '' : '${t.at.month}-${t.at.day} '}${t.at.hour}-${t.at.minute}';
       said.add(t.label(now));
       // A time on the clock also stands in the calendar, as before.
       if (all.length == 1 && t.every == 0 && t.exact && !t.span) actions.add(BrainAction('calendar', {'title': what, 'start': t.at.toIso8601String(), 'minutes': 30}));
       actions.add(BrainAction('alert', {
-        if (all.length > 1) 'id': '$title $hm',
+        'id': '${title.length > 40 ? title.substring(0, 40) : title} $when',
         'title': title,
         'at': t.at.toIso8601String(),
         if (t.every > 0) 'every': t.every,
