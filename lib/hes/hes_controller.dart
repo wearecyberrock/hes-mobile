@@ -1604,13 +1604,13 @@ class HesController extends GetxService with WidgetsBindingObserver {
 
   /// Turns the phone up while HES speaks, as loud as the player wants it, and gives back what puts it as it was.
   Future<Future<void> Function()?> _raiseVolume() async {
-    Future<int?> level() async => ((await HesSenses.instance.read(maxAge: Duration.zero))?['mediaVolume'] as num?)?.toInt();
-    final s = await HesSenses.instance.read(maxAge: const Duration(seconds: 5)), was = (s?['mediaVolume'] as num?)?.toInt();
-    final to = Manner(state.ext, DateTime.now()).volumeFor(at: was, headphones: s?['headphones'] == true);
-    if (to == null || was == null || await HesNative.setPhoneSetting('volume', '$to') != null) return null;
-    final raised = await level();
+    final was = await HesNative.speakerLevel();
+    // Music that is playing would get louder too, so then only the voice itself is made louder.
+    final to = was == null || was.music ? null : Manner(state.ext, DateTime.now()).volumeFor(at: was.volume, headphones: was.headphones);
+    if (to == null || await HesNative.setPhoneSetting('volume', '$to') != null) return null;
+    final raised = (await HesNative.speakerLevel())?.volume;
     return () async {
-      if (await level() == raised) await HesNative.setPhoneSetting('volume', '$was'); // turned by hand meanwhile: leave it
+      if ((await HesNative.speakerLevel())?.volume == raised) await HesNative.setPhoneSetting('volume', '${was!.volume}'); // turned by hand meanwhile: leave it
     };
   }
 
